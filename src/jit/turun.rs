@@ -383,7 +383,7 @@ pub(super) type TemboLarik = (Variable, Variable, Variable, bool);
 /// Alamat elemen `a[i]` atas lokal `rel` lewat tata letak yang ditemukan (aturan `norm_indeks`); tiap pemeriksaan
 /// yang gagal lompat ke `lambat`. Cuma penyimpanan milik tunggal (hitungan kuat 1, lemah mentah 1) — yang tidak
 /// dijangkau thread lain, sama dengan `value::tunggal`.
-fn elemen_sebaris(
+pub(super) fn elemen_sebaris(
     b: &mut FunctionBuilder, tl: &super::tata_letak::TataLetak, vm_p: Value, basis: Value, rel: usize, i: Value,
     lambat: Block, tb: Option<TemboLarik>,
 ) -> Value {
@@ -482,9 +482,14 @@ pub(super) fn baca_sebaris(
     b: &mut FunctionBuilder, tl: &super::tata_letak::TataLetak, vm_p: Value, basis: Value, rel: usize, i: Value,
     pecahan: bool, lambat: Block, tb: Option<TemboLarik>,
 ) -> Value {
+    let el = elemen_sebaris(b, tl, vm_p, basis, rel, i, lambat, tb);
+    baca_elemen(b, tl, el, pecahan, lambat)
+}
+
+/// Bacaan elemen di alamat `el` (`baca_sebaris` sesudah alamatnya diketahui).
+pub(super) fn baca_elemen(b: &mut FunctionBuilder, tl: &super::tata_letak::TataLetak, el: Value, pecahan: bool, lambat: Block) -> Value {
     let fl = MemFlagsData::trusted();
     let lanjut_jika = |b: &mut FunctionBuilder, benar: Value| lanjut_jika(b, benar, lambat);
-    let el = elemen_sebaris(b, tl, vm_p, basis, rel, i, lambat, tb);
     let tag = b.ins().uload8(types::I64, fl, el, tl.tag as i32);
     if pecahan {
         let cocok = b.ins().icmp_imm_u(IntCC::Equal, tag, tl.tag_float as i64);
@@ -508,15 +513,28 @@ pub(super) fn tulis_sebaris(
     b: &mut FunctionBuilder, tl: &super::tata_letak::TataLetak, vm_p: Value, basis: Value, rel: usize, i: Value,
     v: Value, kode: i64, lambat: Block, tb: Option<TemboLarik>,
 ) {
-    let fl = MemFlagsData::trusted();
     let el = elemen_sebaris(b, tl, vm_p, basis, rel, i, lambat, tb);
+    let nol = b.ins().iconst(types::I64, 0);
+    tulis_elemen(b, tl, el, v, kode, lambat, nol);
+}
+
+/// Tulisan elemen di alamat `el` (`tulis_sebaris` sesudah alamatnya diketahui); `skalar` bukan nol = isi lamanya sudah
+/// pasti skalar (baru dibaca/ditulis sebaris), jadi tidak diperiksa lagi.
+pub(super) fn tulis_elemen(
+    b: &mut FunctionBuilder, tl: &super::tata_letak::TataLetak, el: Value, v: Value, kode: i64, lambat: Block, skalar: Value,
+) {
+    let fl = MemFlagsData::trusted();
+    let (cek, tulis) = (b.create_block(), b.create_block());
+    b.ins().brif(skalar, tulis, &[], cek, &[]);
+    b.switch_to_block(cek);
     let tag = b.ins().uload8(types::I64, fl, el, tl.tag as i32);
     let skalar = [tl.tag_nil, tl.tag_bool, tl.tag_int, tl.tag_float]
         .map(|t| b.ins().icmp_imm_u(IntCC::Equal, tag, t as i64));
     let a = b.ins().bor(skalar[0], skalar[1]);
     let c = b.ins().bor(skalar[2], skalar[3]);
     let lepas_bebas = b.ins().bor(a, c);
-    lanjut_jika(b, lepas_bebas, lambat);
+    b.ins().brif(lepas_bebas, tulis, &[], lambat, &[]);
+    b.switch_to_block(tulis);
     let tag_baru = match kode {
         1 => {
             b.ins().store(fl, v, el, tl.isi_int as i32);

@@ -344,6 +344,7 @@ pub fn kompilasi(
     };
     let mut ctx = mj.m.make_context();
     let mut utuh = true;
+    let mut ukuran = vec![0usize; baru.len()];
     let fid0 = mj.info.len() as u32;
     // Callee lebih dulu (ditemukan sesudah pemanggilnya), supaya badannya sudah ada saat pemanggilnya disisipi.
     for (i, (k, h, r)) in baru.iter().enumerate().rev() {
@@ -393,6 +394,7 @@ pub fn kompilasi(
         let clif = std::env::var("JRG_JIT_LOG").is_ok_and(|v| v == "clif");
         if clif { eprintln!("[jit] clif {}:\n{}", h.name, ctx.func.display()); ctx.set_disasm(true); }
         utuh = mj.m.define_function(id_baru[i], &mut ctx).is_ok();
+        if utuh { if let Some(c) = ctx.compiled_code() { ukuran[i] = c.code_info().total_size as usize; } }
         if clif { if let Some(v) = ctx.compiled_code().and_then(|c| c.vcode.as_ref()) { eprintln!("[jit] mesin {}:\n{}", h.name, v); } }
         mj.m.clear_context(&mut ctx);
         if !utuh { break; }
@@ -402,6 +404,17 @@ pub fn kompilasi(
         // Deklarasi yang tak terdefinisi menggagalkan finalisasi berikutnya; proses ini berhenti memakai JIT.
         *g = None;
         return None;
+    }
+    // `JRG_JIT_LOG=kode`: alamat dan ukuran tiap fungsi, byte-nya ke `$TMPDIR/jrg-jit-<alamat>.bin` (untuk `objdump -b
+    // binary --adjust-vma` dan biaya per alamat dari callgrind).
+    if std::env::var("JRG_JIT_LOG").is_ok_and(|v| v == "kode") {
+        for (i, (_, h, _)) in baru.iter().enumerate() {
+            let p = mj.m.get_finalized_function(id_baru[i]);
+            let byte = unsafe { std::slice::from_raw_parts(p, ukuran[i]) };
+            let berkas = std::env::temp_dir().join(format!("jrg-jit-{:x}.bin", p as usize));
+            let _ = std::fs::write(&berkas, byte);
+            eprintln!("[jit] kode {} {:#x} {} {}", h.name, p as usize, ukuran[i], berkas.display());
+        }
     }
     for (i, (k, h, r)) in baru.into_iter().enumerate() {
         let langsung = !r.langsung.is_empty();

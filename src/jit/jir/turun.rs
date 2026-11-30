@@ -6,7 +6,7 @@ use cranelift_codegen::ir::{condcodes::{FloatCC, IntCC}, types, Block, FuncRef, 
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_module::{FuncId, Module};
 
-use super::{Akhir, Arg, Banding, Biner, Fungsi, Hasil, Inst, Jaga, Kanan, Keadaan, Maya, Nilai, OpL, Pb, Tipe, Uji, Unar};
+use super::{Akhir, Arg, Blok, Banding, Biner, Fungsi, Hasil, Inst, Jaga, Kanan, Keadaan, Maya, Nilai, OpL, Pb, Tipe, Uji, Unar};
 use crate::jit::turun::{Impor, BERHASIL, BERHASIL_BOOL, BERHASIL_NILAI, BERHASIL_PECAHAN, BERHASIL_UNIT, DEOPT, GAGAL, GAGAL_SPEK, KEDALAMAN_MAKS, PUNCAK_VM, ULANG};
 
 /// Pembantu nilai VM (`lambat`) yang dipanggil JIR.
@@ -63,6 +63,11 @@ struct Penurun<'a, 'b> {
     /// Memo `char_at` per teks lokal (`lambat::karakter_memo`): data, panjang prefiks ASCII, kursor (indeks, byte),
     /// sah. Dinolkan di pintu masuk dan sesudah tiap instruksi yang bisa menyentuh lokal VM (`teks_aman`).
     memo_teks: Vec<(usize, StackSlot)>,
+    /// Alamat elemen larik sebaris yang baru dibaca/ditulis, per (lokal, indeks): `a[i] = a[i] + x` tidak menghitung
+    /// alamat, batas dan tag elemennya dua kali. Variabelnya: sah, alamat. Tak berlaku bersama tembolok lariknya.
+    elem_tb: Vec<(usize, Value, Variable, Variable)>,
+    /// Blok yang parameternya langsung memakai argumen dari satu-satunya tepi masuk (tanpa parameter CLIF).
+    tunggal: Vec<bool>,
 }
 
 /// Instruksi yang tidak menulis lokal milik VM: memo `char_at` tetap berlaku melewatinya. Callee bulat native
@@ -102,7 +107,23 @@ pub fn turunkan(
     let catat = m.declare_func_in_func(impor.catat, b.func);
     let undi = impor.undi.map(|u| m.declare_func_in_func(u, b.func));
     let blok: Vec<Block> = j.blok.iter().map(|_| b.create_block()).collect();
+    // Blok bertepi masuk tunggal dari blok bernomor lebih kecil (diturunkan lebih dulu): parameternya nilai
+    // argumennya sendiri, jadi Cranelift melihat nilai yang sama lintas blok (alamat elemen, GVN).
+    let mut masuk_n = vec![0usize; j.blok.len()];
+    let mut dari = vec![usize::MAX; j.blok.len()];
+    for (i, d) in j.blok.iter().enumerate() {
+        let tujuan: Vec<usize> = match &d.akhir {
+            Some(Akhir::Lompat { ke, .. }) => vec![ke.0 as usize],
+            Some(Akhir::Cabang { ya, tidak, .. }) => vec![ya.0 as usize, tidak.0 as usize],
+            Some(Akhir::CabangVm { tujuan, .. }) => { for t in tujuan { masuk_n[t.0 .0 as usize] += 2; } vec![] }
+            _ => vec![],
+        };
+        for t in tujuan { masuk_n[t] += 1; dari[t] = i; }
+    }
+    let aktif = std::env::var("JRG_JIT_TUNGGAL").map_or(true, |v| v != "mati");
+    let tunggal: Vec<bool> = (0..j.blok.len()).map(|i| aktif && i > 0 && masuk_n[i] == 1 && dari[i] < i).collect();
     for (i, d) in j.blok.iter().enumerate().skip(1) {
+        if tunggal[i] { continue; }
         for p in &d.params { b.append_block_param(blok[i], tipe_clif(j.tipe(*p))); }
     }
     let callee: Vec<Option<FuncRef>> = id_callee.iter().map(|i| i.map(|i| m.declare_func_in_func(i, b.func))).collect();
@@ -141,6 +162,7 @@ pub fn turunkan(
         b, j, nilai: vec![None; j.tipe.len()], slot, catat, undi, fid: impor.fid as i64, ptr, keluar, register, callee, kedalaman1,
         lb, wadah, titip, langsung, ringan, wadah16, konst: Default::default(), sebaris: None,
         larik_tb: Vec::new(), rantai_slot: Default::default(), slot_wujud: None, memo_teks: Vec::new(),
+        elem_tb: Vec::new(), tunggal,
     };
     // Kedalaman native dijaga di pintu masuk; parameter dimuat dari register atau penyangga argumen.
     let dalam = p.b.create_block();
@@ -205,8 +227,10 @@ pub fn turunkan(
     for (i, d) in j.blok.iter().enumerate() {
         if i > 0 {
             p.b.switch_to_block(blok[i]);
-            let ps = p.b.block_params(blok[i]).to_vec();
-            for (n, v) in d.params.iter().zip(ps) { p.nilai[n.0 as usize] = Some(v); }
+            if !p.tunggal[i] {
+                let ps = p.b.block_params(blok[i]).to_vec();
+                for (n, v) in d.params.iter().zip(ps) { p.nilai[n.0 as usize] = Some(v); }
+            }
         }
         for ins in &d.inst {
             p.inst(ins);
@@ -215,12 +239,12 @@ pub fn turunkan(
         }
         match d.akhir.as_ref().expect("diperiksa periksa") {
             Akhir::Lompat { ke, args } => {
-                let a = p.args(args);
+                let a = p.args_ke(j, *ke, args);
                 p.b.ins().jump(blok[ke.0 as usize], &a);
             }
             Akhir::Cabang { kondisi, ya, ya_args, tidak, tidak_args } => {
                 let c = p.v(*kondisi);
-                let (ya_a, tidak_a) = (p.args(ya_args), p.args(tidak_args));
+                let (ya_a, tidak_a) = (p.args_ke(j, *ya, ya_args), p.args_ke(j, *tidak, tidak_args));
                 p.b.ins().brif(c, blok[ya.0 as usize], &ya_a, blok[tidak.0 as usize], &tidak_a);
             }
             Akhir::Kembali { nilai, hasil } => p.kembali(*nilai, *hasil),
@@ -289,15 +313,15 @@ impl Penurun<'_, '_> {
     fn bagi_dua_pangkat(&mut self, sisa: bool, x: Value, d: Value) -> Value {
         let (cepat, lambat, selesai) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
         self.b.append_block_param(selesai, types::I64);
-        let topeng = self.b.ins().iadd_imm(d, -1);
+        let topeng = self.b.ins().iadd_imm_s(d, -1);
         let irisan = self.b.ins().band(d, topeng);
-        let pangkat = self.b.ins().icmp_imm(IntCC::Equal, irisan, 0);
-        let positif = self.b.ins().icmp_imm(IntCC::SignedGreaterThan, d, 0);
+        let pangkat = self.b.ins().icmp_imm_s(IntCC::Equal, irisan, 0);
+        let positif = self.b.ins().icmp_imm_s(IntCC::SignedGreaterThan, d, 0);
         let ya = self.b.ins().band(pangkat, positif);
         self.b.ins().brif(ya, cepat, &[], lambat, &[]);
         self.b.switch_to_block(cepat);
         // Bilangan negatif digeser `d - 1` dulu, jadi hasilnya terpotong ke nol seperti `sdiv`/`srem`.
-        let tanda = self.b.ins().sshr_imm(x, 63);
+        let tanda = self.b.ins().sshr_imm_u(x, 63);
         let geser = self.b.ins().band(tanda, topeng);
         let xb = self.b.ins().iadd(x, geser);
         let h = if sisa {
@@ -315,8 +339,56 @@ impl Penurun<'_, '_> {
         self.b.block_params(selesai)[0]
     }
 
+    /// Alamat elemen `rel[iv]`: dari `elem_tb` kalau sah (dan `true`: elemennya sudah pasti skalar, ditulis atau dibaca
+    /// sebaris), selain itu lewat `elemen_sebaris` lalu dicatat. Gagal = `lambat`.
+    #[allow(clippy::too_many_arguments)]
+    fn alamat_elemen(&mut self, tl: &'static crate::jit::tata_letak::TataLetak, vm_p: Value, basis: Value, rel: usize, iv: Value,
+        lambat: Block, tb: crate::jit::turun::TemboLarik) -> (Value, Value) {
+        if std::env::var("JRG_JIT_ELEM").is_ok_and(|v| v == "mati") {
+            let e = crate::jit::turun::elemen_sebaris(&mut self.b, tl, vm_p, basis, rel, iv, lambat, Some(tb));
+            let nol = self.i64c(0);
+            return (e, nol);
+        }
+        let (ok, el) = match self.elem_tb.iter().find(|(r, i, ..)| *r == rel && *i == iv) {
+            Some(&(_, _, ok, el)) => (ok, el),
+            None => {
+                let (ok, el) = (self.b.declare_var(types::I64), self.b.declare_var(types::I64));
+                let nol = self.i64c(0);
+                self.b.def_var(ok, nol);
+                self.b.def_var(el, nol);
+                self.elem_tb.push((rel, iv, ok, el));
+                (ok, el)
+            }
+        };
+        let (pakai, hitung, lanjut) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        self.b.append_block_param(lanjut, types::I64);
+        self.b.append_block_param(lanjut, types::I64);
+        let okv = self.b.use_var(ok);
+        self.b.ins().brif(okv, pakai, &[], hitung, &[]);
+        self.b.switch_to_block(pakai);
+        let (e, satu) = (self.b.use_var(el), self.i64c(1));
+        self.b.ins().jump(lanjut, &[e.into(), satu.into()]);
+        self.b.switch_to_block(hitung);
+        let e = crate::jit::turun::elemen_sebaris(&mut self.b, tl, vm_p, basis, rel, iv, lambat, Some(tb));
+        let nol = self.i64c(0);
+        self.b.ins().jump(lanjut, &[e.into(), nol.into()]);
+        self.b.switch_to_block(lanjut);
+        let (e, tahu) = (self.b.block_params(lanjut)[0], self.b.block_params(lanjut)[1]);
+        let satu = self.i64c(1);
+        self.b.def_var(ok, satu);
+        self.b.def_var(el, e);
+        (e, tahu)
+    }
+
+    /// Alamat elemen tercatat tidak berlaku lagi: semuanya, atau milik lokal `rel` saja.
+    fn elem_lupa(&mut self, rel: Option<usize>) {
+        let nol = self.i64c(0);
+        for (r, _, ok, _) in self.elem_tb.clone() { if rel.is_none_or(|x| x == r) { self.b.def_var(ok, nol); } }
+    }
+
     /// Semua tembolok larik sebaris tidak berlaku lagi.
     fn larik_lupa(&mut self) {
+        self.elem_lupa(None);
         for (_, ok, d, n) in self.larik_tb.clone() { crate::jit::turun::larik_tak_pasti(&mut self.b, (ok, d, n, true)); }
     }
 
@@ -415,7 +487,7 @@ impl Penurun<'_, '_> {
                     self.jaga(tak_muat, jaga_muat.expect("bagi 128 bit dijaga"));
                     let q = bagi_ajaib(&mut self.b, x64, d, m, s);
                     if op == OpL::Bagi { return q; }
-                    let qd = self.b.ins().imul_imm(q, d);
+                    let qd = self.b.ins().imul_imm_s(q, d);
                     return self.b.ins().isub(x64, qd);
                 }
                 let (x64, y64) = (self.b.ins().ireduce(types::I64, x), self.b.ins().ireduce(types::I64, yv));
@@ -493,6 +565,13 @@ impl Penurun<'_, '_> {
     }
 
     fn args(&self, a: &[Nilai]) -> Vec<cranelift_codegen::ir::BlockArg> { a.iter().map(|n| self.v(*n).into()).collect() }
+
+    /// Argumen tepi ke blok `ke`: ke blok `tunggal`, nilainya langsung jadi nilai parameternya (tanpa argumen CLIF).
+    fn args_ke(&mut self, j: &Fungsi, ke: Blok, a: &[Nilai]) -> Vec<cranelift_codegen::ir::BlockArg> {
+        if !self.tunggal[ke.0 as usize] { return self.args(a); }
+        for (p, v) in j.blok[ke.0 as usize].params.iter().zip(a) { let x = self.v(*v); self.nilai[p.0 as usize] = Some(x); }
+        Vec::new()
+    }
 
     fn pulang_status(&mut self, st: i64) {
         let s = self.b.ins().iconst(types::I32, st);
@@ -940,24 +1019,28 @@ impl Penurun<'_, '_> {
                 let iv = self.v(i);
                 let (lambat, selesai) = (self.b.create_block(), self.b.create_block());
                 self.b.set_cold_block(lambat);
+                let rel = rel as usize;
                 if *pb == Pb::Tulis {
                     let (Arg::Isi(n), Arg::I32(kode)) = (args[2], args[3]) else { unreachable!("nilai dan kode") };
                     let vv = self.bit(n);
                     // Cuma bulat/bool/pecahan yang ditulis sebaris; jenis lain langsung ke pembantu.
                     let tb = if matches!(kode, 1 | 2 | 5) {
-                        let tb = crate::jit::turun::tembolok_larik(&mut self.b, &mut self.larik_tb, rel as usize);
-                        crate::jit::turun::tulis_sebaris(&mut self.b, tl, vm_p, basis, rel as usize, iv, vv, kode as i64, lambat, Some(tb));
+                        let tb = crate::jit::turun::tembolok_larik(&mut self.b, &mut self.larik_tb, rel);
+                        let (el, tahu) = self.alamat_elemen(tl, vm_p, basis, rel, iv, lambat, tb);
+                        crate::jit::turun::tulis_elemen(&mut self.b, tl, el, vv, kode as i64, lambat, tahu);
                         self.b.ins().jump(selesai, &[]);
                         Some(tb)
                     } else {
                         // Pembantu bisa mengganti penyimpanannya: tembolok lokal ini tidak berlaku lagi.
-                        let tb = crate::jit::turun::tembolok_larik(&mut self.b, &mut self.larik_tb, rel as usize);
+                        let tb = crate::jit::turun::tembolok_larik(&mut self.b, &mut self.larik_tb, rel);
                         crate::jit::turun::larik_tak_pasti(&mut self.b, tb);
+                        self.elem_lupa(Some(rel));
                         self.b.ins().jump(lambat, &[]);
                         None
                     };
                     self.b.switch_to_block(lambat);
                     if let Some(tb) = tb { crate::jit::turun::larik_tak_pasti(&mut self.b, tb); }
+                    self.elem_lupa(Some(rel));
                     self.lambat_inst(ins);
                     self.b.ins().jump(selesai, &[]);
                     self.b.switch_to_block(selesai);
@@ -965,11 +1048,13 @@ impl Penurun<'_, '_> {
                 }
                 let Inst::Pembantu { keluar: Some(k), .. } = ins else { unreachable!("baca berhasil") };
                 self.b.append_block_param(selesai, types::I64);
-                let tb = crate::jit::turun::tembolok_larik(&mut self.b, &mut self.larik_tb, rel as usize);
-                let v = crate::jit::turun::baca_sebaris(&mut self.b, tl, vm_p, basis, rel as usize, iv, *pb == Pb::BacaPecahan, lambat, Some(tb));
+                let tb = crate::jit::turun::tembolok_larik(&mut self.b, &mut self.larik_tb, rel);
+                let (el, _) = self.alamat_elemen(tl, vm_p, basis, rel, iv, lambat, tb);
+                let v = crate::jit::turun::baca_elemen(&mut self.b, tl, el, *pb == Pb::BacaPecahan, lambat);
                 self.b.ins().jump(selesai, &[v.into()]);
                 self.b.switch_to_block(lambat);
                 crate::jit::turun::larik_tak_pasti(&mut self.b, tb);
+                self.elem_lupa(Some(rel));
                 self.lambat_inst(ins);
                 let v = self.v(*k);
                 let v = if self.j.tipe(*k) == Tipe::F { self.b.ins().bitcast(types::I64, MemFlagsData::new(), v) } else { v };
@@ -1061,7 +1146,7 @@ impl Penurun<'_, '_> {
                 if let Some((d, (m, s))) = self.konst.get(&y_n.0).copied().and_then(|d| ajaib(d).map(|ms| (d, ms))) {
                     let q = bagi_ajaib(&mut self.b, x, d, m, s);
                     if op == Biner::IBagi { return q; }
-                    let qd = self.b.ins().imul_imm(q, d);
+                    let qd = self.b.ins().imul_imm_s(q, d);
                     return self.b.ins().isub(x, qd);
                 }
                 // Pembagi 0 dan -1 jatuh ke VM: kalimat galatnya, luapan `MIN / -1`, dan aturan `int_biner`.
@@ -1166,8 +1251,8 @@ fn bagi_ajaib(b: &mut FunctionBuilder, n: Value, d: i64, m: i64, s: u32) -> Valu
     let mut q = b.ins().smulhi(n, mv);
     if d > 0 && m < 0 { q = b.ins().iadd(q, n); }
     if d < 0 && m > 0 { q = b.ins().isub(q, n); }
-    if s > 0 { q = b.ins().sshr_imm(q, s as i64); }
-    let t = b.ins().ushr_imm(q, 63);
+    if s > 0 { q = b.ins().sshr_imm_u(q, s as i64); }
+    let t = b.ins().ushr_imm_u(q, 63);
     b.ins().iadd(q, t)
 }
 
