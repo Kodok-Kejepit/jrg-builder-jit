@@ -815,18 +815,30 @@ pub extern "C" fn bawaan_sumber(ip: i64, t: i64, argc: i64, f: i64, sumber: *con
     let (t, argc) = (t as usize, (argc & !BAWAAN_POLOS) as usize);
     let sumber = unsafe { std::slice::from_raw_parts(sumber, argc) };
     let f: crate::vm::value::VmNativeFn = unsafe { std::mem::transmute(f as usize) };
+    let pinjam = |x: i64, vm: &Vm| -> &'static VmValue {
+        // Aman: `vm` hidup selama panggilan ini dan bawaan polos tidak menyentuh stack VM.
+        if x & 1 == 1 { unsafe { &*((x & !1) as *const VmValue) } } else { unsafe { &*(&vm.stack[basis + (x >> 1) as usize] as *const VmValue) } }
+    };
+    let bisa_pinjam = |v: &VmValue| matches!(v, VmValue::Str(_) | VmValue::Int(_) | VmValue::Float(_) | VmValue::Bool(_) | VmValue::Nil | VmValue::Rune(_));
     let mut milik: [Option<VmValue>; 4] = Default::default();
     let mut bit: [std::mem::MaybeUninit<VmValue>; 4] = [const { std::mem::MaybeUninit::uninit() }; 4];
-    for (k, x) in sumber.iter().enumerate() {
-        let v: &VmValue = if x & 1 == 1 { unsafe { &*((x & !1) as *const VmValue) } } else { &vm.stack[basis + (x >> 1) as usize] };
-        let asal: &VmValue = match v {
-            VmValue::Str(_) | VmValue::Int(_) | VmValue::Float(_) | VmValue::Bool(_) | VmValue::Nil | VmValue::Rune(_) => v,
-            VmValue::Cell(c) => milik[k].insert(c.lock().unwrap_or_else(|p| p.into_inner()).clone()),
-            v => milik[k].insert(v.clone()),
-        };
-        bit[k] = std::mem::MaybeUninit::new(unsafe { std::ptr::read(asal) });
-    }
-    let args: &[VmValue] = unsafe { std::slice::from_raw_parts(bit.as_ptr() as *const VmValue, argc) };
+    // Satu argumen yang bisa dipinjam (paling sering: `str::upper(s)`): langsung, tanpa salinan bit.
+    let satu = (argc == 1).then(|| pinjam(sumber[0], vm)).filter(|v| bisa_pinjam(v));
+    let args: &[VmValue] = match satu {
+        Some(v) => std::slice::from_ref(v),
+        None => {
+            for (k, x) in sumber.iter().enumerate() {
+                let v = pinjam(*x, vm);
+                let asal: &VmValue = match v {
+                    v if bisa_pinjam(v) => v,
+                    VmValue::Cell(c) => milik[k].insert(c.lock().unwrap_or_else(|p| p.into_inner()).clone()),
+                    v => milik[k].insert(v.clone()),
+                };
+                bit[k] = std::mem::MaybeUninit::new(unsafe { std::ptr::read(asal) });
+            }
+            unsafe { std::slice::from_raw_parts(bit.as_ptr() as *const VmValue, argc) }
+        }
+    };
     let r = f(args).map_err(|e| crate::vm::value::perjelas_pesan_native(e, args));
     let fr = vm.frames.last_mut().expect("bingkai terluar");
     fr.ip = ip as usize + 1;
