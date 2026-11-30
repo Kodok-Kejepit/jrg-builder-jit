@@ -73,6 +73,13 @@ struct Penurun<'a, 'b> {
     tunggal: Vec<bool>,
     /// Parameter 128 bit yang dibawa sebagai 64 bit bawahnya (`param_sempit`).
     sempit: std::collections::HashSet<u32>,
+    /// Fakta per blok dari cabang `a < b` / `a > b` yang mendahuluinya (cuma diwariskan ke blok `tunggal`): nilai yang
+    /// `+ 1`-nya pasti muat, dan yang `- 1`-nya pasti muat. Jaga luapan atasnya tidak perlu.
+    fakta: Vec<(std::collections::HashSet<Value>, std::collections::HashSet<Value>)>,
+    /// Fakta blok yang sedang diturunkan.
+    fakta_kini: (std::collections::HashSet<Value>, std::collections::HashSet<Value>),
+    /// Perbandingan yang mendefinisikan nilai `bool` (untuk `fakta`): operasi dan operandnya.
+    banding: std::collections::HashMap<u32, (Banding, Nilai, Nilai)>,
 }
 
 /// Instruksi yang tidak menulis lokal milik VM: memo `char_at` tetap berlaku melewatinya. Callee bulat native
@@ -172,6 +179,11 @@ pub fn turunkan(
         lb, wadah, titip, langsung, ringan, wadah16, konst: Default::default(), sebaris: None,
         larik_tb: Vec::new(), rantai_slot: Default::default(), slot_wujud: None, memo_teks: Vec::new(),
         elem_tb: Vec::new(), tunggal, zext: Default::default(), sempit,
+        fakta: vec![Default::default(); j.blok.len()], fakta_kini: Default::default(),
+        banding: j.blok.iter().flat_map(|d| &d.inst).filter_map(|i| match i {
+            Inst::Biner { hasil, op: Biner::ICmp(c), a, b, .. } => Some((hasil.0, (*c, *a, *b))),
+            _ => None,
+        }).collect(),
     };
     // Kedalaman native dijaga di pintu masuk; parameter dimuat dari register atau penyangga argumen.
     let dalam = p.b.create_block();
@@ -248,6 +260,7 @@ pub fn turunkan(
         p.nilai[par.0 as usize] = Some(v);
     }
     for (i, d) in j.blok.iter().enumerate() {
+        p.fakta_kini = if p.tunggal[i] { std::mem::take(&mut p.fakta[i]) } else { Default::default() };
         if i > 0 {
             p.b.switch_to_block(blok[i]);
             if !p.tunggal[i] {
@@ -270,11 +283,30 @@ pub fn turunkan(
         }
         match d.akhir.as_ref().expect("diperiksa periksa") {
             Akhir::Lompat { ke, args } => {
+                if p.tunggal[ke.0 as usize] { p.fakta[ke.0 as usize] = p.fakta_kini.clone(); }
                 let a = p.args_ke(j, *ke, args);
                 p.b.ins().jump(blok[ke.0 as usize], &a);
             }
             Akhir::Cabang { kondisi, ya, ya_args, tidak, tidak_args } => {
                 let c = p.v(*kondisi);
+                for (ke, benar) in [(*ya, true), (*tidak, false)] {
+                    if !p.tunggal[ke.0 as usize] { continue; }
+                    let mut f = p.fakta_kini.clone();
+                    // Di jalur tempat `x < y` berlaku: x < MAX (x + 1 muat) dan y > MIN (y - 1 muat).
+                    if let Some((op, x, y)) = p.banding.get(&kondisi.0).copied() {
+                        let lebih_kecil = match (op, benar) {
+                            (Banding::Lt, true) | (Banding::Ge, false) => Some((x, y)),
+                            (Banding::Gt, true) | (Banding::Le, false) => Some((y, x)),
+                            _ => None,
+                        };
+                        if let Some((k, b)) = lebih_kecil {
+                            let (vk, vb) = (p.v(k), p.v(b));
+                            f.0.insert(vk);
+                            f.1.insert(vb);
+                        }
+                    }
+                    p.fakta[ke.0 as usize] = f;
+                }
                 let (ya_a, tidak_a) = (p.args_ke(j, *ya, ya_args), p.args_ke(j, *tidak, tidak_args));
                 p.b.ins().brif(c, blok[ya.0 as usize], &ya_a, blok[tidak.0 as usize], &tidak_a);
             }
@@ -873,6 +905,12 @@ impl Penurun<'_, '_> {
                 let v = self.b.ins().select(c, y, t);
                 self.tetapkan(*hasil, v);
             }
+            // `jaga (x == MAX)` sebelum `x + 1` (loop `for`) dengan x < sesuatu: tidak pernah gagal (`fakta`).
+            Inst::JagaJika { kondisi, .. } if self.banding.get(&kondisi.0).is_some_and(|(op, x, c)| *op == Banding::Eq && match self.konst.get(&c.0) {
+                Some(&i64::MAX) => self.fakta_kini.0.contains(&self.v(*x)),
+                Some(&i64::MIN) => self.fakta_kini.1.contains(&self.v(*x)),
+                _ => false,
+            }) => {}
             Inst::JagaJika { kondisi, jaga } => { let c = self.v(*kondisi); self.jaga(c, jaga); }
             Inst::Panggil { hasil, callee, args, di, sesudah } => {
                 let fref = self.callee[*callee].expect("callee bulat dikompilasi");
@@ -1196,6 +1234,11 @@ impl Penurun<'_, '_> {
 
     fn biner(&mut self, op: Biner, a: Nilai, y_n: Nilai, jaga: Option<&Jaga>) -> Value {
         let (x, y) = (self.v(a), self.v(y_n));
+        // `x + 1` dengan x < sesuatu, `x - 1` dengan x > sesuatu: tidak bisa meluap (`fakta`).
+        if jaga.is_some() && self.konst.get(&y_n.0) == Some(&1) {
+            if op == Biner::ITambah && self.fakta_kini.0.contains(&x) { return self.b.ins().iadd(x, y); }
+            if op == Biner::IKurang && self.fakta_kini.1.contains(&x) { return self.b.ins().isub(x, y); }
+        }
         match op {
             Biner::ITambah | Biner::IKurang | Biner::IKali => match jaga {
                 Some(j) => {
