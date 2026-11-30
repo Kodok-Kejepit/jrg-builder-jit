@@ -284,6 +284,37 @@ impl Penurun<'_, '_> {
         self.b.switch_to_block(selesai);
     }
 
+    /// `sdiv`/`srem` atas pembagi saat jalan: pembagi positif pangkat dua (biasanya tetap sepanjang loop, jadi cabangnya
+    /// mudah ditebak) lewat topeng dan geser dengan pembulatan ke nol, selebihnya instruksi bagi.
+    fn bagi_dua_pangkat(&mut self, sisa: bool, x: Value, d: Value) -> Value {
+        let (cepat, lambat, selesai) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        self.b.append_block_param(selesai, types::I64);
+        let topeng = self.b.ins().iadd_imm(d, -1);
+        let irisan = self.b.ins().band(d, topeng);
+        let pangkat = self.b.ins().icmp_imm(IntCC::Equal, irisan, 0);
+        let positif = self.b.ins().icmp_imm(IntCC::SignedGreaterThan, d, 0);
+        let ya = self.b.ins().band(pangkat, positif);
+        self.b.ins().brif(ya, cepat, &[], lambat, &[]);
+        self.b.switch_to_block(cepat);
+        // Bilangan negatif digeser `d - 1` dulu, jadi hasilnya terpotong ke nol seperti `sdiv`/`srem`.
+        let tanda = self.b.ins().sshr_imm(x, 63);
+        let geser = self.b.ins().band(tanda, topeng);
+        let xb = self.b.ins().iadd(x, geser);
+        let h = if sisa {
+            let r = self.b.ins().band(xb, topeng);
+            self.b.ins().isub(r, geser)
+        } else {
+            let k = self.b.ins().ctz(d);
+            self.b.ins().sshr(xb, k)
+        };
+        self.b.ins().jump(selesai, &[h.into()]);
+        self.b.switch_to_block(lambat);
+        let h = if sisa { self.b.ins().srem(x, d) } else { self.b.ins().sdiv(x, d) };
+        self.b.ins().jump(selesai, &[h.into()]);
+        self.b.switch_to_block(selesai);
+        self.b.block_params(selesai)[0]
+    }
+
     /// Semua tembolok larik sebaris tidak berlaku lagi.
     fn larik_lupa(&mut self) {
         for (_, ok, d, n) in self.larik_tb.clone() { crate::jit::turun::larik_tak_pasti(&mut self.b, (ok, d, n, true)); }
@@ -1040,7 +1071,7 @@ impl Penurun<'_, '_> {
                     let tolak = self.b.ins().bor(nol, min1);
                     self.jaga(tolak, j);
                 }
-                if op == Biner::ISisa { self.b.ins().srem(x, y) } else { self.b.ins().sdiv(x, y) }
+                self.bagi_dua_pangkat(op == Biner::ISisa, x, y)
             }
             Biner::IDan => self.b.ins().band(x, y),
             Biner::IAtau => self.b.ins().bor(x, y),
@@ -1169,5 +1200,15 @@ mod uji_ajaib {
             }
         }
         assert!(ajaib(1).is_none() && ajaib(-1).is_none() && ajaib(0).is_none() && ajaib(i64::MIN).is_none());
+        // `bagi_dua_pangkat`, di Rust.
+        for k in 0..63 {
+            let d = 1i64 << k;
+            for &a in &n {
+                let (topeng, geser) = (d - 1, (a >> 63) & (d - 1));
+                let xb = a.wrapping_add(geser);
+                assert_eq!((xb & topeng) - geser, a % d, "{a} % {d}");
+                assert_eq!(xb >> k, a / d, "{a} / {d}");
+            }
+        }
     }
 }

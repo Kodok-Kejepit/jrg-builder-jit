@@ -4888,6 +4888,13 @@ pub fn main() {
         s = s + ((h >> 33) % 1000) as int + ((h >> 1) / 3) as int % 5
     }
     wok(s)
+    // Pembagi saat jalan: pangkat dua (topeng dan geser) dan bukan.
+    var t = 0
+    for d in [64, 1, 2, 1024, 7, 4611686018427387904, -8, 3] {
+        for i in -2000..2000 { let x = i * 104729 - 17
+            t = t + x % d + x / d }
+    }
+    wok(t)
     let m = -9223372036854775807 - 1
     wok(m / 7, m % 7, m / -2, m % 1000, 9223372036854775807 / 10, 9223372036854775807 % 10)
 }
