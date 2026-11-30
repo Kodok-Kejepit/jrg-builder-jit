@@ -360,8 +360,12 @@ pub fn kompilasi(
         // Callee panggilan langsung yang JIR-nya sudah ada boleh disisipkan pembangun (`jir::bangun`, JIR-3).
         let sisip: Vec<Option<(std::sync::Arc<super::jir::Fungsi>, u32)>> = r.langsung.iter()
             .map(|(i, jenis)| mj.jir_jadi.get(&kunci(&r.callee[*i], 0, layak::KEMBALI_SKALAR, jenis)).cloned()).collect();
+        // Callee bulat disisipkan cuma di unit yang dimasuki dari VM: rekaman `SISIP` milik unit berkonvensi bulat
+        // (dipanggil kode native) akan berada di bawah bingkai barunya, dan `deopt::pulihkan` cuma menerimanya di
+        // bingkai terluar.
         let sisip_bulat: Vec<Option<(std::sync::Arc<super::jir::Fungsi>, u32)>> = (0..r.callee.len())
-            .map(|i| asli.contains(&i).then(|| mj.jir_jadi.get(&kunci_callee(&r.callee[i])).cloned()).flatten()).collect();
+            .map(|i| (k.2 != layak::KEMBALI_BULAT && asli.contains(&i))
+                .then(|| mj.jir_jadi.get(&kunci_callee(&r.callee[i])).cloned()).flatten()).collect();
         let jir = super::jir::aktif().then(|| super::jir::bangun::bangun(h, r, impor.undi.is_some(), &sisip, &sisip_bulat));
         if std::env::var("JRG_JIT_LOG").is_ok_and(|v| v == "jir") {
             match &jir { Some(Ok(fj)) => eprintln!("[jit] jir {}:\n{fj}", h.name), Some(Err(e)) => eprintln!("[jit] jir {}: {e}", h.name), None => {} }
