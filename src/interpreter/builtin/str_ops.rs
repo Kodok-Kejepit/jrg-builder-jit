@@ -51,7 +51,16 @@ pub(crate) mod inti {
     pub fn upper(s: &str) -> String { s.to_uppercase() }
     pub fn lower(s: &str) -> String { s.to_lowercase() }
     pub fn trim(s: &str) -> String { s.trim().to_string() }
-    pub fn reverse(s: &str) -> String { s.chars().rev().collect() }
+    /// Teks ASCII dibalik per byte (hasilnya sama dengan per karakter, tanpa mendekode UTF-8).
+    pub fn reverse(s: &str) -> String {
+        if s.is_ascii() {
+            let mut b = s.as_bytes().to_vec();
+            b.reverse();
+            // Aman: tiap byte ASCII adalah satu karakter, urutan apa pun tetap UTF-8 sah.
+            return unsafe { String::from_utf8_unchecked(b) };
+        }
+        s.chars().rev().collect()
+    }
     /// Hasilnya diukur SEBELUM dibangun: pola kosong atau kecocokan banyak kali pengganti panjang dulu
     /// membangun gigabita dari masukan sekilobita dan prosesnya mati (`memory allocation .. failed`).
     pub fn replace(s: &str, dari: &str, ke: &str) -> Result<String, String> {

@@ -81,6 +81,14 @@ struct Pembangun<'a> {
 }
 
 /// JIR titik masuk `r` fungsi `f`; `acak` = deopt acak di tiap instruksi (`JRG_JIT_STRES=deopt-acak`).
+/// Blok callee yang pulang dengan bulat 128 bit: instruksi terakhirnya `TulisLebar` ke posisi `KembaliNilai`-nya.
+fn lebar_kembali(b: &DataBlok) -> Option<Nilai> {
+    match (b.inst.last(), &b.akhir) {
+        (Some(Inst::TulisLebar { pos, nilai }), Some(Akhir::KembaliNilai { pos: p, bayang: None })) if pos == p => Some(*nilai),
+        _ => None,
+    }
+}
+
 /// JIR callee panggilan langsung yang boleh disisipkan, sejajar `Rencana::langsung`: fungsinya dan `fid`-nya.
 pub type Sisip = [Option<(std::sync::Arc<Fungsi>, u32)>];
 
@@ -1345,6 +1353,9 @@ impl Pembangun<'_> {
         let cocok = match self.r.spek[ip] {
             Some(Jenis::Bulat) => kembali.iter().all(|a| matches!(a, Akhir::Kembali { hasil: super::Hasil::Bulat, .. })),
             Some(Jenis::Pecahan) => kembali.iter().all(|a| matches!(a, Akhir::Kembali { hasil: super::Hasil::Pecahan, .. })),
+            // Bulat 128 bit: tiap kembalian menulis isi native-nya ke posisi hasil tepat sebelum pulang (`lebar_kembali`).
+            Some(Jenis::Lebar) => c.blok.iter().all(|b| !matches!(b.akhir, Some(Akhir::Kembali { .. } | Akhir::KembaliNilai { .. }))
+                || lebar_kembali(b).is_some()),
             // Hasil milik VM: `StrukturUlang` di callee jadi `Struktur` saat disalin (lihat `sisipkan`).
             None => kembali.iter().all(|a| matches!(a, Akhir::KembaliNilai { .. })),
             _ => false,
@@ -1394,9 +1405,10 @@ impl Pembangun<'_> {
         let jo = |j: &Option<Jaga>| j.as_ref().map(jaga);
         let lanjut = Blok(dasar_b + c.blok.len() as u32);
         let hasil = match self.r.spek[ip] {
-            Some(j @ (Jenis::Bulat | Jenis::Pecahan)) => Some(self.j.nilai_baru(tipe_jenis(j)?.ok_or("hasil angka")?)),
+            Some(j @ (Jenis::Bulat | Jenis::Pecahan | Jenis::Lebar)) => Some(self.j.nilai_baru(tipe_jenis(j)?.ok_or("hasil angka")?)),
             _ => None,
         };
+        let lebar = self.r.spek[ip] == Some(Jenis::Lebar);
         // Callee yang mengembalikan struct berbayangan: pemanggil menerimanya sebagai bayangan (parameter blok lanjutan).
         let kembalian = if hasil.is_none() && self.bayang_aktif { self.kembalian_struktur(&c) } else { None };
         let mparams: Vec<Nilai> = match kembalian {
@@ -1427,7 +1439,10 @@ impl Pembangun<'_> {
             let mut tmaya: Option<(usize, bayang::Bayang, u64)> = None;
             let turunan = tuple_turun.get(&bi).cloned();
             let kembali_bayang = kembalian.is_some() && matches!(&blk.akhir, Some(Akhir::KembaliNilai { bayang: Some(_), .. }));
+            // Hasil 128 bit: `TulisLebar` terakhirnya tidak disalin, isinya jadi parameter blok lanjutan.
+            let kembali_lebar = if lebar { lebar_kembali(blk) } else { None };
             for (ii, i) in blk.inst.iter().enumerate() {
+                if kembali_lebar.is_some() && ii + 1 == blk.inst.len() { continue; }
                 // Struct hasil callee tidak dibangun: pemanggil menerimanya sebagai bayangan.
                 if kembali_bayang && ii + 1 == blk.inst.len() && matches!(i, Inst::Wujud(_)) { continue; }
                 let mut pra = Vec::new();
@@ -1641,6 +1656,8 @@ impl Pembangun<'_> {
                     Akhir::Keluar { keadaan: kk }
                 }
                 Akhir::Kembali { nilai, .. } => Akhir::Lompat { ke: lanjut, args: vec![nv(nilai)] },
+                Akhir::KembaliNilai { .. } if kembali_lebar.is_some() =>
+                    Akhir::Lompat { ke: lanjut, args: vec![nv(kembali_lebar.expect("diperiksa"))] },
                 // Hasil milik VM: ke posisi fungsinya, seperti `Return` VM.
                 Akhir::KembaliNilai { bayang, .. } if kembalian.is_some() && bayang.is_some() => {
                     let by = bayang.expect("diperiksa");
