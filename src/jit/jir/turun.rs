@@ -20,7 +20,7 @@ struct Pembantu {
     /// `Inst::Pembantu`, menurut `Pb`.
     pb: Vec<(Pb, FuncRef)>,
     tulis_lebar: FuncRef, buka_lebar: FuncRef, sebar: FuncRef, pola_pilih: FuncRef, wujud_varian: FuncRef,
-    ubah_baca: FuncRef, ubah_siap: FuncRef, ubah_tulis_lokal: FuncRef, karakter_memo: FuncRef,
+    ubah_baca: FuncRef, ubah_siap: FuncRef, ubah_tulis_lokal: FuncRef, karakter_memo: FuncRef, panjang_memo: FuncRef,
 }
 
 struct Penurun<'a, 'b> {
@@ -76,7 +76,7 @@ fn teks_aman(i: &Inst) -> bool {
 fn larik_aman(i: &Inst) -> bool {
     matches!(i, Inst::KonstI { .. } | Inst::KonstF { .. } | Inst::KonstL { .. } | Inst::Biner { .. } | Inst::Unar { .. }
         | Inst::BinerL { .. } | Inst::Pilih { .. } | Inst::JagaJika { .. } | Inst::Sempit { .. } | Inst::Undi { .. }
-        | Inst::Panggil { .. } | Inst::Pembantu { pb: Pb::Baca | Pb::BacaPecahan | Pb::Tulis, .. })
+        | Inst::Panggil { .. } | Inst::Panjang { lokal: true, .. } | Inst::Pembantu { pb: Pb::Baca | Pb::BacaPecahan | Pb::Tulis, .. })
 }
 
 fn tipe_clif(t: Tipe) -> Type {
@@ -129,6 +129,7 @@ pub fn turunkan(
         ubah_baca: m.declare_func_in_func(il.ubah_baca, b.func), ubah_siap: m.declare_func_in_func(il.ubah_siap, b.func),
         ubah_tulis_lokal: m.declare_func_in_func(il.ubah_tulis_lokal, b.func),
         karakter_memo: m.declare_func_in_func(il.karakter_memo, b.func),
+        panjang_memo: m.declare_func_in_func(il.panjang_memo, b.func),
     };
     let wadah = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8, 3));
     let titip = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 72, 3));
@@ -891,7 +892,11 @@ impl Penurun<'_, '_> {
             }
             Inst::Panjang { hasil, pos, lokal, jaga } => {
                 let (p, w) = (self.i64c(*pos as i64), self.b.ins().stack_addr(self.ptr, self.wadah, 0));
-                let c = self.b.ins().call(if *lokal { self.lb.panjang_lokal } else { self.lb.panjang }, &[p, w]);
+                let memo = self.memo_teks.iter().find(|(r, _)| *lokal && *r == *pos).map(|(_, s)| *s);
+                let c = match memo {
+                    Some(s) => { let m = self.b.ins().stack_addr(self.ptr, s, 0); self.b.ins().call(self.lb.panjang_memo, &[p, w, m]) }
+                    None => self.b.ins().call(if *lokal { self.lb.panjang_lokal } else { self.lb.panjang }, &[p, w]),
+                };
                 let st = self.b.inst_results(c)[0];
                 self.jaga(st, jaga);
                 let v = self.b.ins().stack_load(self.ptr, types::I64, self.wadah, 0);

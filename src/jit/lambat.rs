@@ -434,6 +434,31 @@ pub extern "C" fn karakter_lokal(slot: i64, i: i64) -> i64 {
     karakter_lambat(slot, i)
 }
 
+/// Memo `karakter_memo` diisi dari teks `b` kalau kosong atau milik teks lain: prefiks ASCII, kursor di ujungnya.
+fn isi_memo(m: &mut [i64], b: &[u8]) {
+    if m[4] != 0 && m[0] == b.as_ptr() as i64 { return; }
+    let mut n = 0;
+    while n + 8 <= b.len() && u64::from_le_bytes(b[n..n + 8].try_into().unwrap()) & 0x8080_8080_8080_8080 == 0 { n += 8; }
+    while n < b.len() && b[n] < 0x80 { n += 1; }
+    m[0] = b.as_ptr() as i64;
+    m[1] = n as i64;
+    m[2] = n as i64;
+    m[3] = n as i64;
+    m[4] = 1;
+}
+
+/// `len` atas teks lokal ber-memo: mengisi memonya (dipakai `char_at` sesudahnya), panjangnya = prefiks ASCII +
+/// karakter sisanya, sama dengan `vm_len`. Selain teks: `panjang_lokal`.
+pub extern "C" fn panjang_memo(slot: i64, keluar: *mut i64, memo: *mut i64) -> i32 {
+    let (vm, basis) = konteks();
+    let Some(VmValue::Str(s)) = vm.stack.get(basis + slot as usize) else { return panjang_lokal(slot, keluar) };
+    let m = unsafe { std::slice::from_raw_parts_mut(memo, 5) };
+    isi_memo(m, s.as_bytes());
+    let n = m[1] as usize;
+    unsafe { *keluar = (n + s[n..].chars().count()) as i64 };
+    0
+}
+
 /// `char_at` atas teks lokal ber-memo (`jir::turun::karakter_memo`): `memo` = [data, prefiks ASCII, indeks dan
 /// byte kursor, sah], berlaku selama lokalnya tidak ditulis (dijaga penurunnya); kursor membuat pindaian berurutan
 /// atas teks bukan ASCII linear. −1 = galat (VM yang melapor), seperti `karakter_lokal`.
@@ -442,16 +467,7 @@ pub extern "C" fn karakter_memo(slot: i64, i: i64, memo: *mut i64) -> i64 {
     let m = unsafe { std::slice::from_raw_parts_mut(memo, 5) };
     let Some(VmValue::Str(s)) = vm.stack.get(basis + slot as usize) else { return karakter_lambat(slot, i) };
     let b = s.as_bytes();
-    if m[4] == 0 || m[0] != b.as_ptr() as i64 {
-        let mut n = 0;
-        while n + 8 <= b.len() && u64::from_le_bytes(b[n..n + 8].try_into().unwrap()) & 0x8080_8080_8080_8080 == 0 { n += 8; }
-        while n < b.len() && b[n] < 0x80 { n += 1; }
-        m[0] = b.as_ptr() as i64;
-        m[1] = n as i64;
-        m[2] = n as i64;
-        m[3] = n as i64;
-        m[4] = 1;
-    }
+    isi_memo(m, b);
     if i < 0 { return karakter_lambat(slot, i); }
     let i = i as usize;
     if i < m[1] as usize { return b[i] as i64; }
@@ -875,7 +891,8 @@ fn tulis_desimal(s: &mut String, n: i64) {
     }
     s.reserve(b.len() - i + 1);
     if n < 0 { s.push('-'); }
-    s.push_str(std::str::from_utf8(&b[i..]).expect("digit ASCII"));
+    // Aman: cuma digit ASCII yang ditulis ke `b[i..]`.
+    s.push_str(unsafe { std::str::from_utf8_unchecked(&b[i..]) });
 }
 
 /// `+` dengan operand kanan belum ditulis (`jir::Kanan`: 0 = `str(x)` atas bulat, 1 = konstanta teks di `x`). Kiri
