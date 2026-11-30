@@ -4989,3 +4989,34 @@ fn jir_cabang_jadi_pilih_sama_dengan_vm() {
     let log = ("JRG_JIT_LOG", "ringkas");
     assert_eq!(unit(&[log]), unit(&[log, ("JRG_JIT_PILIH", "mati")]));
 }
+
+const JIR_BAWAAN_SUMBER: &str = r#"package main
+pub fn main() {
+    var s = "item-a-b"
+    let f = || { s = s + "!" }
+    var n = 0
+    for i in 0..3000 {
+        let base = "x-" + str(i % 97)
+        let u = str::upper(base)
+        let r = str::replace(u, "-", "_")
+        n = n + len(r) + len(str::reverse(base)) + len(str::upper(s))
+        if i % 1000 == 0 { f() }
+    }
+    wok(n, s, str::replace(s, "-", "+"))
+    let t = "abc"
+    wok(str::repeat(t, 2))
+    wok(str::repeat(t, -1))
+}
+"#;
+
+#[test]
+fn jir_bawaan_meminjam_argumen_sama_dengan_vm() {
+    // Bawaan polos meminjam argumen dari lokal (juga sel tangkapan) dan konstanta, tanpa salinan; galatnya sama.
+    let v = jalankan(JIR_BAWAAN_SUMBER, &["--vm"], &[]);
+    assert!(!v.sukses && v.stderr.contains("repeat"), "{}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..]] {
+        let j = jalankan(JIR_BAWAAN_SUMBER, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(JIR_BAWAAN_SUMBER);
+}

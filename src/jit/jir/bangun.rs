@@ -628,7 +628,8 @@ impl Pembangun<'_> {
                 let polos = if crate::jit::lambat::bawaan_polos(fungsi, a) { crate::jit::lambat::BAWAAN_POLOS } else { 0 };
                 let (isi_n, taruh_n) = self.tumpahan(&s, t - a..t, isi)?;
                 let jenis = self.jenis_ip(ip);
-                self.dorong(b, Inst::Bawaan { ip, jenis, t, argc: a as i64 | polos, fungsi, isi: isi_n, taruh: taruh_n });
+                let sumber = if polos != 0 && a <= 4 && isi_n.is_empty() && taruh_n.is_empty() { self.sumber_argumen(b, t, a) } else { Vec::new() };
+                self.dorong(b, Inst::Bawaan { ip, jenis, t, argc: a as i64 | polos, fungsi, isi: isi_n, taruh: taruh_n, sumber });
                 isi.truncate(t - a - 1);
                 isi.push(None);
                 self.buka_hasil(b, ip, isi)?;
@@ -1754,6 +1755,21 @@ impl Pembangun<'_> {
         };
         blk.inst.pop();
         Some(k)
+    }
+
+    /// Argumen bawaan polos yang baru saja disalin instruksi terakhir blok ini dari lokal di bawah posisi fungsinya
+    /// (`Muat`) atau dari konstanta (`Taruh`): salinannya dicabut, bawaannya meminjam dari asalnya (`Inst::Bawaan`).
+    fn sumber_argumen(&mut self, b: Blok, t: usize, a: usize) -> Vec<i64> {
+        let blk = &mut self.j.blok[b.0 as usize];
+        let n = blk.inst.len();
+        if a == 0 || n < a { return Vec::new(); }
+        let sumber: Option<Vec<i64>> = blk.inst[n - a..].iter().enumerate().map(|(k, i)| match i {
+            Inst::Muat { lokal, ke, pindah: false } if *ke == t - a + k && *lokal + a + 1 <= t => Some((*lokal as i64) << 1),
+            Inst::Taruh { pos, alamat } if *pos == t - a + k && *alamat != 0 && alamat & 1 == 0 => Some(alamat | 1),
+            _ => None,
+        }).collect();
+        if sumber.is_some() { blk.inst.truncate(n - a); }
+        sumber.unwrap_or_default()
     }
 
     fn ke_l(&mut self, b: Blok, v: Nilai) -> Nilai {

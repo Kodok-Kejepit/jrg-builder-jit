@@ -141,8 +141,9 @@ pub enum Inst {
     /// Posisi `pos` milik VM dibuka jadi angka berkode jenis `kode` (`lambat::buka`); jenis lain = deopt spekulasi.
     Buka { hasil: Nilai, pos: usize, kode: i32, jaga: Jaga },
     /// Fungsi bawaan `fungsi` atas `argc` argumen di puncak (`lambat::bawaan`, `argc` membawa bit `BAWAAN_POLOS`),
-    /// hasilnya milik VM di posisi callee; galat = `GAGAL`. Tumpahan seperti `Langkah`.
-    Bawaan { ip: usize, jenis: i64, t: usize, argc: i64, fungsi: i64, isi: Vec<(usize, Nilai)>, taruh: Vec<(usize, i64)> },
+    /// hasilnya milik VM di posisi callee; galat = `GAGAL`. `sumber` tak kosong: argumen bawaan polos dipinjam dari
+    /// lokal (`pos << 1`) atau konstanta (`alamat | 1`), tidak disalin ke posisinya (`lambat::bawaan_sumber`).
+    Bawaan { ip: usize, jenis: i64, t: usize, argc: i64, fungsi: i64, isi: Vec<(usize, Nilai)>, taruh: Vec<(usize, i64)>, sumber: Vec<i64> },
     /// Operator atas dua operand yang bukan dua angka native (`lambat::biner`, `tambah_nilai` untuk `+`): hasil
     /// aritmetika milik VM, hasil banding 0/1 di `hasil`; galat = `GAGAL`.
     /// `kanan`: operand kanan `+` yang belum ditulis ke stack VM (`lambat::tambah_kanan`).
@@ -340,7 +341,7 @@ impl fmt::Display for Fungsi {
                     Inst::Langkah { ip, t, tumpah, sesudah, isi, taruh, .. } =>
                         writeln!(f, "  langkah VM @{ip} t {t} tumpah {tumpah} -> {sesudah} isi {:?} taruh {}", isi, taruh.len())?,
                     Inst::Buka { hasil, pos, kode, jaga: j } => writeln!(f, "  {hasil} = buka {pos} (kode {kode}){}", jaga(&Some(j.clone())))?,
-                    Inst::Bawaan { ip, t, argc, isi, .. } => writeln!(f, "  bawaan @{ip} t {t} argc {argc:#x} isi {isi:?}")?,
+                    Inst::Bawaan { ip, t, argc, isi, sumber, .. } => writeln!(f, "  bawaan @{ip} t {t} argc {argc:#x} isi {isi:?} sumber {sumber:?}")?,
                     Inst::BinerVm { hasil, tambah, ip, isi, kanan, .. } =>
                         writeln!(f, "  {}biner-vm{} @{ip} isi {isi:?}{}", hasil.map_or(String::new(), |h| format!("{h} = ")), if *tambah { " +" } else { "" },
                             kanan.map_or(String::new(), |k| format!(" kanan {k:?}")))?,

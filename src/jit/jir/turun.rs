@@ -12,7 +12,7 @@ use crate::jit::turun::{Impor, BERHASIL, BERHASIL_BOOL, BERHASIL_NILAI, BERHASIL
 /// Pembantu nilai VM (`lambat`) yang dipanggil JIR.
 struct Pembantu {
     muat: FuncRef, ambil: FuncRef, simpan: FuncRef, buang: FuncRef, benar: FuncRef, taruh: FuncRef, langkah: FuncRef, buka: FuncRef,
-    bawaan: FuncRef, biner: FuncRef, tambah_nilai: FuncRef, tambah_kanan: FuncRef, muat_upval: FuncRef, simpan_upval: FuncRef,
+    bawaan: FuncRef, bawaan_sumber: FuncRef, biner: FuncRef, tambah_nilai: FuncRef, tambah_kanan: FuncRef, muat_upval: FuncRef, simpan_upval: FuncRef,
     teks_bulat: FuncRef, pindah: FuncRef, cabang: FuncRef, tulis_vm: FuncRef, bangun: FuncRef,
     salin: FuncRef, tukar: FuncRef, cek_metode: FuncRef, iter_ada: FuncRef, maju: FuncRef,
     masuk: FuncRef, masuk_ringan: FuncRef, keluar: FuncRef, keluar_ringan: FuncRef, keluar_ringan_angka: FuncRef,
@@ -107,15 +107,15 @@ pub fn turunkan(
     }
     let callee: Vec<Option<FuncRef>> = id_callee.iter().map(|i| i.map(|i| m.declare_func_in_func(i, b.func))).collect();
     let il = impor.lambat;
-    let [muat, ambil, simpan, buang, benar, taruh, langkah, buka, bawaan, biner, tambah_nilai, tambah_kanan, muat_upval, simpan_upval, teks_bulat, pindah, cabang, tulis_vm, bangun,
+    let [muat, ambil, simpan, buang, benar, taruh, langkah, buka, bawaan, bawaan_sumber, biner, tambah_nilai, tambah_kanan, muat_upval, simpan_upval, teks_bulat, pindah, cabang, tulis_vm, bangun,
         salin, tukar, cek_metode, iter_ada, maju, masuk, masuk_ringan, keluar_f, keluar_ringan, keluar_ringan_angka, keluar_ringan_nilai,
         panjang, panjang_lokal] =
-        [il.muat, il.ambil, il.simpan, il.buang, il.benar, il.taruh, il.langkah, il.buka, il.bawaan, il.biner, il.tambah_nilai, il.tambah_kanan,
+        [il.muat, il.ambil, il.simpan, il.buang, il.benar, il.taruh, il.langkah, il.buka, il.bawaan, il.bawaan_sumber, il.biner, il.tambah_nilai, il.tambah_kanan,
             il.muat_upval, il.simpan_upval, il.teks_bulat, il.pindah, il.langkah_cabang, il.tulis_vm, il.bangun,
             il.salin, il.tukar, il.cek_metode, il.iter_ada, il.maju, il.masuk, il.masuk_ringan, il.keluar, il.keluar_ringan,
             il.keluar_ringan_angka, il.keluar_ringan_nilai, il.panjang, il.panjang_lokal].map(|id| m.declare_func_in_func(id, b.func));
     let lb = Pembantu {
-        muat, ambil, simpan, buang, benar, taruh, langkah, buka, bawaan, biner, tambah_nilai, tambah_kanan, muat_upval, simpan_upval, teks_bulat, pindah, cabang, tulis_vm, bangun,
+        muat, ambil, simpan, buang, benar, taruh, langkah, buka, bawaan, bawaan_sumber, biner, tambah_nilai, tambah_kanan, muat_upval, simpan_upval, teks_bulat, pindah, cabang, tulis_vm, bangun,
         salin, tukar, cek_metode, iter_ada, maju, masuk, masuk_ringan, keluar: keluar_f, keluar_ringan, keluar_ringan_angka,
         keluar_ringan_nilai, panjang, panjang_lokal,
         pb: [(Pb::Field, il.field), (Pb::Pola, il.pola), (Pb::PolaLokal, il.pola_lokal), (Pb::Payload, il.payload),
@@ -743,13 +743,19 @@ impl Penurun<'_, '_> {
                 let st = self.b.inst_results(c)[0];
                 self.gagal_jika(st);
             }
-            Inst::Bawaan { ip, jenis, t, argc, fungsi, isi, taruh } => {
+            Inst::Bawaan { ip, jenis, t, argc, fungsi, isi, taruh, sumber } => {
                 self.tumpah(isi, taruh);
-                let args = [
-                    self.i64c(*ip as i64), self.i64c(*jenis), self.i64c(*t as i64), self.i64c(*argc),
-                    self.b.ins().stack_addr(self.ptr, self.slot, 0), self.i64c(*fungsi),
-                ];
-                let c = self.b.ins().call(self.lb.bawaan, &args);
+                let c = if sumber.is_empty() {
+                    let args = [
+                        self.i64c(*ip as i64), self.i64c(*jenis), self.i64c(*t as i64), self.i64c(*argc),
+                        self.b.ins().stack_addr(self.ptr, self.slot, 0), self.i64c(*fungsi),
+                    ];
+                    self.b.ins().call(self.lb.bawaan, &args)
+                } else {
+                    let p = Box::leak(sumber.clone().into_boxed_slice()).as_ptr() as i64;
+                    let args = [self.i64c(*ip as i64), self.i64c(*t as i64), self.i64c(*argc), self.i64c(*fungsi), self.i64c(p)];
+                    self.b.ins().call(self.lb.bawaan_sumber, &args)
+                };
                 let st = self.b.inst_results(c)[0];
                 self.gagal_jika(st);
             }

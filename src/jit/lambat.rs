@@ -791,6 +791,44 @@ pub extern "C" fn bawaan(ip: i64, jenis: *const Jenis, t: i64, argc: i64, nilai:
     }
 }
 
+/// `bawaan` polos yang argumennya dipinjam dari asalnya (`jir::Inst::Bawaan::sumber`): lokal (`pos << 1`, sel
+/// tangkapan dibaca isinya) atau konstanta (`alamat | 1`). Salinan bit argumen tidak pernah dilepas — bawaan polos
+/// cuma meminjam `&[VmValue]` — jadi hitungan referensinya tidak disentuh.
+pub extern "C" fn bawaan_sumber(ip: i64, t: i64, argc: i64, f: i64, sumber: *const i64) -> i32 {
+    let (vm, basis) = konteks();
+    let (t, argc) = (t as usize, (argc & !BAWAAN_POLOS) as usize);
+    let sumber = unsafe { std::slice::from_raw_parts(sumber, argc) };
+    let f: crate::vm::value::VmNativeFn = unsafe { std::mem::transmute(f as usize) };
+    let mut milik: [Option<VmValue>; 4] = Default::default();
+    let mut bit: [std::mem::MaybeUninit<VmValue>; 4] = [const { std::mem::MaybeUninit::uninit() }; 4];
+    for (k, x) in sumber.iter().enumerate() {
+        let asal: &VmValue = if x & 1 == 1 { unsafe { &*((x & !1) as *const VmValue) } } else {
+            match &vm.stack[basis + (x >> 1) as usize] {
+                VmValue::Cell(c) => milik[k].insert(c.lock().unwrap_or_else(|p| p.into_inner()).clone()),
+                v => v,
+            }
+        };
+        bit[k] = std::mem::MaybeUninit::new(unsafe { std::ptr::read(asal) });
+    }
+    let args: &[VmValue] = unsafe { std::slice::from_raw_parts(bit.as_ptr() as *const VmValue, argc) };
+    let r = f(args).map_err(|e| crate::vm::value::perjelas_pesan_native(e, args));
+    let fr = vm.frames.last_mut().expect("bingkai terluar");
+    fr.ip = ip as usize + 1;
+    match r {
+        Ok(v) => {
+            vm.catat_hasil(&v);
+            timpa(sediakan(vm, basis, t - argc - 1), v);
+            0
+        }
+        Err(e) => {
+            let fr = vm.frames.last().expect("bingkai terluar");
+            let sp = fr.func.chunk.code.get(ip as usize).and_then(|i| (i.span != 0).then(|| fr.func.chunk.spans.get(i.span as usize).copied()).flatten());
+            GALAT.with(|g| *g.borrow_mut() = Some(crate::vm::VmError::at(e, sp)));
+            2
+        }
+    }
+}
+
 /// `str(n)` atas bulat native: posisi `p` (callee bawaan `str`) = teks desimalnya, sama dengan `bawaan_cepat`.
 pub extern "C" fn teks_bulat(p: i64, n: i64) {
     let (vm, basis) = konteks();
