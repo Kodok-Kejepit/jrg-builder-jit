@@ -24,6 +24,11 @@ pub enum Tipe { I, F, L }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpL { Tambah, Kurang, Kali, Dan, Atau, Xor, DanBukan, GeserKiri, GeserKanan, Cmp(Banding), Bagi, Sisa }
 
+/// Operand kanan `+` atas teks milik VM yang disambung tanpa dibangun: `str(n)` atas bulat native, atau konstanta
+/// teks chunk (alamat `VmValue`-nya).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kanan { Bulat(Nilai), Konst(i64) }
+
 /// Perbandingan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Banding { Lt, Le, Gt, Ge, Eq, Ne }
@@ -139,7 +144,8 @@ pub enum Inst {
     Bawaan { ip: usize, jenis: i64, t: usize, argc: i64, fungsi: i64, isi: Vec<(usize, Nilai)>, taruh: Vec<(usize, i64)> },
     /// Operator atas dua operand yang bukan dua angka native (`lambat::biner`, `tambah_nilai` untuk `+`): hasil
     /// aritmetika milik VM, hasil banding 0/1 di `hasil`; galat = `GAGAL`.
-    BinerVm { hasil: Option<Nilai>, tambah: bool, ip: usize, jenis: i64, t: usize, isi: Vec<(usize, Nilai)>, taruh: Vec<(usize, i64)> },
+    /// `kanan`: operand kanan `+` yang belum ditulis ke stack VM (`lambat::tambah_kanan`).
+    BinerVm { hasil: Option<Nilai>, tambah: bool, ip: usize, jenis: i64, t: usize, isi: Vec<(usize, Nilai)>, taruh: Vec<(usize, i64)>, kanan: Option<Kanan> },
     /// Tangkapan ke-`idx` ke posisi `ke` (`lambat::muat_upval`); bukan closure = deopt.
     MuatUpval { idx: usize, ke: usize, jaga: Jaga },
     /// Puncak `dari` ke tangkapan ke-`idx` (`lambat::simpan_upval`); bukan closure = deopt.
@@ -334,8 +340,9 @@ impl fmt::Display for Fungsi {
                         writeln!(f, "  langkah VM @{ip} t {t} tumpah {tumpah} -> {sesudah} isi {:?} taruh {}", isi, taruh.len())?,
                     Inst::Buka { hasil, pos, kode, jaga: j } => writeln!(f, "  {hasil} = buka {pos} (kode {kode}){}", jaga(&Some(j.clone())))?,
                     Inst::Bawaan { ip, t, argc, isi, .. } => writeln!(f, "  bawaan @{ip} t {t} argc {argc:#x} isi {isi:?}")?,
-                    Inst::BinerVm { hasil, tambah, ip, isi, .. } =>
-                        writeln!(f, "  {}biner-vm{} @{ip} isi {isi:?}", hasil.map_or(String::new(), |h| format!("{h} = ")), if *tambah { " +" } else { "" })?,
+                    Inst::BinerVm { hasil, tambah, ip, isi, kanan, .. } =>
+                        writeln!(f, "  {}biner-vm{} @{ip} isi {isi:?}{}", hasil.map_or(String::new(), |h| format!("{h} = ")), if *tambah { " +" } else { "" },
+                            kanan.map_or(String::new(), |k| format!(" kanan {k:?}")))?,
                     Inst::MuatUpval { idx, ke, jaga: j } => writeln!(f, "  muat tangkapan {idx} -> {ke}{}", jaga(&Some(j.clone())))?,
                     Inst::SimpanUpval { idx, dari, nilai, .. } =>
                         writeln!(f, "  simpan {dari}{} -> tangkapan {idx}", nilai.map_or(String::new(), |v| format!("={v}")))?,

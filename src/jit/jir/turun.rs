@@ -6,13 +6,13 @@ use cranelift_codegen::ir::{condcodes::{FloatCC, IntCC}, types, Block, FuncRef, 
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_module::{FuncId, Module};
 
-use super::{Akhir, Arg, Banding, Biner, Fungsi, Hasil, Inst, Jaga, Keadaan, Maya, Nilai, OpL, Pb, Tipe, Uji, Unar};
+use super::{Akhir, Arg, Banding, Biner, Fungsi, Hasil, Inst, Jaga, Kanan, Keadaan, Maya, Nilai, OpL, Pb, Tipe, Uji, Unar};
 use crate::jit::turun::{Impor, BERHASIL, BERHASIL_BOOL, BERHASIL_NILAI, BERHASIL_PECAHAN, BERHASIL_UNIT, DEOPT, GAGAL, GAGAL_SPEK, KEDALAMAN_MAKS, PUNCAK_VM, ULANG};
 
 /// Pembantu nilai VM (`lambat`) yang dipanggil JIR.
 struct Pembantu {
     muat: FuncRef, ambil: FuncRef, simpan: FuncRef, buang: FuncRef, benar: FuncRef, taruh: FuncRef, langkah: FuncRef, buka: FuncRef,
-    bawaan: FuncRef, biner: FuncRef, tambah_nilai: FuncRef, muat_upval: FuncRef, simpan_upval: FuncRef,
+    bawaan: FuncRef, biner: FuncRef, tambah_nilai: FuncRef, tambah_kanan: FuncRef, muat_upval: FuncRef, simpan_upval: FuncRef,
     teks_bulat: FuncRef, pindah: FuncRef, cabang: FuncRef, tulis_vm: FuncRef, bangun: FuncRef,
     salin: FuncRef, tukar: FuncRef, cek_metode: FuncRef, iter_ada: FuncRef, maju: FuncRef,
     masuk: FuncRef, masuk_ringan: FuncRef, keluar: FuncRef, keluar_ringan: FuncRef, keluar_ringan_angka: FuncRef,
@@ -20,7 +20,7 @@ struct Pembantu {
     /// `Inst::Pembantu`, menurut `Pb`.
     pb: Vec<(Pb, FuncRef)>,
     tulis_lebar: FuncRef, buka_lebar: FuncRef, sebar: FuncRef, pola_pilih: FuncRef, wujud_varian: FuncRef,
-    ubah_baca: FuncRef, ubah_siap: FuncRef, ubah_tulis_lokal: FuncRef,
+    ubah_baca: FuncRef, ubah_siap: FuncRef, ubah_tulis_lokal: FuncRef, karakter_memo: FuncRef,
 }
 
 struct Penurun<'a, 'b> {
@@ -60,6 +60,16 @@ struct Penurun<'a, 'b> {
     slot_wujud: Option<StackSlot>,
     /// Bulat konstanta yang sudah diturunkan (geseran tetap 128 bit).
     konst: std::collections::HashMap<u32, i64>,
+    /// Memo `char_at` per teks lokal (`lambat::karakter_memo`): data, panjang prefiks ASCII, kursor (indeks, byte),
+    /// sah. Dinolkan di pintu masuk dan sesudah tiap instruksi yang bisa menyentuh lokal VM (`teks_aman`).
+    memo_teks: Vec<(usize, StackSlot)>,
+}
+
+/// Instruksi yang tidak menulis lokal milik VM: memo `char_at` tetap berlaku melewatinya.
+fn teks_aman(i: &Inst) -> bool {
+    matches!(i, Inst::KonstI { .. } | Inst::KonstF { .. } | Inst::KonstL { .. } | Inst::Biner { .. } | Inst::Unar { .. }
+        | Inst::BinerL { .. } | Inst::Pilih { .. } | Inst::JagaJika { .. } | Inst::Sempit { .. } | Inst::Undi { .. }
+        | Inst::Pembantu { pb: Pb::KarakterLokal | Pb::Baca | Pb::BacaPecahan, .. })
 }
 
 fn tipe_clif(t: Tipe) -> Type {
@@ -90,15 +100,15 @@ pub fn turunkan(
     }
     let callee: Vec<Option<FuncRef>> = id_callee.iter().map(|i| i.map(|i| m.declare_func_in_func(i, b.func))).collect();
     let il = impor.lambat;
-    let [muat, ambil, simpan, buang, benar, taruh, langkah, buka, bawaan, biner, tambah_nilai, muat_upval, simpan_upval, teks_bulat, pindah, cabang, tulis_vm, bangun,
+    let [muat, ambil, simpan, buang, benar, taruh, langkah, buka, bawaan, biner, tambah_nilai, tambah_kanan, muat_upval, simpan_upval, teks_bulat, pindah, cabang, tulis_vm, bangun,
         salin, tukar, cek_metode, iter_ada, maju, masuk, masuk_ringan, keluar_f, keluar_ringan, keluar_ringan_angka, keluar_ringan_nilai,
         panjang, panjang_lokal] =
-        [il.muat, il.ambil, il.simpan, il.buang, il.benar, il.taruh, il.langkah, il.buka, il.bawaan, il.biner, il.tambah_nilai,
+        [il.muat, il.ambil, il.simpan, il.buang, il.benar, il.taruh, il.langkah, il.buka, il.bawaan, il.biner, il.tambah_nilai, il.tambah_kanan,
             il.muat_upval, il.simpan_upval, il.teks_bulat, il.pindah, il.langkah_cabang, il.tulis_vm, il.bangun,
             il.salin, il.tukar, il.cek_metode, il.iter_ada, il.maju, il.masuk, il.masuk_ringan, il.keluar, il.keluar_ringan,
             il.keluar_ringan_angka, il.keluar_ringan_nilai, il.panjang, il.panjang_lokal].map(|id| m.declare_func_in_func(id, b.func));
     let lb = Pembantu {
-        muat, ambil, simpan, buang, benar, taruh, langkah, buka, bawaan, biner, tambah_nilai, muat_upval, simpan_upval, teks_bulat, pindah, cabang, tulis_vm, bangun,
+        muat, ambil, simpan, buang, benar, taruh, langkah, buka, bawaan, biner, tambah_nilai, tambah_kanan, muat_upval, simpan_upval, teks_bulat, pindah, cabang, tulis_vm, bangun,
         salin, tukar, cek_metode, iter_ada, maju, masuk, masuk_ringan, keluar: keluar_f, keluar_ringan, keluar_ringan_angka,
         keluar_ringan_nilai, panjang, panjang_lokal,
         pb: [(Pb::Field, il.field), (Pb::Pola, il.pola), (Pb::PolaLokal, il.pola_lokal), (Pb::Payload, il.payload),
@@ -111,6 +121,7 @@ pub fn turunkan(
         wujud_varian: m.declare_func_in_func(il.wujud_varian, b.func),
         ubah_baca: m.declare_func_in_func(il.ubah_baca, b.func), ubah_siap: m.declare_func_in_func(il.ubah_siap, b.func),
         ubah_tulis_lokal: m.declare_func_in_func(il.ubah_tulis_lokal, b.func),
+        karakter_memo: m.declare_func_in_func(il.karakter_memo, b.func),
     };
     let wadah = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8, 3));
     let titip = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 72, 3));
@@ -121,7 +132,7 @@ pub fn turunkan(
     let mut p = Penurun {
         b, j, nilai: vec![None; j.tipe.len()], slot, catat, undi, fid: impor.fid as i64, ptr, keluar, register, callee, kedalaman1,
         lb, wadah, titip, langsung, ringan, wadah16, konst: Default::default(), sebaris: None,
-        larik_tb: Vec::new(), rantai_slot: Default::default(), slot_wujud: None,
+        larik_tb: Vec::new(), rantai_slot: Default::default(), slot_wujud: None, memo_teks: Vec::new(),
     };
     // Kedalaman native dijaga di pintu masuk; parameter dimuat dari register atau penyangga argumen.
     let dalam = p.b.create_block();
@@ -143,6 +154,15 @@ pub fn turunkan(
         let (vm_p, basis) = (p.b.ins().stack_load(ptr, types::I64, ks, 0), p.b.ins().stack_load(ptr, types::I64, ks, 8));
         p.sebaris = Some((tl, vm_p, basis));
     }
+    for i in j.blok.iter().flat_map(|d| &d.inst) {
+        if let Inst::Pembantu { pb: Pb::KarakterLokal, args, .. } = i {
+            let Some(Arg::I64(rel)) = args.first() else { continue };
+            if p.memo_teks.iter().any(|(r, _)| *r == *rel as usize) { continue; }
+            let s = p.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 40, 3));
+            p.memo_teks.push((*rel as usize, s));
+        }
+    }
+    p.memo_lupa();
     for (k, pos) in j.posisi_masuk.iter().enumerate() {
         let par = j.blok[0].params[k];
         // `Lebar` dibaca dari stack VM (isinya di sana); yang bukan bulat lagi = ULANG, belum ada yang berubah.
@@ -171,6 +191,7 @@ pub fn turunkan(
         p.larik_tb.clear();
         for ins in &d.inst {
             p.inst(ins);
+            if !teks_aman(ins) { p.memo_lupa(); }
             // Cuma aritmetika, jaga dan akses larik sebaris yang tidak mengubah penyimpanan larik lokal.
             let murni = matches!(ins, Inst::KonstI { .. } | Inst::KonstF { .. } | Inst::KonstL { .. } | Inst::Biner { .. }
                 | Inst::Unar { .. } | Inst::BinerL { .. } | Inst::Pilih { .. } | Inst::JagaJika { .. } | Inst::Sempit { .. }
@@ -195,6 +216,7 @@ pub fn turunkan(
             }
             Akhir::KembaliUnit => p.pulang_status(BERHASIL_UNIT),
             Akhir::CabangVm { ip, jenis, t, tumpah, hasil_bool, isi, taruh, tujuan } => {
+                p.memo_lupa();
                 p.tumpah(isi, taruh);
                 let args = [
                     p.i64c(*ip as i64), p.i64c(*jenis), p.i64c(*t as i64), p.i64c(*tumpah as i64),
@@ -221,6 +243,47 @@ impl Penurun<'_, '_> {
     fn tetapkan(&mut self, n: Nilai, v: Value) { self.nilai[n.0 as usize] = Some(v); }
 
     fn i64c(&mut self, v: i64) -> Value { self.b.ins().iconst(types::I64, v) }
+
+    /// Semua memo `char_at` tidak berlaku lagi (kata 1: panjang prefiks ASCII, kata 4: kursor sah).
+    fn memo_lupa(&mut self) {
+        if self.memo_teks.is_empty() { return; }
+        let nol = self.i64c(0);
+        for (_, s) in self.memo_teks.clone() {
+            self.b.ins().stack_store(nol, s, 8);
+            self.b.ins().stack_store(nol, s, 32);
+        }
+    }
+
+    /// `str::char_at` atas teks lokal ber-memo: indeks di prefiks ASCII yang sudah diperiksa dibaca langsung dari
+    /// datanya; selebihnya `lambat::karakter_memo` (yang juga mengisi memonya). −1 = deopt, seperti `karakter_lokal`.
+    fn karakter_memo(&mut self, ins: &Inst) -> bool {
+        let Inst::Pembantu { pb: Pb::KarakterLokal, args, hasil: Some(h), gagal: Some((Uji::Negatif, j)), keluar: None } = ins else { return false };
+        let (Some(Arg::I64(rel)), Some(Arg::Isi(i))) = (args.first(), args.get(1)) else { return false };
+        let Some(&(_, s)) = self.memo_teks.iter().find(|(r, _)| *r == *rel as usize) else { return false };
+        let iv = self.v(*i);
+        let (cepat, lambat, selesai) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        self.b.append_block_param(selesai, types::I64);
+        let n = self.b.ins().stack_load(types::I64, s, 8);
+        // Indeks negatif terbaca sangat besar: tidak pernah di bawah panjang prefiksnya.
+        let ada = self.b.ins().icmp(IntCC::UnsignedLessThan, iv, n);
+        self.b.ins().brif(ada, cepat, &[], lambat, &[]);
+        self.b.switch_to_block(cepat);
+        let data = self.b.ins().stack_load(types::I64, s, 0);
+        let alamat = self.b.ins().iadd(data, iv);
+        let c = self.b.ins().uload8(types::I64, MemFlagsData::trusted(), alamat, 0);
+        self.b.ins().jump(selesai, &[c.into()]);
+        self.b.switch_to_block(lambat);
+        let (r, m) = (self.i64c(*rel), self.b.ins().stack_addr(self.ptr, s, 0));
+        let call = self.b.ins().call(self.lb.karakter_memo, &[r, iv, m]);
+        let c = self.b.inst_results(call)[0];
+        self.b.ins().jump(selesai, &[c.into()]);
+        self.b.switch_to_block(selesai);
+        let c = self.b.block_params(selesai)[0];
+        let neg = self.b.ins().icmp_imm_s(IntCC::SignedLessThan, c, 0);
+        self.jaga(neg, j);
+        self.tetapkan(*h, c);
+        true
+    }
 
     fn tulis_lebar(&mut self, pos: usize, n: Nilai) {
         let v = self.v(n);
@@ -626,10 +689,20 @@ impl Penurun<'_, '_> {
                 let st = self.b.inst_results(c)[0];
                 self.gagal_jika(st);
             }
-            Inst::BinerVm { hasil, tambah, ip, jenis, t, isi, taruh } => {
+            Inst::BinerVm { hasil, tambah, ip, jenis, t, isi, taruh, kanan } => {
                 self.tumpah(isi, taruh);
-                let args = [self.i64c(*ip as i64), self.i64c(*jenis), self.i64c(*t as i64), self.b.ins().stack_addr(self.ptr, self.slot, 0)];
-                let c = self.b.ins().call(if *tambah { self.lb.tambah_nilai } else { self.lb.biner }, &args);
+                let mut args = vec![self.i64c(*ip as i64), self.i64c(*jenis), self.i64c(*t as i64), self.b.ins().stack_addr(self.ptr, self.slot, 0)];
+                let f = match kanan {
+                    Some(k) => {
+                        let (kode, x) = match k { Kanan::Bulat(n) => (0, self.v(*n)), Kanan::Konst(a) => (1, self.i64c(*a)) };
+                        let kode = self.i64c(kode);
+                        args.extend([kode, x]);
+                        self.lb.tambah_kanan
+                    }
+                    None if *tambah => self.lb.tambah_nilai,
+                    None => self.lb.biner,
+                };
+                let c = self.b.ins().call(f, &args);
                 let st = self.b.inst_results(c)[0];
                 // 2 = galat; banding: 0/1 hasilnya.
                 let salah = self.b.ins().icmp_imm_u(IntCC::Equal, st, 2);
@@ -799,6 +872,7 @@ impl Penurun<'_, '_> {
                 let v = if self.j.tipe(*k) == Tipe::F { self.b.ins().bitcast(types::F64, MemFlagsData::new(), v) } else { v };
                 self.tetapkan(*k, v);
             }
+            Inst::Pembantu { pb: Pb::KarakterLokal, .. } if self.karakter_memo(ins) => {}
             Inst::Pembantu { .. } => self.lambat_inst(ins),
             Inst::Wujud(m) => self.wujud(m, 0),
             Inst::Maju { slot, jaga } => {

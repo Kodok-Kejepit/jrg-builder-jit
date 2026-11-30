@@ -105,6 +105,7 @@ fn modul() -> &'static Mutex<Option<ModulJit>> {
             jb.symbol("jrg_jit_metode_tukar", lambat::metode_tukar as *const u8);
             jb.symbol("jrg_jit_metode_lokal", lambat::metode_lokal as *const u8);
             jb.symbol("jrg_jit_karakter_lokal", lambat::karakter_lokal as *const u8);
+            jb.symbol("jrg_jit_karakter_memo", lambat::karakter_memo as *const u8);
             jb.symbol("jrg_jit_konteks_mentah", lambat::konteks_mentah as *const u8);
             jb.symbol("jrg_jit_masuk_ringan", lambat::masuk_ringan as *const u8);
             jb.symbol("jrg_jit_keluar_ringan", lambat::keluar_ringan as *const u8);
@@ -119,6 +120,7 @@ fn modul() -> &'static Mutex<Option<ModulJit>> {
             jb.symbol("jrg_jit_keluar_ringan_angka", lambat::keluar_ringan_angka as *const u8);
             jb.symbol("jrg_jit_teks_bulat", lambat::teks_bulat as *const u8);
             jb.symbol("jrg_jit_tambah_nilai", lambat::tambah_nilai as *const u8);
+            jb.symbol("jrg_jit_tambah_kanan", lambat::tambah_kanan as *const u8);
             jb.symbol("jrg_jit_keluar_ringan_nilai", lambat::keluar_ringan_nilai as *const u8);
             jb.symbol("jrg_jit_ubah_baca", lambat::ubah_baca as *const u8);
             jb.symbol("jrg_jit_ubah_tulis", lambat::ubah_tulis as *const u8);
@@ -178,6 +180,7 @@ fn modul() -> &'static Mutex<Option<ModulJit>> {
                 metode_tukar: impor("jrg_jit_metode_tukar", &[I64, I64], Some(I32))?,
                 metode_lokal: impor("jrg_jit_metode_lokal", &[I64, I64, I64, I32], Some(I32))?,
                 karakter_lokal: impor("jrg_jit_karakter_lokal", &[I64, I64], Some(I64))?,
+                karakter_memo: impor("jrg_jit_karakter_memo", &[I64, I64, p], Some(I64))?,
                 konteks_mentah: impor("jrg_jit_konteks_mentah", &[p], None)?,
                 masuk_ringan: impor("jrg_jit_masuk_ringan", &[I64, p, I64, I64, p, p, p], Some(I32))?,
                 keluar_ringan: impor("jrg_jit_keluar_ringan", &[I64, I64, p], Some(I32))?,
@@ -192,6 +195,7 @@ fn modul() -> &'static Mutex<Option<ModulJit>> {
                 keluar_ringan_angka: impor("jrg_jit_keluar_ringan_angka", &[I64, I64, p, I64], Some(I32))?,
                 teks_bulat: impor("jrg_jit_teks_bulat", &[I64, I64], None)?,
                 tambah_nilai: impor("jrg_jit_tambah_nilai", &[I64, p, I64, p], Some(I32))?,
+                tambah_kanan: impor("jrg_jit_tambah_kanan", &[I64, p, I64, p, I64, I64], Some(I32))?,
                 keluar_ringan_nilai: impor("jrg_jit_keluar_ringan_nilai", &[I64, I64, p], Some(I32))?,
                 ubah_baca: impor("jrg_jit_ubah_baca", &[I64, I64, p], Some(I32))?,
                 ubah_tulis: impor("jrg_jit_ubah_tulis", &[I64, I64, p], None)?,

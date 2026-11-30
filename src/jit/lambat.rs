@@ -434,6 +434,43 @@ pub extern "C" fn karakter_lokal(slot: i64, i: i64) -> i64 {
     karakter_lambat(slot, i)
 }
 
+/// `char_at` atas teks lokal ber-memo (`jir::turun::karakter_memo`): `memo` = [data, panjang prefiks ASCII,
+/// indeks kursor, byte kursor, kursor sah]. Memo kosong (kata 4 nol) diisi dari teks di lokalnya; kursor membuat
+/// pindaian berurutan atas teks bukan ASCII linear. Memonya berlaku selama lokalnya tidak ditulis (dijaga
+/// penurunnya), jadi data teksnya tetap di tempat. −1 = galat (VM yang melapor), seperti `karakter_lokal`.
+pub extern "C" fn karakter_memo(slot: i64, i: i64, memo: *mut i64) -> i64 {
+    let (vm, basis) = konteks();
+    let m = unsafe { std::slice::from_raw_parts_mut(memo, 5) };
+    let Some(VmValue::Str(s)) = vm.stack.get(basis + slot as usize) else { return karakter_lambat(slot, i) };
+    let b = s.as_bytes();
+    if m[4] == 0 || m[0] != b.as_ptr() as i64 {
+        let mut n = 0;
+        while n + 8 <= b.len() && u64::from_le_bytes(b[n..n + 8].try_into().unwrap()) & 0x8080_8080_8080_8080 == 0 { n += 8; }
+        while n < b.len() && b[n] < 0x80 { n += 1; }
+        m[0] = b.as_ptr() as i64;
+        m[1] = n as i64;
+        m[2] = n as i64;
+        m[3] = n as i64;
+        m[4] = 1;
+    }
+    if i < 0 { return karakter_lambat(slot, i); }
+    let i = i as usize;
+    if i < m[1] as usize { return b[i] as i64; }
+    // Kursor: karakter ke-`m[2]` mulai di byte `m[3]` (di prefiks ASCII indeks = byte).
+    let (mut k, mut o) = if i >= m[2] as usize { (m[2] as usize, m[3] as usize) } else { (m[1] as usize, m[1] as usize) };
+    let t = &s[o..];
+    for c in t.chars() {
+        if k == i {
+            m[2] = k as i64;
+            m[3] = o as i64;
+            return c as i64;
+        }
+        k += 1;
+        o += c.len_utf8();
+    }
+    -1
+}
+
 /// Sisa `karakter_lokal`: sel tangkapan, teks bukan ASCII sebelum `i`, indeks negatif (dari belakang,
 /// `normal_indeks`). −1 cuma untuk galat (di luar batas, bukan teks), yang dilaporkan VM.
 #[cold]
@@ -783,6 +820,13 @@ pub fn bawaan_polos(f: i64, argc: usize) -> bool {
 /// Desimal sebuah bulat 64 bit, sama dengan `{}` atas `i128` (yang dipakai tampilan `VmValue::Int`), tanpa mesin
 /// `fmt`: digit ditulis dari belakang ke penyangga di stack.
 fn desimal(n: i64) -> String {
+    let mut s = String::new();
+    tulis_desimal(&mut s, n);
+    s
+}
+
+/// `desimal` yang ditulis di ujung `s`.
+fn tulis_desimal(s: &mut String, n: i64) {
     let mut b = [0u8; 20];
     let mut i = b.len();
     let mut x = n.unsigned_abs();
@@ -792,10 +836,41 @@ fn desimal(n: i64) -> String {
         x /= 10;
         if x == 0 { break; }
     }
-    let mut s = String::with_capacity(b.len() - i + 1);
+    s.reserve(b.len() - i + 1);
     if n < 0 { s.push('-'); }
     s.push_str(std::str::from_utf8(&b[i..]).expect("digit ASCII"));
-    s
+}
+
+/// `+` dengan operand kanan yang belum ditulis ke stack VM (`jir::Kanan`): `kode` 0 = `str(x)` atas bulat native,
+/// 1 = konstanta teks di alamat `x`. Kiri teks: disambung di tempat (aturan `tambah_milik` untuk teks + teks); teks
+/// yang dipegang bersama disalin sekali dengan ruang untuk sambungan berikutnya. Selain itu operand kanannya ditulis
+/// dulu, lalu `tambah_nilai`.
+pub extern "C" fn tambah_kanan(ip: i64, jenis: *const Jenis, t: i64, nilai: *const i64, kode: i64, x: i64) -> i32 {
+    let (vm, basis) = konteks();
+    let p = t as usize;
+    let kanan = || if kode == 0 { None } else { Some(unsafe { &*(x as *const VmValue) }) };
+    if let Some(VmValue::Str(a)) = vm.stack.get_mut(basis + p - 2) {
+        let tulis = |s: &mut String| match kanan() {
+            None => tulis_desimal(s, x),
+            Some(VmValue::Str(k)) => s.push_str(k),
+            Some(_) => unreachable!("konstanta kanan selalu teks (`kanan_teks`)"),
+        };
+        match Arc::get_mut(a) {
+            Some(s) => tulis(s),
+            None => {
+                let mut s = String::with_capacity(a.len() * 2 + 24);
+                s.push_str(a);
+                tulis(&mut s);
+                *a = Arc::new(s);
+            }
+        }
+        // Posisi kanan dulu dilepas `tambah_nilai`: isi lamanya tidak boleh menahan teks lain.
+        if let Some(v) = vm.stack.get_mut(basis + p - 1) { if !skalar(v) { *v = VmValue::Nil; } }
+        return 0;
+    }
+    let v = match kanan() { None => VmValue::str(desimal(x)), Some(k) => k.clone() };
+    timpa(sediakan(vm, basis, p - 1), v);
+    tambah_nilai(ip, jenis, t, nilai)
 }
 
 /// Bawaan yang dijawab di tempat, tanpa larik argumen dan jembatan nilai; `None` = jalur umum (yang juga

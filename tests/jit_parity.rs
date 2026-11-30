@@ -4780,3 +4780,63 @@ fn pembanding_tidak_menggantung_atas_penyimpanan_bersama() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+const JIR_TEKS: &str = r#"package main
+fn fnv(h: uint, s: str) -> uint {
+    var acc: uint = h
+    for i in 0..len(s) {
+        acc = math::wrap_mul(acc ^ (str::char_at(s, i) as uint), 1099511628211)
+    }
+    return acc
+}
+fn mundur(s: str) -> int {
+    var n = 0
+    var i = len(s) - 1
+    while i >= 0 {
+        n = n * 31 % 1000003 + (str::char_at(s, i) as int)
+        i = i - 1
+    }
+    return n
+}
+fn ubah(s: str) -> int {
+    var t = s
+    var n = 0
+    for i in 0..len(s) {
+        n = n + (str::char_at(t, i) as int)
+        t = t + "é"
+        if i % 3 == 0 { t = str::reverse(t) }
+        n = n + (str::char_at(t, i) as int)
+    }
+    return n
+}
+pub fn main() {
+    var hash: uint = 1469598103934665603
+    let daftar = ["abcdefghijklmnopqrst", "héllo wörld ☃ 𝔘 çà", "", "x", "ééé abc", "abcdefghij☃"]
+    for r in 0..3000 {
+        let s = daftar[r % 6]
+        hash = fnv(hash, s)
+        let base = "item-" + str(r % 97) + ":" + str(r - 1500) + "|" + s
+        hash = fnv(hash, str::reverse(base))
+        hash = math::wrap_add(hash, mundur(base) as uint)
+        hash = math::wrap_add(hash, ubah(s) as uint)
+    }
+    wok(hash)
+    var k = 7
+    let t = k + str(3)
+    wok(t, "a" + str(-5), str(1) + "x")
+    wok(str::char_at("ab☃", -1), mundur("☃a"))
+    wok(str::char_at(daftar[1], 40))
+}
+"#;
+
+#[test]
+fn jir_teks_sama_dengan_vm() {
+    // Memo `char_at` per teks lokal, `+` atas teks tanpa operand kanan dibangun, callee 128 bit disisipkan.
+    let v = jalankan(JIR_TEKS, &["--vm"], &[]);
+    assert!(!v.sukses && v.stderr.contains("char_at"), "{}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[JIR, ACAK][..], &[][..]] {
+        let j = jalankan(JIR_TEKS, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(JIR_TEKS);
+}

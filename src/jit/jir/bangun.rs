@@ -624,7 +624,10 @@ impl Pembangun<'_> {
                 let banding = matches!(ins.op, OpCode::Eq | OpCode::Ne | OpCode::Lt | OpCode::Le | OpCode::Gt | OpCode::Ge);
                 let hasil = banding.then(|| self.j.nilai_baru(Tipe::I));
                 let jenis = self.jenis_ip(ip);
-                self.dorong(b, Inst::BinerVm { hasil, tambah: ins.op == OpCode::Add, ip, jenis, t, isi: isi_n, taruh: taruh_n });
+                let kanan = if ins.op == OpCode::Add && isi_n.is_empty() && taruh_n.is_empty() && s[t - 2] == Jenis::Nilai {
+                    self.kanan_teks(b, t - 1)
+                } else { None };
+                self.dorong(b, Inst::BinerVm { hasil, tambah: ins.op == OpCode::Add, ip, jenis, t, isi: isi_n, taruh: taruh_n, kanan });
                 isi.truncate(t - 2);
                 isi.push(hasil);
             }
@@ -1700,6 +1703,21 @@ impl Pembangun<'_> {
         isi.truncate(geser - 1);
         isi.push(hasil);
         Ok(Akhir::Lompat { ke: nb(c.masuk), args })
+    }
+
+    /// Operand kanan `+` di posisi `p` yang baru saja ditulis instruksi terakhir blok ini — `str(n)` atas bulat native
+    /// atau konstanta teks — dicabut dari blok: `tambah_kanan` menyambungnya langsung ke teks kiri.
+    fn kanan_teks(&mut self, b: Blok, p: usize) -> Option<super::Kanan> {
+        let blk = &mut self.j.blok[b.0 as usize];
+        let k = match blk.inst.last()? {
+            Inst::TeksBulat { pos, n } if *pos == p => super::Kanan::Bulat(*n),
+            Inst::Taruh { pos, alamat } if *pos == p && *alamat != 0
+                && matches!(unsafe { &*(*alamat as *const crate::vm::value::VmValue) }, crate::vm::value::VmValue::Str(_)) =>
+                super::Kanan::Konst(*alamat),
+            _ => return None,
+        };
+        blk.inst.pop();
+        Some(k)
     }
 
     fn ke_l(&mut self, b: Blok, v: Nilai) -> Nilai {
