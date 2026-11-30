@@ -65,11 +65,18 @@ struct Penurun<'a, 'b> {
     memo_teks: Vec<(usize, StackSlot)>,
 }
 
-/// Instruksi yang tidak menulis lokal milik VM: memo `char_at` tetap berlaku melewatinya.
+/// Instruksi yang tidak menulis lokal milik VM: memo `char_at` tetap berlaku melewatinya. Callee bulat native
+/// (`Panggil`) cuma menerima angka, jadi tidak bisa menjangkau lokal atau penyimpanan milik bingkai ini; deopt-nya
+/// ikut mengakhiri bingkai ini.
 fn teks_aman(i: &Inst) -> bool {
+    larik_aman(i) || matches!(i, Inst::Pembantu { pb: Pb::KarakterLokal, .. })
+}
+
+/// Instruksi yang tidak mengubah penyimpanan larik lokal: tembolok larik sebaris tetap berlaku melewatinya.
+fn larik_aman(i: &Inst) -> bool {
     matches!(i, Inst::KonstI { .. } | Inst::KonstF { .. } | Inst::KonstL { .. } | Inst::Biner { .. } | Inst::Unar { .. }
         | Inst::BinerL { .. } | Inst::Pilih { .. } | Inst::JagaJika { .. } | Inst::Sempit { .. } | Inst::Undi { .. }
-        | Inst::Pembantu { pb: Pb::KarakterLokal | Pb::Baca | Pb::BacaPecahan, .. })
+        | Inst::Panggil { .. } | Inst::Pembantu { pb: Pb::Baca | Pb::BacaPecahan | Pb::Tulis, .. })
 }
 
 fn tipe_clif(t: Tipe) -> Type {
@@ -163,6 +170,18 @@ pub fn turunkan(
         }
     }
     p.memo_lupa();
+    // Tembolok larik sebaris per lokal, bertahan lintas blok (variabel CLIF menggabungkannya di titik temu); tak
+    // berlaku di pintu masuk dan sesudah instruksi yang bukan `larik_aman`.
+    if p.sebaris.is_some() {
+        for i in j.blok.iter().flat_map(|d| &d.inst) {
+            if let Inst::Pembantu { pb: Pb::Baca | Pb::BacaPecahan | Pb::Tulis, args, .. } = i {
+                if let Some(Arg::I64(rel)) = args.first() {
+                    crate::jit::turun::tembolok_larik(&mut p.b, &mut p.larik_tb, *rel as usize);
+                }
+            }
+        }
+        p.larik_lupa();
+    }
     for (k, pos) in j.posisi_masuk.iter().enumerate() {
         let par = j.blok[0].params[k];
         // `Lebar` dibaca dari stack VM (isinya di sana); yang bukan bulat lagi = ULANG, belum ada yang berubah.
@@ -188,15 +207,10 @@ pub fn turunkan(
             let ps = p.b.block_params(blok[i]).to_vec();
             for (n, v) in d.params.iter().zip(ps) { p.nilai[n.0 as usize] = Some(v); }
         }
-        p.larik_tb.clear();
         for ins in &d.inst {
             p.inst(ins);
             if !teks_aman(ins) { p.memo_lupa(); }
-            // Cuma aritmetika, jaga dan akses larik sebaris yang tidak mengubah penyimpanan larik lokal.
-            let murni = matches!(ins, Inst::KonstI { .. } | Inst::KonstF { .. } | Inst::KonstL { .. } | Inst::Biner { .. }
-                | Inst::Unar { .. } | Inst::BinerL { .. } | Inst::Pilih { .. } | Inst::JagaJika { .. } | Inst::Sempit { .. }
-                | Inst::Pembantu { pb: Pb::Baca | Pb::BacaPecahan | Pb::Tulis, .. });
-            if !murni { p.larik_tb.clear(); }
+            if !larik_aman(ins) { p.larik_lupa(); }
         }
         match d.akhir.as_ref().expect("diperiksa periksa") {
             Akhir::Lompat { ke, args } => {
@@ -217,6 +231,7 @@ pub fn turunkan(
             Akhir::KembaliUnit => p.pulang_status(BERHASIL_UNIT),
             Akhir::CabangVm { ip, jenis, t, tumpah, hasil_bool, isi, taruh, tujuan } => {
                 p.memo_lupa();
+                p.larik_lupa();
                 p.tumpah(isi, taruh);
                 let args = [
                     p.i64c(*ip as i64), p.i64c(*jenis), p.i64c(*t as i64), p.i64c(*tumpah as i64),
@@ -244,13 +259,18 @@ impl Penurun<'_, '_> {
 
     fn i64c(&mut self, v: i64) -> Value { self.b.ins().iconst(types::I64, v) }
 
+    /// Semua tembolok larik sebaris tidak berlaku lagi.
+    fn larik_lupa(&mut self) {
+        for (_, ok, d, n) in self.larik_tb.clone() { crate::jit::turun::larik_tak_pasti(&mut self.b, (ok, d, n, true)); }
+    }
+
     /// Semua memo `char_at` tidak berlaku lagi (kata 1: panjang prefiks ASCII, kata 4: kursor sah).
     fn memo_lupa(&mut self) {
         if self.memo_teks.is_empty() { return; }
         let nol = self.i64c(0);
         for (_, s) in self.memo_teks.clone() {
-            self.b.ins().stack_store(nol, s, 8);
-            self.b.ins().stack_store(nol, s, 32);
+            self.b.ins().stack_store(self.ptr, nol, s, 8);
+            self.b.ins().stack_store(self.ptr, nol, s, 32);
         }
     }
 
@@ -263,12 +283,12 @@ impl Penurun<'_, '_> {
         let iv = self.v(*i);
         let (cepat, lambat, selesai) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
         self.b.append_block_param(selesai, types::I64);
-        let n = self.b.ins().stack_load(types::I64, s, 8);
+        let n = self.b.ins().stack_load(self.ptr, types::I64, s, 8);
         // Indeks negatif terbaca sangat besar: tidak pernah di bawah panjang prefiksnya.
         let ada = self.b.ins().icmp(IntCC::UnsignedLessThan, iv, n);
         self.b.ins().brif(ada, cepat, &[], lambat, &[]);
         self.b.switch_to_block(cepat);
-        let data = self.b.ins().stack_load(types::I64, s, 0);
+        let data = self.b.ins().stack_load(self.ptr, types::I64, s, 0);
         let alamat = self.b.ins().iadd(data, iv);
         let c = self.b.ins().uload8(types::I64, MemFlagsData::trusted(), alamat, 0);
         self.b.ins().jump(selesai, &[c.into()]);
@@ -845,7 +865,8 @@ impl Penurun<'_, '_> {
                         Some(tb)
                     } else {
                         // Pembantu bisa mengganti penyimpanannya: tembolok lokal ini tidak berlaku lagi.
-                        self.larik_tb.retain(|(l, ..)| *l != rel as usize);
+                        let tb = crate::jit::turun::tembolok_larik(&mut self.b, &mut self.larik_tb, rel as usize);
+                        crate::jit::turun::larik_tak_pasti(&mut self.b, tb);
                         self.b.ins().jump(lambat, &[]);
                         None
                     };

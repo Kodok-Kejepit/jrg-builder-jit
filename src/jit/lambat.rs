@@ -434,10 +434,9 @@ pub extern "C" fn karakter_lokal(slot: i64, i: i64) -> i64 {
     karakter_lambat(slot, i)
 }
 
-/// `char_at` atas teks lokal ber-memo (`jir::turun::karakter_memo`): `memo` = [data, panjang prefiks ASCII,
-/// indeks kursor, byte kursor, kursor sah]. Memo kosong (kata 4 nol) diisi dari teks di lokalnya; kursor membuat
-/// pindaian berurutan atas teks bukan ASCII linear. Memonya berlaku selama lokalnya tidak ditulis (dijaga
-/// penurunnya), jadi data teksnya tetap di tempat. −1 = galat (VM yang melapor), seperti `karakter_lokal`.
+/// `char_at` atas teks lokal ber-memo (`jir::turun::karakter_memo`): `memo` = [data, prefiks ASCII, indeks dan
+/// byte kursor, sah], berlaku selama lokalnya tidak ditulis (dijaga penurunnya); kursor membuat pindaian berurutan
+/// atas teks bukan ASCII linear. −1 = galat (VM yang melapor), seperti `karakter_lokal`.
 pub extern "C" fn karakter_memo(slot: i64, i: i64, memo: *mut i64) -> i64 {
     let (vm, basis) = konteks();
     let m = unsafe { std::slice::from_raw_parts_mut(memo, 5) };
@@ -841,10 +840,9 @@ fn tulis_desimal(s: &mut String, n: i64) {
     s.push_str(std::str::from_utf8(&b[i..]).expect("digit ASCII"));
 }
 
-/// `+` dengan operand kanan yang belum ditulis ke stack VM (`jir::Kanan`): `kode` 0 = `str(x)` atas bulat native,
-/// 1 = konstanta teks di alamat `x`. Kiri teks: disambung di tempat (aturan `tambah_milik` untuk teks + teks); teks
-/// yang dipegang bersama disalin sekali dengan ruang untuk sambungan berikutnya. Selain itu operand kanannya ditulis
-/// dulu, lalu `tambah_nilai`.
+/// `+` dengan operand kanan belum ditulis (`jir::Kanan`: 0 = `str(x)` atas bulat, 1 = konstanta teks di `x`). Kiri
+/// teks: disambung di tempat (aturan `tambah_milik`), yang dipegang bersama disalin sekali dengan ruang lebih;
+/// selain itu operand kanannya ditulis dulu, lalu `tambah_nilai`.
 pub extern "C" fn tambah_kanan(ip: i64, jenis: *const Jenis, t: i64, nilai: *const i64, kode: i64, x: i64) -> i32 {
     let (vm, basis) = konteks();
     let p = t as usize;
