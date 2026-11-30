@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use super::{Akhir, Blok, Fungsi, Inst, Nilai, Tipe};
 
 /// Batas instruksi kedua jalur per konversi: keduanya selalu dijalankan.
-const MAKS: usize = 24;
+const MAKS: usize = 40;
 
 /// Tanpa efek dan tidak bisa berhenti di tengah, jadi boleh dijalankan di jalur yang tidak diambil. Bagi/sisa
 /// dikecualikan: pembaginya mungkin cuma terbukti bukan nol di jalurnya sendiri.
