@@ -4890,7 +4890,7 @@ pub fn main() {
     wok(s)
     // Pembagi saat jalan: pangkat dua (topeng dan geser) dan bukan.
     var t = 0
-    for d in [64, 1, 2, 1024, 7, 4611686018427387904, -8, 3] {
+    for _, d in [64, 1, 2, 1024, 7, 4611686018427387904, -8, 3] {
         for i in -2000..2000 { let x = i * 104729 - 17
             t = t + x % d + x / d }
     }
