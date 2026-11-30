@@ -66,6 +66,9 @@ struct Penurun<'a, 'b> {
     /// Alamat elemen larik sebaris yang baru dibaca/ditulis, per (lokal, indeks): `a[i] = a[i] + x` tidak menghitung
     /// alamat, batas dan tag elemennya dua kali. Variabelnya: sah, alamat. Tak berlaku bersama tembolok lariknya.
     elem_tb: Vec<(usize, Value, Variable, Variable)>,
+    /// Nilai 128 bit yang pasti perluasan nol dari 64 bit: 64 bit bawahnya, dan apakah bit 63-nya pasti nol (jadi juga
+    /// muat sebagai bulat bertanda). Cek "muat 64 bit" atasnya tidak perlu.
+    zext: std::collections::HashMap<u32, (Value, bool)>,
     /// Blok yang parameternya langsung memakai argumen dari satu-satunya tepi masuk (tanpa parameter CLIF).
     tunggal: Vec<bool>,
 }
@@ -162,7 +165,7 @@ pub fn turunkan(
         b, j, nilai: vec![None; j.tipe.len()], slot, catat, undi, fid: impor.fid as i64, ptr, keluar, register, callee, kedalaman1,
         lb, wadah, titip, langsung, ringan, wadah16, konst: Default::default(), sebaris: None,
         larik_tb: Vec::new(), rantai_slot: Default::default(), slot_wujud: None, memo_teks: Vec::new(),
-        elem_tb: Vec::new(), tunggal,
+        elem_tb: Vec::new(), tunggal, zext: Default::default(),
     };
     // Kedalaman native dijaga di pintu masuk; parameter dimuat dari register atau penyangga argumen.
     let dalam = p.b.create_block();
@@ -569,7 +572,12 @@ impl Penurun<'_, '_> {
     /// Argumen tepi ke blok `ke`: ke blok `tunggal`, nilainya langsung jadi nilai parameternya (tanpa argumen CLIF).
     fn args_ke(&mut self, j: &Fungsi, ke: Blok, a: &[Nilai]) -> Vec<cranelift_codegen::ir::BlockArg> {
         if !self.tunggal[ke.0 as usize] { return self.args(a); }
-        for (p, v) in j.blok[ke.0 as usize].params.iter().zip(a) { let x = self.v(*v); self.nilai[p.0 as usize] = Some(x); }
+        for (p, v) in j.blok[ke.0 as usize].params.iter().zip(a) {
+            let x = self.v(*v);
+            self.nilai[p.0 as usize] = Some(x);
+            if let Some(z) = self.zext.get(&v.0).copied() { self.zext.insert(p.0, z); }
+            if let Some(k) = self.konst.get(&v.0).copied() { self.konst.insert(p.0, k); }
+        }
         Vec::new()
     }
 
@@ -691,9 +699,31 @@ impl Penurun<'_, '_> {
                 self.tetapkan(*hasil, v);
                 if let Ok(k) = i64::try_from(*nilai) { self.konst.insert(hasil.0, k); }
             }
+            Inst::BinerL { hasil, op: OpL::GeserKanan, a, b: y, .. }
+                if self.zext.contains_key(&a.0) && matches!(self.konst.get(&y.0), Some(1..=63)) => {
+                let (lo, k) = (self.zext[&a.0].0, self.konst[&y.0]);
+                let lo2 = self.b.ins().ushr_imm_u(lo, k);
+                let nol = self.i64c(0);
+                let v = self.b.ins().iconcat(lo2, nol);
+                self.tetapkan(*hasil, v);
+                self.zext.insert(hasil.0, (lo2, true));
+            }
+            Inst::BinerL { hasil, op: op @ (OpL::Sisa | OpL::Bagi), a, b: y, .. }
+                if self.zext.get(&a.0).is_some_and(|z| z.1) && self.konst.get(&y.0).and_then(|d| ajaib(*d)).is_some() => {
+                // Pembilang pasti 0..2^63 dan pembagi konstanta: tanpa cek muat, angka ajaib atas 64 bit bawahnya.
+                let (x64, d) = (self.zext[&a.0].0, self.konst[&y.0]);
+                let (m, s) = ajaib(d).expect("baru diperiksa");
+                let q = bagi_ajaib(&mut self.b, x64, d, m, s);
+                let v = if *op == OpL::Bagi { q } else { let qd = self.b.ins().imul_imm_s(q, d); self.b.ins().isub(x64, qd) };
+                self.tetapkan(*hasil, v);
+            }
             Inst::BinerL { hasil, op, a, b: y, jaga, jaga_muat } => {
                 let v = self.biner_l(*op, *a, *y, jaga.as_ref(), jaga_muat.as_ref());
                 self.tetapkan(*hasil, v);
+            }
+            Inst::Sempit { hasil, a, .. } if self.zext.get(&a.0).is_some_and(|z| z.1) => {
+                let lo = self.zext[&a.0].0;
+                self.tetapkan(*hasil, lo);
             }
             Inst::Sempit { hasil, a, jaga } => {
                 let x = self.v(*a);
@@ -788,8 +818,13 @@ impl Penurun<'_, '_> {
             }
             Inst::KonstF { hasil, nilai } => { let v = self.b.ins().f64const(*nilai); self.tetapkan(*hasil, v); }
             Inst::Biner { hasil, op, a, b: y, jaga } => { let v = self.biner(*op, *a, *y, jaga.as_ref()); self.tetapkan(*hasil, v); }
+            Inst::Unar { hasil, op: Unar::Rendah, a, .. } if self.zext.contains_key(&a.0) => {
+                let lo = self.zext[&a.0].0;
+                self.tetapkan(*hasil, lo);
+            }
             Inst::Unar { hasil, op, a, jaga } => {
                 let v = self.unar(*op, *a, jaga.as_ref());
+                if *op == Unar::KeLU { let x = self.v(*a); self.zext.insert(hasil.0, (x, false)); }
                 self.tetapkan(*hasil, v);
                 // Konstanta yang dilebarkan ke 128 bit tetap dikenal (pembagi `LSisa`/`LBagi`).
                 if let Some(k) = self.konst.get(&a.0).copied().filter(|k| *op == Unar::KeL || (*op == Unar::KeLU && *k >= 0)) {
@@ -1297,3 +1332,4 @@ mod uji_ajaib {
         }
     }
 }
+
