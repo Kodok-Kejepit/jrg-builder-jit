@@ -4946,6 +4946,28 @@ pub fn main() {
         s = (exec(op, s) + tingkat(s)) % 1000003
     }
     wok(s, f)
+    // Pemilihan anak heap: `child + 1` yang sama sudah dihitung (dan dijaga) sebelum cabangnya.
+    var data: [64]int
+    for r in 0..300 {
+        for i in 0..64 { seed = (seed * 1103515245 + 12345) % 2147483648
+            data[i] = seed % 1000 - 500 }
+        var end: int = 63
+        while (end > 0) {
+            var root: int = 0
+            loop {
+                var child: int = root * 2 + 1
+                if (child > end) { break }
+                if (child + 1 <= end) { if (data[child] < data[child + 1]) { child = child + 1 } }
+                if (data[root] < data[child]) { let t = data[root]
+                    data[root] = data[child]
+                    data[child] = t
+                    root = child } else { break }
+            }
+            end = end - 1
+        }
+        s = (s + data[0] * 3 + data[17] - data[63]) % 1000003
+    }
+    wok(s)
 }
 "#;
 

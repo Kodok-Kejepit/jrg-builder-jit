@@ -31,11 +31,11 @@ pub enum OpL { Tambah, Kurang, Kali, Dan, Atau, Xor, DanBukan, GeserKiri, GeserK
 pub enum Kanan { Bulat(Nilai), Konst(i64) }
 
 /// Perbandingan.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Banding { Lt, Le, Gt, Ge, Eq, Ne }
 
 /// Operasi dua operand. `I*` atas bulat, `F*` atas pecahan; perbandingan menghasilkan bulat 0/1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Biner {
     /// Tambah, kurang, kali bulat dengan luapan 64 bit dijaga.
     ITambah, IKurang, IKali,

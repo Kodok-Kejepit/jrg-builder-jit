@@ -78,20 +78,56 @@ fn tertutup(f: &Fungsi) -> Vec<bool> {
     }).collect()
 }
 
+/// Operand untuk mencocokkan hitungan: nilai, atau konstanta bulat menurut isinya.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Op { N(Nilai), K(i64) }
+
+/// Hitungan bulat yang sudah ada di blok cabang `a` (berjaga atau tidak), menurut operasi dan operandnya.
+struct Ada { hitung: HashMap<(super::Biner, Op, Op), Nilai>, konst: HashMap<Nilai, i64> }
+
+fn op(v: Nilai, konst: &HashMap<Nilai, i64>) -> Op { konst.get(&v).map_or(Op::N(v), |k| Op::K(*k)) }
+
+fn ada_di(f: &Fungsi, a: usize) -> Ada {
+    let mut x = Ada { hitung: HashMap::new(), konst: HashMap::new() };
+    for i in &f.blok[a].inst {
+        match i {
+            Inst::KonstI { hasil, nilai } => { x.konst.insert(*hasil, *nilai); }
+            Inst::Biner { hasil, op: o, a, b, .. } => { let k = (*o, op(*a, &x.konst), op(*b, &x.konst)); x.hitung.insert(k, *hasil); }
+            _ => {}
+        }
+    }
+    x
+}
+
+/// Instruksi berjaga yang hasil identiknya sudah dihitung di blok cabang: tidak perlu dijalankan lagi (dan jaganya
+/// tidak pernah gagal di sini, karena hitungan yang sama sudah lolos di sana).
+fn sudah_ada(i: &Inst, peta: &HashMap<Nilai, Nilai>, konst: &HashMap<Nilai, i64>, ada: &Ada) -> Option<(Nilai, Nilai)> {
+    let Inst::Biner { hasil, op: o, a, b, jaga: Some(_) } = i else { return None };
+    let g = |v: &Nilai| { let v = *peta.get(v).unwrap_or(v); konst.get(&v).or(ada.konst.get(&v)).map_or(Op::N(v), |k| Op::K(*k)) };
+    ada.hitung.get(&(*o, g(a), g(b))).map(|h| (*hasil, *h))
+}
+
 /// Jalur lurus murni dari `awal` (berargumen `args`): blok yang isinya murni, berakhir `Lompat` dan `tertutup` disalin
 /// (nilai baru), sampai blok pertama yang bukan begitu. Hasilnya salinan instruksinya, blok ujung, dan argumennya.
-fn jalur(f: &mut Fungsi, tutup: &[bool], awal: usize, args: &[Nilai]) -> Option<(Vec<Inst>, usize, Vec<Nilai>)> {
+fn jalur(f: &mut Fungsi, tutup: &[bool], ada: &Ada, awal: usize, args: &[Nilai]) -> Option<(Vec<Inst>, usize, Vec<Nilai>)> {
     let (mut b, mut a) = (awal, args.to_vec());
     let (mut inst, mut peta, mut langkah) = (Vec::new(), HashMap::new(), 0);
+    let mut konst: HashMap<Nilai, i64> = HashMap::new();
     loop {
         let d = &f.blok[b];
-        let lurus = b != f.masuk.0 as usize && tutup[b] && d.inst.iter().all(murni) && matches!(d.akhir, Some(Akhir::Lompat { .. }));
+        let bisa = |i: &Inst| murni(i) || sudah_ada(i, &peta, &konst, ada).is_some();
+        let lurus = b != f.masuk.0 as usize && tutup[b] && d.inst.iter().all(bisa) && matches!(d.akhir, Some(Akhir::Lompat { .. }));
         if !lurus { return Some((inst, b, a)); }
         if langkah > 16 || d.params.len() != a.len() || inst.len() + d.inst.len() > MAKS { return None; }
         langkah += 1;
         let (params, isi, akhir) = (d.params.clone(), d.inst.clone(), d.akhir.clone());
         for (p, v) in params.iter().zip(&a) { peta.insert(*p, *v); }
-        for i in &isi { inst.push(salin(f, i, &mut peta)); }
+        for i in &isi {
+            if let Some((h, x)) = sudah_ada(i, &peta, &konst, ada) { peta.insert(h, x); continue; }
+            let s = salin(f, i, &mut peta);
+            if let Inst::KonstI { hasil, nilai } = &s { konst.insert(*hasil, *nilai); }
+            inst.push(s);
+        }
         let Some(Akhir::Lompat { ke, args }) = akhir else { unreachable!("baru diperiksa") };
         a = args.iter().map(|v| *peta.get(v).unwrap_or(v)).collect();
         b = ke.0 as usize;
@@ -106,7 +142,8 @@ pub fn jalankan(f: &mut Fungsi) {
         for a in 0..f.blok.len() {
             let Some(Akhir::Cabang { kondisi, ya, ya_args, tidak, tidak_args }) = f.blok[a].akhir.clone() else { continue };
             let n0 = f.tipe.len();
-            let (Some(sy), Some(st)) = (jalur(f, &tutup, ya.0 as usize, &ya_args), jalur(f, &tutup, tidak.0 as usize, &tidak_args)) else {
+            let ada = ada_di(f, a);
+            let (Some(sy), Some(st)) = (jalur(f, &tutup, &ada, ya.0 as usize, &ya_args), jalur(f, &tutup, &ada, tidak.0 as usize, &tidak_args)) else {
                 f.tipe.truncate(n0);
                 continue;
             };
