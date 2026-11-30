@@ -4840,3 +4840,39 @@ fn jir_teks_sama_dengan_vm() {
     }
     sama_dengan_interpreter(JIR_TEKS);
 }
+
+const JIR_SISIP_BULAT: &str = r#"package main
+fn tingkat(w: int) -> int {
+    match w % 7 {
+        0 => 0,
+        1 | 2 => 1,
+        3..=5 => 2,
+        _ => 3,
+    }
+}
+fn kali(a: int, b: int) -> int { return a * b + tingkat(a) }
+fn bagi(a: int, b: int) -> int { return a / b }
+pub fn main() {
+    var s = 0
+    var x = 1
+    for i in 0..20000 {
+        s = s + tingkat(i) + kali(i, 3)
+        x = kali(x % 1000003, 9223372036854) % 1000000007
+    }
+    wok(s, x)
+    wok(kali(4611686018427387904, 2))
+    wok(bagi(7, 0))
+}
+"#;
+
+#[test]
+fn jir_callee_bulat_disisipkan_sama_dengan_vm() {
+    // Callee bulat kecil (`Inst::Panggil`) disisipkan di JIR; luapan dan galat di dalamnya tetap seperti VM.
+    let v = jalankan(JIR_SISIP_BULAT, &["--vm"], &[]);
+    assert!(!v.sukses, "{}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[JIR, ACAK][..], &[][..]] {
+        let j = jalankan(JIR_SISIP_BULAT, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(JIR_SISIP_BULAT);
+}

@@ -49,6 +49,8 @@ struct Pembangun<'a> {
     /// Callee yang boleh disisipkan (`Sisip`), blok dan stack tempat pemanggil melanjutkan sesudah callee yang
     /// disisipkan, panjang stack terbesar callee yang disisipkan (digeser), dan geser nomor rantai `match`-nya.
     sisip: &'a Sisip,
+    /// Callee bulat (`Rencana::callee`, `Inst::Panggil`) yang boleh disisipkan, menurut nomor callee-nya.
+    sisip_bulat: &'a Sisip,
     lanjutan: Option<(Blok, Vec<Option<Nilai>>)>,
     maks_sisip: usize,
     rantai_sisip: usize,
@@ -92,13 +94,13 @@ fn lebar_kembali(b: &DataBlok) -> Option<Nilai> {
 /// JIR callee panggilan langsung yang boleh disisipkan, sejajar `Rencana::langsung`: fungsinya dan `fid`-nya.
 pub type Sisip = [Option<(std::sync::Arc<Fungsi>, u32)>];
 
-pub fn bangun(f: &VmFunction, r: &Rencana, acak: bool, sisip: &Sisip) -> Result<Fungsi, String> {
+pub fn bangun(f: &VmFunction, r: &Rencana, acak: bool, sisip: &Sisip, sisip_bulat: &Sisip) -> Result<Fungsi, String> {
     periksa_cakupan(f, r)?;
     let mut larang = std::collections::HashSet::new();
     let mut hint = std::collections::HashMap::new();
     let mut percobaan = 0;
     loop {
-        match bangun_sekali(f, r, acak, sisip, &larang, &mut hint) {
+        match bangun_sekali(f, r, acak, sisip, sisip_bulat, &larang, &mut hint) {
             Ok(j) => return Ok(j),
             // Petunjuk baru: coba lagi dengannya (tepi masuk membuka struct VM jadi bayangan). Berbatas: tiap percobaan
             // membangun ulang seluruh unit, dan petunjuk yang tak kunjung menyelesaikan masalahnya tidak boleh berputar.
@@ -110,13 +112,13 @@ pub fn bangun(f: &VmFunction, r: &Rencana, acak: bool, sisip: &Sisip) -> Result<
 }
 
 /// Satu percobaan; galat membawa pemimpin yang bayangannya harus dilarang lalu dicoba lagi.
-fn bangun_sekali(f: &VmFunction, r: &Rencana, acak: bool, sisip: &Sisip, larang: &std::collections::HashSet<usize>,
+fn bangun_sekali(f: &VmFunction, r: &Rencana, acak: bool, sisip: &Sisip, sisip_bulat: &Sisip, larang: &std::collections::HashSet<usize>,
     hint: &mut std::collections::HashMap<usize, Vec<bayang::Hint>>) -> Result<Fungsi, (String, Option<usize>, bool)> {
     let kode = &f.chunk.code;
     let aktif = std::env::var("JRG_JIT_BAYANG").map_or(true, |v| v != "mati")
         && !kode.iter().any(|i| i.op == OpCode::MakeClosure);
     let mut p = Pembangun {
-        f, r, acak, sisip, lanjutan: None, maks_sisip: 0, rantai_sisip: 0,
+        f, r, acak, sisip, sisip_bulat, lanjutan: None, maks_sisip: 0, rantai_sisip: 0,
         j: Fungsi { blok: Vec::new(), masuk: Blok(0), tipe: Vec::new(), posisi_masuk: Vec::new(), maks: 1, rumus: r.ubah.clone() },
         blok_ip: vec![None; kode.len()],
         rantai: Default::default(),
@@ -1079,7 +1081,18 @@ impl Pembangun<'_> {
             OpCode::IntImm => { let v = self.konst_i(b, ins.arg as i32 as i64); isi.push(Some(v)); }
             OpCode::Const if matches!(self.f.chunk.constants.get(a), Some(crate::vm::value::VmValue::NativeFn(_))) => isi.push(None),
             OpCode::LoadGlobal => isi.push(None),
-            OpCode::Call => return self.panggil(b, ip, isi, &s).map(|_| None),
+            OpCode::Call => {
+                // Callee bulat kecil yang JIR-nya ada: disisipkan, seperti callee `Langsung` (JIR-3a).
+                let t = isi.len();
+                if let Some(Jenis::Fungsi(c)) = t.checked_sub(a + 1).and_then(|p| s.get(p)).copied() {
+                    if let Some(Some((cj, fid))) = self.sisip_bulat.get(c).cloned().filter(|_| self.r.callee_asli().contains(&c)) {
+                        if self.bisa_sisip_dari(&cj, Some(Jenis::Bulat), ip, isi, &s) {
+                            return self.sisipkan_dari(b, ip, isi, &s, cj, fid, Some(Jenis::Bulat)).map(Some);
+                        }
+                    }
+                }
+                return self.panggil(b, ip, isi, &s).map(|_| None);
+            }
             OpCode::Const => {
                 let k = self.r.konstanta[ip].ok_or("konstanta di luar 64 bit")?;
                 let lanjut = self.keadaan(ip + 1);
@@ -1336,6 +1349,11 @@ impl Pembangun<'_> {
     /// pemanggil, dan tiap argumen yang ia baca native ada isinya di pemanggil.
     fn bisa_sisip(&self, n: usize, ip: usize, isi: &[Option<Nilai>], s: &[Jenis]) -> bool {
         let Some(Some((c, _))) = self.sisip.get(n) else { return false };
+        self.bisa_sisip_dari(c, self.r.spek[ip], ip, isi, s)
+    }
+
+    /// `bisa_sisip` atas JIR callee `c` yang hasilnya diharapkan berjenis `spek` (`None` = milik VM).
+    fn bisa_sisip_dari(&self, c: &Fungsi, spek: Option<Jenis>, ip: usize, isi: &[Option<Nilai>], s: &[Jenis]) -> bool {
         let a = self.f.chunk.code[ip].arg as usize;
         let t = isi.len();
         if !matches!(s.get(t.wrapping_sub(a + 1)), Some(Jenis::Fungsi(_))) { return false; }
@@ -1353,7 +1371,7 @@ impl Pembangun<'_> {
         // Kembalian: semuanya angka native setipe spekulasi pemanggil, atau semuanya milik VM tanpa spekulasi.
         let kembali: Vec<&Akhir> = c.blok.iter().filter_map(|b| b.akhir.as_ref())
             .filter(|a| matches!(a, Akhir::Kembali { .. } | Akhir::KembaliNilai { .. } | Akhir::KembaliUnit)).collect();
-        let cocok = match self.r.spek[ip] {
+        let cocok = match spek {
             Some(Jenis::Bulat) => kembali.iter().all(|a| matches!(a, Akhir::Kembali { hasil: super::Hasil::Bulat, .. })),
             Some(Jenis::Pecahan) => kembali.iter().all(|a| matches!(a, Akhir::Kembali { hasil: super::Hasil::Pecahan, .. })),
             // Bulat 128 bit: tiap kembalian menulis isi native-nya ke posisi hasil tepat sebelum pulang (`lebar_kembali`).
@@ -1378,6 +1396,12 @@ impl Pembangun<'_> {
     /// kembaliannya lompat ke blok lanjutan tempat pemanggil melanjutkan (`Pembangun::lanjutan`).
     fn sisipkan(&mut self, b: Blok, ip: usize, isi: &mut Vec<Option<Nilai>>, s: &[Jenis], n: usize) -> Result<Akhir, String> {
         let (c, fid) = self.sisip[n].clone().expect("diperiksa bisa_sisip");
+        self.sisipkan_dari(b, ip, isi, s, c, fid, self.r.spek[ip])
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn sisipkan_dari(&mut self, b: Blok, ip: usize, isi: &mut Vec<Option<Nilai>>, s: &[Jenis], c: std::sync::Arc<Fungsi>, fid: u32,
+        spek: Option<Jenis>) -> Result<Akhir, String> {
         let a = self.f.chunk.code[ip].arg as usize;
         let t = isi.len();
         let geser = t - a;
@@ -1407,11 +1431,11 @@ impl Pembangun<'_> {
         let jaga = |j: &Jaga| Jaga { keadaan: keadaan(&j.keadaan), spek: j.spek, puncak_vm: j.puncak_vm };
         let jo = |j: &Option<Jaga>| j.as_ref().map(jaga);
         let lanjut = Blok(dasar_b + c.blok.len() as u32);
-        let hasil = match self.r.spek[ip] {
+        let hasil = match spek {
             Some(j @ (Jenis::Bulat | Jenis::Pecahan | Jenis::Lebar)) => Some(self.j.nilai_baru(tipe_jenis(j)?.ok_or("hasil angka")?)),
             _ => None,
         };
-        let lebar = self.r.spek[ip] == Some(Jenis::Lebar);
+        let lebar = spek == Some(Jenis::Lebar);
         // Callee yang mengembalikan struct berbayangan: pemanggil menerimanya sebagai bayangan (parameter blok lanjutan).
         let kembalian = if hasil.is_none() && self.bayang_aktif { self.kembalian_struktur(&c) } else { None };
         let mparams: Vec<Nilai> = match kembalian {
