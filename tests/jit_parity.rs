@@ -5027,3 +5027,36 @@ fn jir_bawaan_meminjam_argumen_sama_dengan_vm() {
     }
     sama_dengan_interpreter(JIR_BAWAAN_SUMBER);
 }
+
+const JIR_SEMPIT: &str = r#"package main
+fn putar(x0: uint, n: int) -> uint {
+    var x: uint = x0
+    for i in 0..n { x = math::wrap_add(math::wrap_mul(x, 6364136223846793005), 1442695040888963407) }
+    return x
+}
+pub fn main() {
+    var h: uint = 14695981039346656037
+    for r in 0..5000 { h = math::wrap_mul(h ^ (r as uint), 1099511628211) }
+    wok(h, (h >> 33) % 1000, (h >> 1) / 3)
+    // Nilai masuk loop di luar 0..2^64: kode yang menyempit tidak boleh dipakai.
+    var b = 170141183460469231731687303715884105727 - 7
+    var c = -170141183460469231731687303715884105728 + 9
+    for r in 0..3000 { b = b - 1
+        c = c + 1 }
+    wok(b, c)
+    wok(putar(18446744073709551615, 4000), putar(1, 4000))
+    for r in 0..50 { wok(putar(1267650600228229401496703205376 + r, 3), putar(-5 - r, 2), putar(r, 3)) }
+}
+"#;
+
+#[test]
+fn jir_param_sempit_sama_dengan_vm() {
+    // `uint` 0..2^64 yang dibawa loop sebagai 64 bit; masuk di luar rentang itu jatuh ke VM.
+    let v = jalankan(JIR_SEMPIT, &["--vm"], &[]);
+    assert!(v.sukses, "{}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..]] {
+        let j = jalankan(JIR_SEMPIT, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(JIR_SEMPIT);
+}

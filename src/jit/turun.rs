@@ -113,6 +113,8 @@ pub struct Impor<'a> {
     pub lambat: &'a ImporLambat,
     /// Per `Rencana::langsung`: callee bisa dipanggil tanpa bingkai VM didorong lebih dulu (`layak::ringan`).
     pub ringan: &'a [bool],
+    /// Posisi masuk `Lebar` yang pasti 0..2^64 (bit per posisi; dijamin pencocokan `Masuk`).
+    pub sempit: u64,
 }
 
 /// Kembali dengan status `st` tanpa mencatat apa pun.

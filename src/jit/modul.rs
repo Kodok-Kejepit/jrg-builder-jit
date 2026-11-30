@@ -253,11 +253,12 @@ pub fn ditolak() -> Vec<(String, String)> {
 }
 
 /// Fungsi, instruksi masuk, boleh `Return` native, jenis stack di titik masuk, versi kode chunk-nya.
-type Kunci = (usize, usize, u8, Vec<Jenis>, u32);
+/// Fungsi, titik masuk, konvensi kembali, jenis masuk, versi, dan posisi masuk `Lebar` yang pasti 0..2^64 (`sempit`).
+type Kunci = (usize, usize, u8, Vec<Jenis>, u32, u64);
 
 fn kunci(f: &Arc<VmFunction>, masuk: usize, kembali: u8, jenis: &[Jenis]) -> Kunci {
     let versi = f.chunk.kode_jit.versi.load(std::sync::atomic::Ordering::Relaxed);
-    (Arc::as_ptr(f) as usize, masuk, kembali, jenis.to_vec(), versi)
+    (Arc::as_ptr(f) as usize, masuk, kembali, jenis.to_vec(), versi, 0)
 }
 
 /// Unit ke-`i` callee bulat (berkonvensi `turun::tanda_tangan_bulat`).
@@ -277,12 +278,13 @@ pub fn info(fid: u32) -> (Arc<VmFunction>, Arc<layak::Rencana>) {
 
 /// Kompilasi titik masuk `masuk` fungsi `f` (stack bingkai berjenis `jenis`) beserta callee-nya.
 pub fn kompilasi(
-    f: &Arc<VmFunction>, masuk: usize, jenis: &[Jenis], kembali: u8,
+    f: &Arc<VmFunction>, masuk: usize, jenis: &[Jenis], kembali: u8, sempit: u64,
     cari: &dyn Fn(&str) -> Option<Arc<VmFunction>>,
 ) -> Option<KodeJit> {
     let mut g = modul().lock().unwrap_or_else(|p| p.into_inner());
     let mj = g.as_mut()?;
-    let k0 = kunci(f, masuk, kembali, jenis);
+    let mut k0 = kunci(f, masuk, kembali, jenis);
+    k0.5 = sempit;
     if let Some((id, _, langsung)) = mj.jadi.get(&k0) {
         return Some(KodeJit { masuk: unsafe { std::mem::transmute(mj.m.get_finalized_function(*id)) }, langsung: *langsung });
     }
@@ -360,6 +362,7 @@ pub fn kompilasi(
         ctx.func.signature = if k.2 == layak::KEMBALI_BULAT { turun::tanda_tangan_bulat(cc, h.arity as usize) } else { sig.clone() };
         let impor = turun::Impor {
             catat: mj.catat, undi: mj.undi, baca: mj.baca, tulis: mj.tulis, fid: fid0 + i as u32, lambat: &mj.lambat, ringan: &ringan,
+            sempit: k.5,
         };
         // JIR (bawaan; `JRG_JIT_JIR=mati` mematikannya) untuk unit di cakupannya, selain itu penurun langsung.
         // Callee panggilan langsung yang JIR-nya sudah ada boleh disisipkan pembangun (`jir::bangun`, JIR-3).

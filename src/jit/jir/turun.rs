@@ -71,6 +71,8 @@ struct Penurun<'a, 'b> {
     zext: std::collections::HashMap<u32, (Value, bool)>,
     /// Blok yang parameternya langsung memakai argumen dari satu-satunya tepi masuk (tanpa parameter CLIF).
     tunggal: Vec<bool>,
+    /// Parameter 128 bit yang dibawa sebagai 64 bit bawahnya (`param_sempit`).
+    sempit: std::collections::HashSet<u32>,
 }
 
 /// Instruksi yang tidak menulis lokal milik VM: memo `char_at` tetap berlaku melewatinya. Callee bulat native
@@ -125,9 +127,13 @@ pub fn turunkan(
     }
     let aktif = std::env::var("JRG_JIT_TUNGGAL").map_or(true, |v| v != "mati");
     let tunggal: Vec<bool> = (0..j.blok.len()).map(|i| aktif && i > 0 && masuk_n[i] == 1 && dari[i] < i).collect();
+    let (sempit, cek_masuk) = param_sempit(j, &tunggal, impor.sempit);
     for (i, d) in j.blok.iter().enumerate().skip(1) {
         if tunggal[i] { continue; }
-        for p in &d.params { b.append_block_param(blok[i], tipe_clif(j.tipe(*p))); }
+        for p in &d.params {
+            let t = if sempit.contains(&p.0) { types::I64 } else { tipe_clif(j.tipe(*p)) };
+            b.append_block_param(blok[i], t);
+        }
     }
     let callee: Vec<Option<FuncRef>> = id_callee.iter().map(|i| i.map(|i| m.declare_func_in_func(i, b.func))).collect();
     let il = impor.lambat;
@@ -165,7 +171,7 @@ pub fn turunkan(
         b, j, nilai: vec![None; j.tipe.len()], slot, catat, undi, fid: impor.fid as i64, ptr, keluar, register, callee, kedalaman1,
         lb, wadah, titip, langsung, ringan, wadah16, konst: Default::default(), sebaris: None,
         larik_tb: Vec::new(), rantai_slot: Default::default(), slot_wujud: None, memo_teks: Vec::new(),
-        elem_tb: Vec::new(), tunggal, zext: Default::default(),
+        elem_tb: Vec::new(), tunggal, zext: Default::default(), sempit,
     };
     // Kedalaman native dijaga di pintu masuk; parameter dimuat dari register atau penyangga argumen.
     let dalam = p.b.create_block();
@@ -221,6 +227,20 @@ pub fn turunkan(
             p.b.switch_to_block(terus);
             let v = p.lebar_dari_wadah();
             p.nilai[par.0 as usize] = Some(v);
+            // Dijamin pencocokan `Masuk`: 64 bit atasnya nol. Selain itu dicek di sini (di luar 0..2^64: VM saja).
+            if *pos < 64 && impor.sempit >> *pos & 1 == 1 { let lo = p.b.ins().ireduce(types::I64, v); p.zext.insert(par.0, (lo, false)); }
+            if cek_masuk.contains(&par.0) {
+                let lo = p.b.ins().ireduce(types::I64, v);
+                let balik = p.b.ins().uextend(types::I128, lo);
+                let beda = p.b.ins().icmp(IntCC::NotEqual, balik, v);
+                let (ulang, terus) = (p.b.create_block(), p.b.create_block());
+                p.b.set_cold_block(ulang);
+                p.b.ins().brif(beda, ulang, &[], terus, &[]);
+                p.b.switch_to_block(ulang);
+                p.pulang_status(ULANG);
+                p.b.switch_to_block(terus);
+                p.zext.insert(par.0, (lo, false));
+            }
             continue;
         }
         let v = if register { parameter[*pos] } else { p.b.ins().load(types::I64, fl, args, (*pos * 8) as i32) };
@@ -232,7 +252,15 @@ pub fn turunkan(
             p.b.switch_to_block(blok[i]);
             if !p.tunggal[i] {
                 let ps = p.b.block_params(blok[i]).to_vec();
-                for (n, v) in d.params.iter().zip(ps) { p.nilai[n.0 as usize] = Some(v); }
+                for (n, v) in d.params.iter().zip(ps) {
+                    if p.sempit.contains(&n.0) {
+                        let l = p.b.ins().uextend(types::I128, v);
+                        p.nilai[n.0 as usize] = Some(l);
+                        p.zext.insert(n.0, (v, false));
+                    } else {
+                        p.nilai[n.0 as usize] = Some(v);
+                    }
+                }
             }
         }
         for ins in &d.inst {
@@ -571,7 +599,16 @@ impl Penurun<'_, '_> {
 
     /// Argumen tepi ke blok `ke`: ke blok `tunggal`, nilainya langsung jadi nilai parameternya (tanpa argumen CLIF).
     fn args_ke(&mut self, j: &Fungsi, ke: Blok, a: &[Nilai]) -> Vec<cranelift_codegen::ir::BlockArg> {
-        if !self.tunggal[ke.0 as usize] { return self.args(a); }
+        if !self.tunggal[ke.0 as usize] {
+            // Parameter sempit menerima 64 bit bawah argumennya (terbukti perluasan nol, `param_sempit`).
+            return j.blok[ke.0 as usize].params.iter().zip(a).map(|(p, v)| {
+                if !self.sempit.contains(&p.0) { return self.v(*v).into(); }
+                match self.zext.get(&v.0) {
+                    Some(z) => z.0.into(),
+                    None => { let x = self.v(*v); self.b.ins().ireduce(types::I64, x).into() }
+                }
+            }).collect();
+        }
         for (p, v) in j.blok[ke.0 as usize].params.iter().zip(a) {
             let x = self.v(*v);
             self.nilai[p.0 as usize] = Some(x);
@@ -1333,3 +1370,81 @@ mod uji_ajaib {
     }
 }
 
+
+/// Parameter 128 bit (blok bukan `tunggal`, bukan sasaran `CabangVm`) yang tiap argumen masuknya perluasan nol dari
+/// 64 bit: hasil `KeLU`, konstanta 0..2^64, geser kanan tetap atas perluasan nol, parameter masuk `sempit`, atau
+/// parameter seperti ini juga. Hash/seed `uint` dari `math::wrap_*` jadi satu register, bukan dua.
+fn param_sempit(j: &Fungsi, tunggal: &[bool], masuk: u64) -> (std::collections::HashSet<u32>, std::collections::HashSet<u32>) {
+    use std::collections::{HashMap, HashSet};
+    let mut konst: HashMap<u32, i64> = HashMap::new();
+    let mut nol: HashSet<u32> = HashSet::new();
+    // Parameter masuk 128 bit yang tidak dijamin pencocokan `Masuk` (jenisnya dilebarkan dari bulat): dianggap
+    // perluasan nol, dan dicek saat masuk kalau ia memang dipakai parameter sempit (`cek`).
+    let mut tanpa_jaminan: HashSet<u32> = HashSet::new();
+    for (k, p) in j.posisi_masuk.iter().zip(&j.blok[0].params) {
+        if j.tipe(*p) != Tipe::L { continue; }
+        nol.insert(p.0);
+        if !(*k < 64 && masuk >> *k & 1 == 1) { tanpa_jaminan.insert(p.0); }
+    }
+    // Definisi yang pasti perluasan nol, diulang sampai tetap (geser atas hasil geser).
+    loop {
+        let n0 = nol.len();
+        for i in j.blok.iter().flat_map(|d| &d.inst) {
+            match i {
+                Inst::KonstI { hasil, nilai } => { konst.insert(hasil.0, *nilai); }
+                Inst::Unar { hasil, op: Unar::KeLU, .. } => { nol.insert(hasil.0); }
+                Inst::KonstL { hasil, nilai } if (0..1i128 << 64).contains(nilai) => { nol.insert(hasil.0); }
+                Inst::BinerL { hasil, op: OpL::GeserKanan, a, b, .. }
+                    if nol.contains(&a.0) && matches!(konst.get(&b.0), Some(1..=63)) => { nol.insert(hasil.0); }
+                _ => {}
+            }
+        }
+        if nol.len() == n0 { break; }
+    }
+    let mut masuk_ke: Vec<Vec<&[Nilai]>> = vec![Vec::new(); j.blok.len()];
+    let mut vm = vec![false; j.blok.len()];
+    for d in &j.blok {
+        match &d.akhir {
+            Some(Akhir::Lompat { ke, args }) => masuk_ke[ke.0 as usize].push(args),
+            Some(Akhir::Cabang { ya, ya_args, tidak, tidak_args, .. }) => {
+                masuk_ke[ya.0 as usize].push(ya_args);
+                masuk_ke[tidak.0 as usize].push(tidak_args);
+            }
+            Some(Akhir::CabangVm { tujuan, .. }) => for t in tujuan { vm[t.0 .0 as usize] = true; },
+            _ => {}
+        }
+    }
+    let mut calon: HashSet<u32> = HashSet::new();
+    for (b, d) in j.blok.iter().enumerate().skip(1) {
+        // Parameter blok `tunggal` ikut dianalisis sebagai penerus nilai argumennya (tanpa parameter CLIF sendiri).
+        let _ = tunggal;
+        if vm[b] || masuk_ke[b].is_empty() { continue; }
+        for p in &d.params { if j.tipe(*p) == Tipe::L { calon.insert(p.0); } }
+    }
+    // Buang calon yang punya argumen masuk bukan perluasan nol, sampai tetap.
+    loop {
+        let mut buang = Vec::new();
+        for (b, d) in j.blok.iter().enumerate() {
+            for (k, p) in d.params.iter().enumerate() {
+                if !calon.contains(&p.0) { continue; }
+                let ok = masuk_ke[b].iter().all(|a| a.get(k).is_some_and(|v| nol.contains(&v.0) || calon.contains(&v.0)));
+                if !ok { buang.push(p.0); }
+            }
+        }
+        if std::env::var("JRG_JIT_LOG").is_ok_and(|v| v == "sempit") { eprintln!("[jit] sempit buang {buang:?}"); }
+        if buang.is_empty() { break; }
+        for p in buang { calon.remove(&p); }
+    }
+    if std::env::var("JRG_JIT_LOG").is_ok_and(|v| v == "sempit") {
+        eprintln!("[jit] sempit masuk {masuk:#x} posisi {:?} nol {nol:?} calon {calon:?}", j.posisi_masuk);
+    }
+    // Parameter masuk tanpa jaminan yang benar-benar mengalir ke parameter sempit.
+    let mut cek = HashSet::new();
+    for (b, d) in j.blok.iter().enumerate() {
+        for (k, p) in d.params.iter().enumerate() {
+            if !calon.contains(&p.0) { continue; }
+            for a in &masuk_ke[b] { if let Some(v) = a.get(k) { if tanpa_jaminan.contains(&v.0) { cek.insert(v.0); } } }
+        }
+    }
+    (calon, cek)
+}
