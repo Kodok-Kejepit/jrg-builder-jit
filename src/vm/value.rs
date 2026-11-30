@@ -481,7 +481,17 @@ impl VmValue {
         }
     }
 
-    pub fn str(s: impl Into<String>) -> Self { VmValue::Str(Arc::new(s.into())) }
+    /// Kotak `Arc` teks dipakai ulang dari `CADANGAN_TEKS` kalau ada (diisi `jit::lambat::buang`).
+    pub fn str(s: impl Into<String>) -> Self {
+        let s = s.into();
+        match CADANGAN_TEKS.with(|c| c.borrow_mut().pop()) {
+            Some(mut a) => {
+                *Arc::get_mut(&mut a).expect("cadangan teks milik tunggal") = s;
+                VmValue::Str(a)
+            }
+            None => VmValue::Str(Arc::new(s)),
+        }
+    }
     pub fn array(v: Vec<VmValue>)    -> Self { VmValue::Array(Arc::new(Mutex::new(v))) }
     pub fn tuple(v: Vec<VmValue>)    -> Self { VmValue::Tuple(Arc::new(Mutex::new(v))) }
     pub fn function(f: VmFunction)   -> Self { VmValue::Function(Arc::new(f)) }
@@ -1106,3 +1116,13 @@ pub fn jumlah_karakter(s: &str) -> usize {
     let b = s.as_bytes();
     if b.len() < 32 && (b.is_empty() || prefiks_ascii(b, b.len())) { b.len() } else { s.chars().count() }
 }
+
+thread_local! {
+    /// Teks kecil milik tunggal yang sudah dilepas kode JIT (`jit::lambat::buang`), untuk dipakai ulang kotak `Arc`
+    /// (dan buffernya, oleh `jit::lambat::tambah_kanan`) tanpa alokasi. Berbatas `CADANGAN_TEKS_MAKS` dan ukurannya.
+    pub(crate) static CADANGAN_TEKS: std::cell::RefCell<Vec<Arc<String>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Paling banyak isi `CADANGAN_TEKS`, dan kapasitas teks terbesar yang disimpan (yang lebih besar dilepas biasa).
+pub(crate) const CADANGAN_TEKS_MAKS: usize = 16;
+pub(crate) const CADANGAN_TEKS_BYTE: usize = 256;

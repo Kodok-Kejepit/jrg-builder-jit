@@ -95,6 +95,19 @@ pub(super) fn timpa(tempat: &mut VmValue, v: VmValue) {
     }
 }
 
+/// Melepas nilai milik VM; teks kecil milik tunggal masuk `CADANGAN_TEKS` (kotaknya dipakai ulang `VmValue::str`).
+#[inline]
+fn lepas(v: VmValue) {
+    if let VmValue::Str(a) = v {
+        if a.capacity() <= crate::vm::value::CADANGAN_TEKS_BYTE && Arc::strong_count(&a) == 1 && Arc::weak_count(&a) == 0 {
+            crate::vm::value::CADANGAN_TEKS.with(|c| {
+                let mut c = c.borrow_mut();
+                if c.len() < crate::vm::value::CADANGAN_TEKS_MAKS { c.push(a) }
+            });
+        }
+    }
+}
+
 /// `Vec::truncate` untuk bingkai callee: skalar tanpa destruktor dilewati tanpa memanggil `drop_glue`. Panjangnya
 /// dipendekkan lebih dulu, jadi destruktor yang panik membocorkan sisanya, bukan melepasnya dua kali.
 #[inline(always)]
@@ -923,10 +936,14 @@ pub extern "C" fn tambah_kanan(ip: i64, jenis: *const Jenis, t: i64, nilai: *con
         match Arc::get_mut(a) {
             Some(s) => tulis(s),
             None => {
-                let mut s = String::with_capacity(a.len() * 2 + 24);
+                // Kotak dan buffer cadangan dipakai ulang kalau ada (isinya dikosongkan, kapasitasnya tetap).
+                let mut baru = crate::vm::value::CADANGAN_TEKS.with(|c| c.borrow_mut().pop())
+                    .unwrap_or_else(|| Arc::new(String::with_capacity(a.len() * 2 + 24)));
+                let s = Arc::get_mut(&mut baru).expect("cadangan teks milik tunggal");
+                s.clear();
                 s.push_str(a);
-                tulis(&mut s);
-                *a = Arc::new(s);
+                tulis(s);
+                *a = baru;
             }
         }
         // Posisi kanan dulu dilepas `tambah_nilai`: isi lamanya tidak boleh menahan teks lain.
@@ -1822,6 +1839,8 @@ pub extern "C" fn buang(p: i64) {
     let (vm, basis) = konteks();
     let Some(v) = vm.stack.get_mut(basis + p as usize) else { return };
     if skalar(v) { return unsafe { std::ptr::write(v, VmValue::Nil) }; }
+    // Teks kecil milik tunggal: kotaknya disimpan untuk teks berikutnya (`VmValue::str`, `tambah_kanan`).
+    if matches!(v, VmValue::Str(_)) { return lepas(std::mem::replace(v, VmValue::Nil)); }
     // Struct milik tunggal berisi skalar: disimpan untuk `bangun` berikutnya, bukan dibebaskan.
     if let VmValue::Map(m) = v {
         if matches!(m.label, crate::vm::value::Label::Struct(_)) && matches!(crate::vm::value::Peta::isi_tunggal(m),
