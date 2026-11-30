@@ -152,7 +152,7 @@ pub fn turunkan(
     let fl = MemFlagsData::trusted();
     // Elemen larik lokal dibaca/ditulis sebaris (seperti penurun langsung) kalau tata letaknya ditemukan.
     let larik = j.blok.iter().flat_map(|d| &d.inst)
-        .any(|i| matches!(i, Inst::Pembantu { pb: Pb::Baca | Pb::BacaPecahan | Pb::Tulis, .. }));
+        .any(|i| matches!(i, Inst::Pembantu { pb: Pb::Baca | Pb::BacaPecahan | Pb::Tulis, .. } | Inst::Buang { .. }));
     if let Some(tl) = crate::jit::tata_letak::tata_letak().filter(|_| larik) {
         let ks = p.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 16, 3));
         let pk = p.b.ins().stack_addr(ptr, ks, 0);
@@ -258,6 +258,30 @@ impl Penurun<'_, '_> {
     fn tetapkan(&mut self, n: Nilai, v: Value) { self.nilai[n.0 as usize] = Some(v); }
 
     fn i64c(&mut self, v: i64) -> Value { self.b.ins().iconst(types::I64, v) }
+
+    /// `Buang`: posisi yang sudah `nil` (yang paling sering, lokal yang isinya tak pernah ditulis ke stack VM) dilewati
+    /// tanpa memanggil `lambat::buang`; selebihnya pembantu itu.
+    fn buang(&mut self, pos: usize) {
+        let p = self.i64c(pos as i64);
+        let Some((tl, vm_p, basis)) = self.sebaris else { self.b.ins().call(self.lb.buang, &[p]); return };
+        let fl = MemFlagsData::trusted();
+        let (cek, panggil, selesai) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        let stack = self.b.ins().load(types::I64, fl, vm_p, (tl.vm_stack + tl.vec_ptr) as i32);
+        let panjang = self.b.ins().load(types::I64, fl, vm_p, (tl.vm_stack + tl.vec_len) as i32);
+        let posisi = self.b.ins().iadd_imm_s(basis, pos as i64);
+        let ada = self.b.ins().icmp(IntCC::UnsignedLessThan, posisi, panjang);
+        self.b.ins().brif(ada, cek, &[], selesai, &[]);
+        self.b.switch_to_block(cek);
+        let off = self.b.ins().imul_imm_s(posisi, tl.ukuran as i64);
+        let slot = self.b.ins().iadd(stack, off);
+        let tag = self.b.ins().uload8(types::I64, fl, slot, tl.tag as i32);
+        let nil = self.b.ins().icmp_imm_u(IntCC::Equal, tag, tl.tag_nil as i64);
+        self.b.ins().brif(nil, selesai, &[], panggil, &[]);
+        self.b.switch_to_block(panggil);
+        self.b.ins().call(self.lb.buang, &[p]);
+        self.b.ins().jump(selesai, &[]);
+        self.b.switch_to_block(selesai);
+    }
 
     /// Semua tembolok larik sebaris tidak berlaku lagi.
     fn larik_lupa(&mut self) {
@@ -696,7 +720,7 @@ impl Penurun<'_, '_> {
                 let (kd, bg) = (self.b.ins().iconst(types::I32, *kode as i64), self.b.ins().iconst(types::I32, *buang as i64));
                 self.b.ins().call(self.lb.simpan, &[k, d, v, kd, bg]);
             }
-            Inst::Buang { pos } => { let p = self.i64c(*pos as i64); self.b.ins().call(self.lb.buang, &[p]); }
+            Inst::Buang { pos } => self.buang(*pos),
             Inst::Benar { hasil, pos, lepas } => {
                 let p = self.i64c(*pos as i64);
                 let l = self.b.ins().iconst(types::I32, *lepas as i64);
