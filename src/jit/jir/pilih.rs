@@ -7,20 +7,35 @@ use std::collections::HashMap;
 use super::{Akhir, Blok, Fungsi, Inst, Nilai, Tipe};
 
 /// Batas instruksi kedua jalur per konversi: keduanya selalu dijalankan.
-const MAKS: usize = 12;
+const MAKS: usize = 24;
 
+/// Tanpa efek dan tidak bisa berhenti di tengah, jadi boleh dijalankan di jalur yang tidak diambil. Bagi/sisa
+/// dikecualikan: pembaginya mungkin cuma terbukti bukan nol di jalurnya sendiri.
 fn murni(i: &Inst) -> bool {
-    matches!(i, Inst::KonstI { .. } | Inst::KonstF { .. } | Inst::Biner { jaga: None, .. } | Inst::Unar { jaga: None, .. }
-        | Inst::Pilih { .. })
+    match i {
+        Inst::Biner { op, jaga: None, .. } => !matches!(op, super::Biner::IBagi | super::Biner::ISisa),
+        Inst::KonstI { .. } | Inst::KonstF { .. } | Inst::Unar { jaga: None, .. } | Inst::Pilih { .. } => true,
+        _ => false,
+    }
 }
 
-fn ganti(i: &mut Inst, peta: &HashMap<Nilai, Nilai>) {
-    let g = |v: &mut Nilai| if let Some(x) = peta.get(v) { *v = *x };
+/// Salinan instruksi murni `i` dengan operand menurut `peta` dan hasil bernomor baru (dicatat di `peta`).
+fn salin(f: &mut Fungsi, i: &Inst, peta: &mut HashMap<Nilai, Nilai>) -> Inst {
+    let g = |v: Nilai, peta: &HashMap<Nilai, Nilai>| *peta.get(&v).unwrap_or(&v);
+    let mut baru = |h: Nilai, peta: &mut HashMap<Nilai, Nilai>| { let n = f.nilai_baru(f.tipe(h)); peta.insert(h, n); n };
     match i {
-        Inst::Biner { a, b, .. } => { g(a); g(b); }
-        Inst::Unar { a, .. } => g(a),
-        Inst::Pilih { jika, ya, tidak, .. } => { g(jika); g(ya); g(tidak); }
-        _ => {}
+        Inst::KonstI { hasil, nilai } => Inst::KonstI { hasil: baru(*hasil, peta), nilai: *nilai },
+        Inst::KonstF { hasil, nilai } => Inst::KonstF { hasil: baru(*hasil, peta), nilai: *nilai },
+        Inst::Biner { hasil, op, a, b, .. } => {
+            let (a, b) = (g(*a, peta), g(*b, peta));
+            Inst::Biner { hasil: baru(*hasil, peta), op: *op, a, b, jaga: None }
+        }
+        Inst::Unar { hasil, op, a, .. } => { let a = g(*a, peta); Inst::Unar { hasil: baru(*hasil, peta), op: *op, a, jaga: None } }
+        Inst::Pilih { hasil, jika, ya, tidak } => {
+            let (j, y, t) = (g(*jika, peta), g(*ya, peta), g(*tidak, peta));
+            Inst::Pilih { hasil: baru(*hasil, peta), jika: j, ya: y, tidak: t }
+        }
+        _ => unreachable!("cuma instruksi murni"),
     }
 }
 
@@ -33,61 +48,71 @@ fn penerus(a: &Option<Akhir>) -> Vec<usize> {
     }
 }
 
-/// Jalur lurus murni dari `awal` (berargumen `args`) lewat blok berpendahulu tunggal sampai blok titik temu:
-/// instruksinya (parameter diganti argumennya), blok yang dilewati, titik temunya, dan argumen ke sana.
-fn jalur(f: &Fungsi, pred: &[usize], awal: usize, args: &[Nilai]) -> Option<(Vec<Inst>, Vec<usize>, usize, Vec<Nilai>)> {
+/// Jalur lurus murni dari `awal` (berargumen `args`): blok yang isinya murni dan berakhir `Lompat` disalin (nilai
+/// baru), sampai blok pertama yang bukan begitu. Hasilnya salinan instruksinya, blok ujung, dan argumen ke sana.
+fn jalur(f: &mut Fungsi, awal: usize, args: &[Nilai]) -> Option<(Vec<Inst>, usize, Vec<Nilai>)> {
     let (mut b, mut a) = (awal, args.to_vec());
-    let (mut inst, mut lewat, mut peta) = (Vec::new(), Vec::new(), HashMap::new());
+    let (mut inst, mut peta, mut langkah) = (Vec::new(), HashMap::new(), 0);
     loop {
-        if pred[b] != 1 || b == f.masuk.0 as usize { return Some((inst, lewat, b, a)); }
         let d = &f.blok[b];
-        if lewat.len() > 16 || d.params.len() != a.len() || !d.inst.iter().all(murni) { return None; }
-        for (p, v) in d.params.iter().zip(&a) { peta.insert(*p, *v); }
-        for i in &d.inst {
-            let mut x = i.clone();
-            ganti(&mut x, &peta);
-            inst.push(x);
-        }
-        lewat.push(b);
-        let Some(Akhir::Lompat { ke, args }) = &d.akhir else { return None };
+        let lurus = b != f.masuk.0 as usize && d.inst.iter().all(murni) && matches!(d.akhir, Some(Akhir::Lompat { .. }));
+        if !lurus { return Some((inst, b, a)); }
+        if langkah > 16 || d.params.len() != a.len() || inst.len() + d.inst.len() > MAKS { return None; }
+        langkah += 1;
+        let (params, isi, akhir) = (d.params.clone(), d.inst.clone(), d.akhir.clone());
+        for (p, v) in params.iter().zip(&a) { peta.insert(*p, *v); }
+        for i in &isi { inst.push(salin(f, i, &mut peta)); }
+        let Some(Akhir::Lompat { ke, args }) = akhir else { unreachable!("baru diperiksa") };
         a = args.iter().map(|v| *peta.get(v).unwrap_or(v)).collect();
         b = ke.0 as usize;
-        if inst.len() > MAKS { return None; }
     }
 }
 
 pub fn jalankan(f: &mut Fungsi) {
+    let mut berubah_sekali = false;
     loop {
-        let mut pred = vec![0usize; f.blok.len()];
-        for d in &f.blok { for p in penerus(&d.akhir) { pred[p] += 1; } }
         let mut berubah = false;
         for a in 0..f.blok.len() {
             let Some(Akhir::Cabang { kondisi, ya, ya_args, tidak, tidak_args }) = f.blok[a].akhir.clone() else { continue };
-            if ya == tidak { continue; }
-            let (Some(sy), Some(st)) = (jalur(f, &pred, ya.0 as usize, &ya_args), jalur(f, &pred, tidak.0 as usize, &tidak_args))
-                else { continue };
-            if sy.2 != st.2 || sy.2 == a || sy.0.len() + st.0.len() > MAKS || sy.1.contains(&a) || st.1.contains(&a) { continue; }
+            let n0 = f.tipe.len();
+            let (Some(sy), Some(st)) = (jalur(f, ya.0 as usize, &ya_args), jalur(f, tidak.0 as usize, &tidak_args)) else {
+                f.tipe.truncate(n0);
+                continue;
+            };
             // `select` atas 128 bit dibiarkan bercabang.
-            if sy.3.iter().zip(&st.3).any(|(x, y)| x != y && f.tipe(*x) == Tipe::L) { continue; }
+            let l = sy.2.iter().zip(&st.2).any(|(x, y)| x != y && f.tipe(*x) == Tipe::L);
+            if sy.1 != st.1 || sy.1 == a || sy.0.len() + st.0.len() > MAKS || l { f.tipe.truncate(n0); continue; }
             let mut inst = sy.0;
             inst.extend(st.0);
             let mut args = Vec::new();
-            for (x, y) in sy.3.iter().zip(&st.3) {
+            for (x, y) in sy.2.iter().zip(&st.2) {
                 if x == y { args.push(*x); continue; }
                 let h = f.nilai_baru(f.tipe(*x));
                 inst.push(Inst::Pilih { hasil: h, jika: kondisi, ya: *x, tidak: *y });
                 args.push(h);
             }
             f.blok[a].inst.extend(inst);
-            f.blok[a].akhir = Some(Akhir::Lompat { ke: Blok(sy.2 as u32), args });
-            // Blok yang dilewati jadi tak terjangkau; isinya sudah pindah.
-            for b in sy.1.iter().chain(&st.1) {
-                f.blok[*b].inst.clear();
-                f.blok[*b].akhir = Some(Akhir::KembaliUnit);
-            }
+            f.blok[a].akhir = Some(Akhir::Lompat { ke: Blok(sy.1 as u32), args });
             berubah = true;
-            break;
+            berubah_sekali = true;
         }
         if !berubah { break; }
+    }
+    if berubah_sekali { netralkan(f); }
+}
+
+/// Blok yang tak terjangkau lagi dikosongkan dan lompat ke dirinya sendiri: tidak memakai nilai blok lain (pemeriksa
+/// menuntutnya untuk blok tak terjangkau) dan tidak membuat callee-nya ditolak penyisip (`bisa_sisip`).
+fn netralkan(f: &mut Fungsi) {
+    let mut lihat = vec![false; f.blok.len()];
+    let mut tumpuk = vec![f.masuk.0 as usize];
+    while let Some(b) = tumpuk.pop() {
+        if std::mem::replace(&mut lihat[b], true) { continue; }
+        tumpuk.extend(penerus(&f.blok[b].akhir));
+    }
+    for (b, d) in f.blok.iter_mut().enumerate() {
+        if lihat[b] { continue; }
+        d.inst.clear();
+        d.akhir = Some(Akhir::Lompat { ke: Blok(b as u32), args: d.params.clone() });
     }
 }
