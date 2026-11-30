@@ -4906,6 +4906,20 @@ fn jir_bagi_konstanta_sama_dengan_vm() {
 }
 
 const JIR_PILIH: &str = r#"package main
+enum Op { Push(int), AddK(int), Xor, Range(int, int) }
+fn exec(o: Op, acc: int) -> int {
+    match o {
+        Op::Push(k) => k,
+        Op::AddK(k) => acc + k,
+        Op::Xor => acc ^ 1431655765,
+        Op::Range(lo, hi) => {
+            var out: int = acc
+            if (acc < lo) { out = lo }
+            if (acc > hi) { out = hi }
+            return out
+        }
+    }
+}
 fn tingkat(w: int) -> int {
     match w % 7 {
         0 => 0,
@@ -4927,6 +4941,9 @@ pub fn main() {
         let w = seed % 1000 - 500
         s = s + tingkat(w) + (w > 0 $ 3 : -1) + (match w % 3 { 0 => w, 1 => -w, _ => 7 })
         f = f + skala(w % 25)
+        var op: Op = Op::Xor
+        if (i % 4 == 0) { op = Op::Push(i % 97) } else if (i % 4 == 1) { op = Op::AddK(w) } else if (i % 4 == 2) { op = Op::Range(-100, 100) }
+        s = (exec(op, s) + tingkat(s)) % 1000003
     }
     wok(s, f)
 }

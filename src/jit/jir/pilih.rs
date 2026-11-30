@@ -2,7 +2,7 @@
 //! tanpa jaga dan bertemu di satu blok dijalankan dua-duanya, argumen titik temunya dipilih `Inst::Pilih` (rantai
 //! `match` atas data acak dulu salah tebak cabang tiap putaran; Cranelift tidak melakukannya sendiri).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::{Akhir, Blok, Fungsi, Inst, Nilai, Tipe};
 
@@ -48,14 +48,44 @@ fn penerus(a: &Option<Akhir>) -> Vec<usize> {
     }
 }
 
-/// Jalur lurus murni dari `awal` (berargumen `args`): blok yang isinya murni dan berakhir `Lompat` disalin (nilai
-/// baru), sampai blok pertama yang bukan begitu. Hasilnya salinan instruksinya, blok ujung, dan argumen ke sana.
-fn jalur(f: &mut Fungsi, awal: usize, args: &[Nilai]) -> Option<(Vec<Inst>, usize, Vec<Nilai>)> {
+/// Nilai yang disebut blok `b` (parameter, instruksi, keadaan deopt, akhir), dibaca dari bentuk `Debug`-nya supaya
+/// tidak ada varian instruksi yang terlewat.
+fn disebut(d: &super::DataBlok) -> HashSet<u32> {
+    let t = format!("{:?} {:?} {:?}", d.params, d.inst, d.akhir);
+    t.match_indices("Nilai(").filter_map(|(i, _)| {
+        let s = &t[i + 6..];
+        s[..s.find(')')?].parse().ok()
+    }).collect()
+}
+
+/// Blok yang nilainya (parameter dan hasil) cuma disebut dirinya sendiri: boleh dilewati jalur yang disalin.
+fn tertutup(f: &Fungsi) -> Vec<bool> {
+    // Blok yang menyebut tiap nilai: satu blok, atau `usize::MAX` = lebih dari satu.
+    let mut oleh: HashMap<u32, usize> = HashMap::new();
+    for (b, d) in f.blok.iter().enumerate() {
+        for v in disebut(d) {
+            let e = oleh.entry(v).or_insert(b);
+            if *e != b { *e = usize::MAX; }
+        }
+    }
+    f.blok.iter().enumerate().map(|(b, d)| {
+        let milik: Vec<u32> = d.params.iter().map(|p| p.0).chain(d.inst.iter().filter_map(|i| match i {
+            Inst::KonstI { hasil, .. } | Inst::KonstF { hasil, .. } | Inst::Biner { hasil, .. } | Inst::Unar { hasil, .. }
+            | Inst::Pilih { hasil, .. } => Some(hasil.0),
+            _ => None,
+        })).collect();
+        milik.iter().all(|v| oleh.get(v).is_none_or(|c| *c == b))
+    }).collect()
+}
+
+/// Jalur lurus murni dari `awal` (berargumen `args`): blok yang isinya murni, berakhir `Lompat` dan `tertutup` disalin
+/// (nilai baru), sampai blok pertama yang bukan begitu. Hasilnya salinan instruksinya, blok ujung, dan argumennya.
+fn jalur(f: &mut Fungsi, tutup: &[bool], awal: usize, args: &[Nilai]) -> Option<(Vec<Inst>, usize, Vec<Nilai>)> {
     let (mut b, mut a) = (awal, args.to_vec());
     let (mut inst, mut peta, mut langkah) = (Vec::new(), HashMap::new(), 0);
     loop {
         let d = &f.blok[b];
-        let lurus = b != f.masuk.0 as usize && d.inst.iter().all(murni) && matches!(d.akhir, Some(Akhir::Lompat { .. }));
+        let lurus = b != f.masuk.0 as usize && tutup[b] && d.inst.iter().all(murni) && matches!(d.akhir, Some(Akhir::Lompat { .. }));
         if !lurus { return Some((inst, b, a)); }
         if langkah > 16 || d.params.len() != a.len() || inst.len() + d.inst.len() > MAKS { return None; }
         langkah += 1;
@@ -72,10 +102,11 @@ pub fn jalankan(f: &mut Fungsi) {
     let mut berubah_sekali = false;
     loop {
         let mut berubah = false;
+        let tutup = tertutup(f);
         for a in 0..f.blok.len() {
             let Some(Akhir::Cabang { kondisi, ya, ya_args, tidak, tidak_args }) = f.blok[a].akhir.clone() else { continue };
             let n0 = f.tipe.len();
-            let (Some(sy), Some(st)) = (jalur(f, ya.0 as usize, &ya_args), jalur(f, tidak.0 as usize, &tidak_args)) else {
+            let (Some(sy), Some(st)) = (jalur(f, &tutup, ya.0 as usize, &ya_args), jalur(f, &tutup, tidak.0 as usize, &tidak_args)) else {
                 f.tipe.truncate(n0);
                 continue;
             };
@@ -95,6 +126,8 @@ pub fn jalankan(f: &mut Fungsi) {
             f.blok[a].akhir = Some(Akhir::Lompat { ke: Blok(sy.1 as u32), args });
             berubah = true;
             berubah_sekali = true;
+            // Blok `a` sekarang menyebut nilai lain: `tertutup` dihitung ulang sebelum konversi berikutnya.
+            break;
         }
         if !berubah { break; }
     }
