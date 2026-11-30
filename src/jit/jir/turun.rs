@@ -473,6 +473,7 @@ impl Penurun<'_, '_> {
         let Some(&(_, s)) = self.memo_teks.iter().find(|(r, _)| *r == *rel as usize) else { return false };
         let iv = self.v(*i);
         let (cepat, lambat, selesai) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(lambat);
         self.b.append_block_param(selesai, types::I64);
         let n = self.b.ins().stack_load(self.ptr, types::I64, s, 8);
         // Indeks negatif terbaca sangat besar: tidak pernah di bawah panjang prefiksnya.
@@ -484,10 +485,14 @@ impl Penurun<'_, '_> {
         let c = self.b.ins().uload8(types::I64, MemFlagsData::trusted(), alamat, 0);
         self.b.ins().jump(selesai, &[c.into()]);
         self.b.switch_to_block(lambat);
-        let (r, m) = (self.i64c(*rel), self.b.ins().stack_addr(self.ptr, s, 0));
-        let call = self.b.ins().call(self.lb.karakter_memo, &[r, iv, m]);
-        let c = self.b.inst_results(call)[0];
-        self.b.ins().jump(selesai, &[c.into()]);
+        if std::env::var("JRG_JIT_UJI_TRAP").is_ok() {
+            self.b.ins().trap(cranelift_codegen::ir::TrapCode::unwrap_user(1));
+        } else {
+            let (r, m) = (self.i64c(*rel), self.b.ins().stack_addr(self.ptr, s, 0));
+            let call = self.b.ins().call(self.lb.karakter_memo, &[r, iv, m]);
+            let c = self.b.inst_results(call)[0];
+            self.b.ins().jump(selesai, &[c.into()]);
+        }
         self.b.switch_to_block(selesai);
         let c = self.b.block_params(selesai)[0];
         let neg = self.b.ins().icmp_imm_s(IntCC::SignedLessThan, c, 0);
