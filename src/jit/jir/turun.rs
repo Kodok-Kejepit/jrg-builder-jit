@@ -350,6 +350,18 @@ impl Penurun<'_, '_> {
             OpL::DanBukan => self.b.ins().band_not(x, yv),
             OpL::Cmp(c) => { let h = self.b.ins().icmp(Self::banding_i(c), x, yv); self.b.ins().uextend(types::I64, h) }
             OpL::Bagi | OpL::Sisa => {
+                // Pembagi konstanta 64 bit: pembilang yang muat 64 bit dibagi lewat angka ajaib (`biner`).
+                if let Some((d, (m, s))) = self.konst.get(&y.0).copied().filter(|k| (*k as i128) == *k as i64 as i128)
+                    .and_then(|d| ajaib(d).map(|ms| (d, ms))) {
+                    let x64 = self.b.ins().ireduce(types::I64, x);
+                    let xe = self.b.ins().sextend(types::I128, x64);
+                    let tak_muat = self.b.ins().icmp(IntCC::NotEqual, xe, x);
+                    self.jaga(tak_muat, jaga_muat.expect("bagi 128 bit dijaga"));
+                    let q = bagi_ajaib(&mut self.b, x64, d, m, s);
+                    if op == OpL::Bagi { return q; }
+                    let qd = self.b.ins().imul_imm(q, d);
+                    return self.b.ins().isub(x64, qd);
+                }
                 let (x64, y64) = (self.b.ins().ireduce(types::I64, x), self.b.ins().ireduce(types::I64, yv));
                 let (xe, ye) = (self.b.ins().sextend(types::I128, x64), self.b.ins().sextend(types::I128, y64));
                 let (bx, by) = (self.b.ins().icmp(IntCC::NotEqual, xe, x), self.b.ins().icmp(IntCC::NotEqual, ye, yv));
@@ -542,6 +554,7 @@ impl Penurun<'_, '_> {
                 let (lo, hi) = (self.i64c(*nilai as i64), self.i64c((*nilai >> 64) as i64));
                 let v = self.b.ins().iconcat(lo, hi);
                 self.tetapkan(*hasil, v);
+                if let Ok(k) = i64::try_from(*nilai) { self.konst.insert(hasil.0, k); }
             }
             Inst::BinerL { hasil, op, a, b: y, jaga, jaga_muat } => {
                 let v = self.biner_l(*op, *a, *y, jaga.as_ref(), jaga_muat.as_ref());
@@ -640,7 +653,14 @@ impl Penurun<'_, '_> {
             }
             Inst::KonstF { hasil, nilai } => { let v = self.b.ins().f64const(*nilai); self.tetapkan(*hasil, v); }
             Inst::Biner { hasil, op, a, b: y, jaga } => { let v = self.biner(*op, *a, *y, jaga.as_ref()); self.tetapkan(*hasil, v); }
-            Inst::Unar { hasil, op, a, jaga } => { let v = self.unar(*op, *a, jaga.as_ref()); self.tetapkan(*hasil, v); }
+            Inst::Unar { hasil, op, a, jaga } => {
+                let v = self.unar(*op, *a, jaga.as_ref());
+                self.tetapkan(*hasil, v);
+                // Konstanta yang dilebarkan ke 128 bit tetap dikenal (pembagi `LSisa`/`LBagi`).
+                if let Some(k) = self.konst.get(&a.0).copied().filter(|k| *op == Unar::KeL || (*op == Unar::KeLU && *k >= 0)) {
+                    self.konst.insert(hasil.0, k);
+                }
+            }
             Inst::Pilih { hasil, jika, ya, tidak } => {
                 let (c, y, t) = (self.v(*jika), self.v(*ya), self.v(*tidak));
                 let v = self.b.ins().select(c, y, t);
@@ -951,8 +971,8 @@ impl Penurun<'_, '_> {
         }
     }
 
-    fn biner(&mut self, op: Biner, a: Nilai, y: Nilai, jaga: Option<&Jaga>) -> Value {
-        let (x, y) = (self.v(a), self.v(y));
+    fn biner(&mut self, op: Biner, a: Nilai, y_n: Nilai, jaga: Option<&Jaga>) -> Value {
+        let (x, y) = (self.v(a), self.v(y_n));
         match op {
             Biner::ITambah | Biner::IKurang | Biner::IKali => match jaga {
                 Some(j) => {
@@ -971,6 +991,13 @@ impl Penurun<'_, '_> {
                 },
             },
             Biner::IBagi | Biner::ISisa => {
+                // Pembagi konstanta: perkalian angka ajaib, bukan `idiv` (tidak bisa gagal, jaganya tidak perlu).
+                if let Some((d, (m, s))) = self.konst.get(&y_n.0).copied().and_then(|d| ajaib(d).map(|ms| (d, ms))) {
+                    let q = bagi_ajaib(&mut self.b, x, d, m, s);
+                    if op == Biner::IBagi { return q; }
+                    let qd = self.b.ins().imul_imm(q, d);
+                    return self.b.ins().isub(x, qd);
+                }
                 // Pembagi 0 dan -1 jatuh ke VM: kalimat galatnya, luapan `MIN / -1`, dan aturan `int_biner`.
                 if let Some(j) = jaga {
                     let nol = self.b.ins().icmp_imm_s(IntCC::Equal, y, 0);
@@ -1039,5 +1066,73 @@ impl Penurun<'_, '_> {
             }
             Unar::Rendah => self.b.ins().ireduce(types::I64, x),
         }
+    }
+}
+
+/// Angka ajaib `(m, s)` pembagian bulat bertanda 64 bit oleh konstanta `d` (Hacker's Delight 10-1): `n / d` =
+/// `mulhi(n, m)` dikoreksi, digeser `s`, ditambah bit tanda. `None` untuk |d| < 2 dan `i64::MIN` (dibiarkan `sdiv`).
+fn ajaib(d: i64) -> Option<(i64, u32)> {
+    if d == i64::MIN || d.unsigned_abs() < 2 { return None; }
+    let dua63: u64 = 1 << 63;
+    let ad = d.unsigned_abs();
+    let t = dua63 + ((d as u64) >> 63);
+    let anc = t - 1 - t % ad;
+    let (mut p, mut q1, mut q2) = (63u32, dua63 / anc, dua63 / ad);
+    let (mut r1, mut r2) = (dua63 - q1 * anc, dua63 - q2 * ad);
+    loop {
+        p += 1;
+        q1 = q1.wrapping_mul(2);
+        r1 = r1.wrapping_mul(2);
+        if r1 >= anc { q1 = q1.wrapping_add(1); r1 = r1.wrapping_sub(anc); }
+        q2 = q2.wrapping_mul(2);
+        r2 = r2.wrapping_mul(2);
+        if r2 >= ad { q2 = q2.wrapping_add(1); r2 = r2.wrapping_sub(ad); }
+        let delta = ad - r2;
+        if !(q1 < delta || (q1 == delta && r1 == 0)) { break; }
+    }
+    let m = q2.wrapping_add(1) as i64;
+    Some((if d < 0 { m.wrapping_neg() } else { m }, p - 64))
+}
+
+/// `n / d` (terpotong ke nol, seperti `sdiv`) lewat angka ajaib `ajaib(d)`.
+fn bagi_ajaib(b: &mut FunctionBuilder, n: Value, d: i64, m: i64, s: u32) -> Value {
+    let mv = b.ins().iconst(types::I64, m);
+    let mut q = b.ins().smulhi(n, mv);
+    if d > 0 && m < 0 { q = b.ins().iadd(q, n); }
+    if d < 0 && m > 0 { q = b.ins().isub(q, n); }
+    if s > 0 { q = b.ins().sshr_imm(q, s as i64); }
+    let t = b.ins().ushr_imm(q, 63);
+    b.ins().iadd(q, t)
+}
+
+#[cfg(test)]
+mod uji_ajaib {
+    use super::ajaib;
+
+    /// Urutan yang sama dengan `bagi_ajaib`, di Rust.
+    fn bagi(n: i64, d: i64) -> i64 {
+        let (m, s) = ajaib(d).expect("pembagi sah");
+        let mut q = ((n as i128 * m as i128) >> 64) as i64;
+        if d > 0 && m < 0 { q = q.wrapping_add(n); }
+        if d < 0 && m > 0 { q = q.wrapping_sub(n); }
+        q >>= s;
+        q.wrapping_add(((q as u64) >> 63) as i64)
+    }
+
+    #[test]
+    fn angka_ajaib_sama_dengan_sdiv() {
+        let mut pembagi: Vec<i64> = (2..=300).flat_map(|d| [d, -d]).collect();
+        pembagi.extend([7, 997, 1000, 100000, 1000003, 1000000007, i64::MAX, i64::MIN + 1, 1 << 40, -(1 << 62), 3 << 61]);
+        let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut n: Vec<i64> = vec![0, 1, -1, i64::MAX, i64::MIN, i64::MIN + 1, i64::MAX - 1];
+        for _ in 0..2000 { x ^= x << 13; x ^= x >> 7; x ^= x << 17; n.push(x as i64); n.push((x >> 40) as i64 - (1 << 23)); }
+        for d in pembagi {
+            for &a in &n {
+                if a == i64::MIN && d == -1 { continue; }
+                assert_eq!(bagi(a, d), a / d, "{a} / {d}");
+                assert_eq!(a - bagi(a, d).wrapping_mul(d), a % d, "{a} % {d}");
+            }
+        }
+        assert!(ajaib(1).is_none() && ajaib(-1).is_none() && ajaib(0).is_none() && ajaib(i64::MIN).is_none());
     }
 }

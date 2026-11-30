@@ -4876,3 +4876,31 @@ fn jir_callee_bulat_disisipkan_sama_dengan_vm() {
     }
     sama_dengan_interpreter(JIR_SISIP_BULAT);
 }
+
+const JIR_BAGI_KONSTANTA: &str = r#"package main
+pub fn main() {
+    var s = 0
+    var h: uint = 14695981039346656037
+    for i in -3000..3000 {
+        let x = i * 7919 - 13
+        s = s + x / 7 + x % 7 + x / -3 + x % -3 + x / 1000003 + x % 1000 + x / 2 + x % 2 + x / -9223372036854775807
+        h = math::wrap_mul(h, 1099511628211)
+        s = s + ((h >> 33) % 1000) as int + ((h >> 1) / 3) as int % 5
+    }
+    wok(s)
+    let m = -9223372036854775807 - 1
+    wok(m / 7, m % 7, m / -2, m % 1000, 9223372036854775807 / 10, 9223372036854775807 % 10)
+}
+"#;
+
+#[test]
+fn jir_bagi_konstanta_sama_dengan_vm() {
+    // Pembagian dan sisa oleh konstanta lewat angka ajaib (64 bit dan 128 bit yang muat), bilangan dan pembagi negatif.
+    let v = jalankan(JIR_BAGI_KONSTANTA, &["--vm"], &[]);
+    assert!(v.sukses, "{}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..]] {
+        let j = jalankan(JIR_BAGI_KONSTANTA, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(JIR_BAGI_KONSTANTA);
+}
