@@ -176,6 +176,7 @@ impl Pembangun<'_> {
         p.tepi_bayang(Blok(0), ke, r.masuk, panjang)?;
         p.badan()?;
         p.j.maks = r.keadaan.iter().flatten().map(|s| s.len()).max().unwrap_or(1).max(1).max(p.maks_sisip);
+        if std::env::var("JRG_JIT_PILIH").map_or(true, |v| v != "mati") { super::pilih::jalankan(&mut p.j); }
         super::periksa::periksa(&p.j)?;
             let kosong = Fungsi { blok: Vec::new(), masuk: Blok(0), tipe: Vec::new(), posisi_masuk: Vec::new(), maks: 1, rumus: Vec::new() };
         Ok(std::mem::replace(&mut p.j, kosong))

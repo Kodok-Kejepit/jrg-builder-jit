@@ -4,6 +4,7 @@
 
 pub mod bangun;
 pub mod periksa;
+pub mod pilih;
 pub mod turun;
 
 use std::fmt;

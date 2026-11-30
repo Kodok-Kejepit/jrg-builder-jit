@@ -4904,3 +4904,42 @@ fn jir_bagi_konstanta_sama_dengan_vm() {
     }
     sama_dengan_interpreter(JIR_BAGI_KONSTANTA);
 }
+
+const JIR_PILIH: &str = r#"package main
+fn tingkat(w: int) -> int {
+    match w % 7 {
+        0 => 0,
+        1 | 2 => 1,
+        3..=5 => 2,
+        _ => 3,
+    }
+}
+fn skala(x: int) -> f64 {
+    if x > 10 { return 1.5 } else if x < -10 { return -2.25 }
+    return 0.5
+}
+pub fn main() {
+    var s = 0
+    var f = 0.0
+    var seed = 12345
+    for i in 0..30000 {
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        let w = seed % 1000 - 500
+        s = s + tingkat(w) + (w > 0 $ 3 : -1) + (match w % 3 { 0 => w, 1 => -w, _ => 7 })
+        f = f + skala(w % 25)
+    }
+    wok(s, f)
+}
+"#;
+
+#[test]
+fn jir_cabang_jadi_pilih_sama_dengan_vm() {
+    // Cabang kecil yang murni jadi `Pilih` (`jir::pilih`): bilangan negatif, pecahan, rantai `match` bersarang.
+    let v = jalankan(JIR_PILIH, &["--vm"], &[]);
+    assert!(v.sukses, "{}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..]] {
+        let j = jalankan(JIR_PILIH, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(JIR_PILIH);
+}
