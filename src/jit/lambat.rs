@@ -807,9 +807,9 @@ pub extern "C" fn bawaan(ip: i64, jenis: *const Jenis, t: i64, argc: i64, nilai:
     }
 }
 
-/// `bawaan` polos yang argumennya dipinjam dari asalnya (`jir::Inst::Bawaan::sumber`): lokal (`pos << 1`, sel
-/// tangkapan dibaca isinya) atau konstanta (`alamat | 1`). Salinan bit argumen tidak pernah dilepas — bawaan polos
-/// cuma meminjam `&[VmValue]` — jadi hitungan referensinya tidak disentuh.
+/// `bawaan` polos yang argumennya dipinjam dari asalnya (`jir::Inst::Bawaan::sumber`): lokal (`pos << 1`) atau
+/// konstanta (`alamat | 1`). Teks dan skalar dipinjam lewat salinan bit yang tidak pernah dilepas; selebihnya disalin
+/// seperti dulu, karena bawaan boleh mengambil alih larik/peta milik tunggal lewat `Mutex`-nya (`arr::pop`).
 pub extern "C" fn bawaan_sumber(ip: i64, t: i64, argc: i64, f: i64, sumber: *const i64) -> i32 {
     let (vm, basis) = konteks();
     let (t, argc) = (t as usize, (argc & !BAWAAN_POLOS) as usize);
@@ -818,11 +818,11 @@ pub extern "C" fn bawaan_sumber(ip: i64, t: i64, argc: i64, f: i64, sumber: *con
     let mut milik: [Option<VmValue>; 4] = Default::default();
     let mut bit: [std::mem::MaybeUninit<VmValue>; 4] = [const { std::mem::MaybeUninit::uninit() }; 4];
     for (k, x) in sumber.iter().enumerate() {
-        let asal: &VmValue = if x & 1 == 1 { unsafe { &*((x & !1) as *const VmValue) } } else {
-            match &vm.stack[basis + (x >> 1) as usize] {
-                VmValue::Cell(c) => milik[k].insert(c.lock().unwrap_or_else(|p| p.into_inner()).clone()),
-                v => v,
-            }
+        let v: &VmValue = if x & 1 == 1 { unsafe { &*((x & !1) as *const VmValue) } } else { &vm.stack[basis + (x >> 1) as usize] };
+        let asal: &VmValue = match v {
+            VmValue::Str(_) | VmValue::Int(_) | VmValue::Float(_) | VmValue::Bool(_) | VmValue::Nil | VmValue::Rune(_) => v,
+            VmValue::Cell(c) => milik[k].insert(c.lock().unwrap_or_else(|p| p.into_inner()).clone()),
+            v => milik[k].insert(v.clone()),
         };
         bit[k] = std::mem::MaybeUninit::new(unsafe { std::ptr::read(asal) });
     }
