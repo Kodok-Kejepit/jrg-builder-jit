@@ -115,19 +115,26 @@ fn jalur(f: &mut Fungsi, tutup: &[bool], ada: &Ada, awal: usize, args: &[Nilai])
     let mut konst: HashMap<Nilai, i64> = HashMap::new();
     loop {
         let d = &f.blok[b];
-        let bisa = |i: &Inst| murni(i) || sudah_ada(i, &peta, &konst, ada).is_some();
-        let lurus = b != f.masuk.0 as usize && tutup[b] && d.inst.iter().all(bisa) && matches!(d.akhir, Some(Akhir::Lompat { .. }));
+        let lurus = b != f.masuk.0 as usize && tutup[b] && matches!(d.akhir, Some(Akhir::Lompat { .. }));
         if !lurus { return Some((inst, b, a)); }
-        if langkah > 16 || d.params.len() != a.len() || inst.len() + d.inst.len() > MAKS { return None; }
-        langkah += 1;
+        if langkah > 16 || d.params.len() != a.len() { return None; }
         let (params, isi, akhir) = (d.params.clone(), d.inst.clone(), d.akhir.clone());
-        for (p, v) in params.iter().zip(&a) { peta.insert(*p, *v); }
+        // Dicoba atas salinan: blok yang ternyata memuat instruksi yang tidak bisa dijalankan di sini jadi ujung jalur.
+        let (mut peta2, mut konst2, n0, mut tambah) = (peta.clone(), konst.clone(), f.tipe.len(), Vec::new());
+        for (p, v) in params.iter().zip(&a) { peta2.insert(*p, *v); }
+        let mut utuh = true;
         for i in &isi {
-            if let Some((h, x)) = sudah_ada(i, &peta, &konst, ada) { peta.insert(h, x); continue; }
-            let s = salin(f, i, &mut peta);
-            if let Inst::KonstI { hasil, nilai } = &s { konst.insert(*hasil, *nilai); }
-            inst.push(s);
+            if let Some((h, x)) = sudah_ada(i, &peta2, &konst2, ada) { peta2.insert(h, x); continue; }
+            if !murni(i) { utuh = false; break; }
+            let s = salin(f, i, &mut peta2);
+            if let Inst::KonstI { hasil, nilai } = &s { konst2.insert(*hasil, *nilai); }
+            tambah.push(s);
         }
+        if !utuh { f.tipe.truncate(n0); return Some((inst, b, a)); }
+        if inst.len() + tambah.len() > MAKS { return None; }
+        inst.extend(tambah);
+        (peta, konst) = (peta2, konst2);
+        langkah += 1;
         let Some(Akhir::Lompat { ke, args }) = akhir else { unreachable!("baru diperiksa") };
         a = args.iter().map(|v| *peta.get(v).unwrap_or(v)).collect();
         b = ke.0 as usize;
