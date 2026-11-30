@@ -4959,4 +4959,11 @@ fn jir_cabang_jadi_pilih_sama_dengan_vm() {
         assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
     }
     sama_dengan_interpreter(JIR_PILIH);
+    // Lintasan `pilih` tidak boleh membuat unit jatuh ke penurun lama (dulu `main` ditolak pemeriksa diam-diam).
+    let unit = |env: &[(&str, &str)]| {
+        let h = jalankan(JIR_PILIH, &["--jit"], env);
+        h.stderr.lines().find(|b| b.starts_with("[jit] jir:")).map(str::to_string)
+    };
+    let log = ("JRG_JIT_LOG", "ringkas");
+    assert_eq!(unit(&[log]), unit(&[log, ("JRG_JIT_PILIH", "mati")]));
 }

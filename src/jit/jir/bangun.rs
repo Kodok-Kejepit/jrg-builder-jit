@@ -176,8 +176,19 @@ impl Pembangun<'_> {
         p.tepi_bayang(Blok(0), ke, r.masuk, panjang)?;
         p.badan()?;
         p.j.maks = r.keadaan.iter().flatten().map(|s| s.len()).max().unwrap_or(1).max(1).max(p.maks_sisip);
-        if std::env::var("JRG_JIT_PILIH").map_or(true, |v| v != "mati") { super::pilih::jalankan(&mut p.j); }
         super::periksa::periksa(&p.j)?;
+        // Cabang murni jadi `Pilih`; hasil yang ditolak pemeriksa dibuang (lintasannya cuma optimasi), dan tesnya
+        // membandingkan jumlah unit JIR dengan `JRG_JIT_PILIH=mati`.
+        if std::env::var("JRG_JIT_PILIH").map_or(true, |v| v != "mati") {
+            let mut x = p.j.clone();
+            super::pilih::jalankan(&mut x);
+            match super::periksa::periksa(&x) {
+                Ok(()) => p.j = x,
+                // Mode stres (tes) melaporkannya: unit yang jatuh ke JIR lama tidak terlihat dari keluarannya.
+                Err(e) if std::env::var("JRG_JIT_AMBANG").is_ok_and(|v| v == "0") => panic!("bug di jrgc: lintasan pilih: {e}"),
+                Err(_) => {}
+            }
+        }
             let kosong = Fungsi { blok: Vec::new(), masuk: Blok(0), tipe: Vec::new(), posisi_masuk: Vec::new(), maks: 1, rumus: Vec::new() };
         Ok(std::mem::replace(&mut p.j, kosong))
     }
