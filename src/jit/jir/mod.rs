@@ -259,8 +259,6 @@ pub struct DataBlok {
     pub akhir: Option<Akhir>,
 }
 
-/// Satu titik masuk yang dikompilasi.
-#[derive(Clone, Debug)]
 /// Kasus dasar callee bulat di awal badannya (`if a[param] <op> k { return .. }`): pemanggil memeriksanya sendiri dan
 /// tidak memanggil kalau kena (`penjaga_dasar`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -290,6 +288,8 @@ pub fn penjaga_dasar(f: &crate::vm::value::VmFunction) -> Option<Dasar> {
     Some(Dasar { param, op, k, hasil })
 }
 
+/// Satu titik masuk yang dikompilasi.
+#[derive(Clone, Debug)]
 pub struct Fungsi {
     pub blok: Vec<DataBlok>,
     /// Blok pertama: parameternya isi native posisi stack titik masuk (`Rencana::jenis_masuk`) yang skalar.
