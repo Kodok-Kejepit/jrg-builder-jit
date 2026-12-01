@@ -5346,3 +5346,46 @@ fn jir_pembagi_saat_jalan_sama_dengan_vm() {
     }
     sama_dengan_interpreter(JIR_PEMBAGI_JALAN);
 }
+
+/// Rantai `teks + str(n) + ..` jadi satu `sambung_kanan`: penyela murni didahulukan (bagi/sisa konstanta), penyela
+/// yang bisa meluap memecah rantai, konstanta bersama di kiri, dan kiri bukan teks (larik) lewat `tambah_nilai`.
+const JIR_SAMBUNG: &str = r#"package main
+
+fn label(i: int, t: int) -> str {
+    return "rec" + str(i % 1000) + "/t" + str(t) + ":" + str(i % 7)
+}
+
+fn luap(a: int, b: int) -> str {
+    return "x" + str(a) + "=" + str(a + b) + "!"
+}
+
+pub fn main() {
+    var h = 0
+    for i in 0..3000 {
+        let s = label(i, i % 4)
+        h = (h + len(s) * 31 + i) % 1000003
+        let base = "item-" + str(i % 997) + ":" + str(i % 31)
+        h = (h + len(base)) % 1000003
+    }
+    wok(h, label(123456, 3))
+    var u = ""
+    for i in 0..3000 { u = luap(i, 9223372036854775000) }
+    wok(u)
+    let xs = [1, 2]
+    for i in 0..3000 { let z = "a" + str(i) + "b" }
+    wok("ok" + str(1) + "-" + str(2))
+    let w = xs + str(3) + "c"
+    wok(w)
+}
+"#;
+
+#[test]
+fn jir_sambung_teks_sama_dengan_vm() {
+    let v = jalankan(JIR_SAMBUNG, &["--vm"], &[]);
+    assert!(v.sukses, "{}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..]] {
+        let j = jalankan(JIR_SAMBUNG, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(JIR_SAMBUNG);
+}

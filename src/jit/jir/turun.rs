@@ -20,7 +20,7 @@ struct Pembantu {
     /// `Inst::Pembantu`, menurut `Pb`.
     pb: Vec<(Pb, FuncRef)>,
     tulis_lebar: FuncRef, buka_lebar: FuncRef, sebar: FuncRef, pola_pilih: FuncRef, wujud_varian: FuncRef,
-    ubah_baca: FuncRef, ubah_siap: FuncRef, ubah_tulis_lokal: FuncRef, karakter_memo: FuncRef, panjang_memo: FuncRef, tandai_larik: FuncRef,
+    ubah_baca: FuncRef, ubah_siap: FuncRef, ubah_tulis_lokal: FuncRef, karakter_memo: FuncRef, panjang_memo: FuncRef, tandai_larik: FuncRef, sambung_kanan: FuncRef,
 }
 
 struct Penurun<'a, 'b> {
@@ -176,6 +176,7 @@ pub fn turunkan(
         karakter_memo: m.declare_func_in_func(il.karakter_memo, b.func),
         panjang_memo: m.declare_func_in_func(il.panjang_memo, b.func),
         tandai_larik: m.declare_func_in_func(il.tandai_larik, b.func),
+        sambung_kanan: m.declare_func_in_func(il.sambung_kanan, b.func),
     };
     let wadah = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8, 3));
     let titip = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 72, 3));
@@ -288,10 +289,22 @@ pub fn turunkan(
                 }
             }
         }
-        for ins in &d.inst {
+        let mut k = 0;
+        while k < d.inst.len() {
+            // Rantai `teks + ..` berkanan: satu panggilan `sambung_kanan` (`rantai_sambung`).
+            if let Some((pure, bagian, akhir)) = p.rantai_sambung(&d.inst, k) {
+                for ins in &pure { p.inst(ins); }
+                p.sambung(&bagian);
+                p.memo_lupa();
+                p.larik_lupa();
+                k = akhir;
+                continue;
+            }
+            let ins = &d.inst[k];
             p.inst(ins);
             if !teks_aman(ins) { p.memo_lupa(); }
             if !larik_aman(ins) { p.larik_lupa(); }
+            k += 1;
         }
         match d.akhir.as_ref().expect("diperiksa periksa") {
             Akhir::Lompat { ke, args } => {
@@ -848,6 +861,70 @@ impl Penurun<'_, '_> {
             let v = if self.j.tipe(*k) == Tipe::F { self.b.ins().bitcast(types::F64, MemFlagsData::new(), v) } else { v };
             self.tetapkan(*k, v);
         }
+    }
+
+    /// Rantai sambungan teks mulai di `k`: `BinerVm` `+` berkanan tanpa hasil, lalu `BinerVm` serupa di posisi `t` yang
+    /// sama tanpa tumpahan, diselingi instruksi murni yang PASTI tidak deopt (konstanta, operasi tanpa jaga, bagi/sisa
+    /// dengan pembagi konstanta bukan 0/-1) — yang didahulukan, karena tidak menyentuh VM dan tidak bisa gagal.
+    /// Paling sedikit dua bagian. Hasil: instruksi murni, bagian, indeks sesudah rantai.
+    fn rantai_sambung(&self, inst: &[Inst], k: usize) -> Option<(Vec<Inst>, Vec<Inst>, usize)> {
+        if std::env::var("JRG_JIT_SAMBUNG").is_ok_and(|v| v == "mati") { return None; }
+        let bagian_dari = |i: &Inst, pertama: bool, t0: usize| matches!(i, Inst::BinerVm { hasil: None, tambah: true, kanan: Some(_), t, isi, taruh, .. }
+            if *t == t0 && (pertama || (isi.is_empty() && taruh.is_empty())));
+        let Inst::BinerVm { t: t0, .. } = &inst[k] else { return None };
+        if !bagian_dari(&inst[k], true, *t0) { return None; }
+        let mut konst: std::collections::HashMap<u32, i64> = std::collections::HashMap::new();
+        let (mut pure, mut bagian) = (Vec::new(), vec![inst[k].clone()]);
+        let (mut j, mut akhir) = (k + 1, k + 1);
+        let mut pure_sah = 0;
+        while j < inst.len() {
+            let i = &inst[j];
+            if bagian_dari(i, false, *t0) {
+                bagian.push(i.clone());
+                pure_sah = pure.len();
+                akhir = j + 1;
+            } else {
+                let aman = match i {
+                    Inst::KonstI { hasil, nilai } => { konst.insert(hasil.0, *nilai); true }
+                    Inst::KonstF { .. } => true,
+                    Inst::Biner { jaga: None, .. } | Inst::Unar { jaga: None, .. } => true,
+                    Inst::Biner { op: Biner::IBagi | Biner::ISisa, b: y, .. } =>
+                        konst.get(&y.0).or_else(|| self.konst.get(&y.0)).is_some_and(|d| *d != 0 && *d != -1),
+                    _ => false,
+                };
+                if !aman { break; }
+                pure.push(i.clone());
+            }
+            j += 1;
+        }
+        if bagian.len() < 2 { return None; }
+        pure.truncate(pure_sah);
+        // Instruksi murni sesudah bagian terakhir tetap di tempatnya (diturunkan biasa sesudah rantai).
+        Some((pure, bagian, akhir))
+    }
+
+    /// Bagian-bagian rantai (`rantai_sambung`) sebagai satu `lambat::sambung_kanan`: tumpahan bagian pertama, lalu
+    /// `(ip, jenis, kode, x)` tiap bagian ke slot `titip`-nya sendiri; galat di bagian mana pun = galat di ip-nya.
+    fn sambung(&mut self, bagian: &[Inst]) {
+        let Inst::BinerVm { isi, taruh, t, .. } = &bagian[0] else { unreachable!("bagian rantai") };
+        self.tumpah(isi, taruh);
+        let n = bagian.len();
+        let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, (n * 32) as u32, 3));
+        for (i, b) in bagian.iter().enumerate() {
+            let Inst::BinerVm { ip, jenis, kanan: Some(k), .. } = b else { unreachable!("bagian rantai") };
+            let (kode, x) = match k { Kanan::Bulat(v) => (0, self.v(*v)), Kanan::Konst(a) => (1, self.i64c(*a)) };
+            let ipv = self.i64c(*ip as i64);
+            let jv = self.i64c(*jenis);
+            let kv = self.i64c(kode);
+            let o = (i * 32) as i32;
+            for (w, v) in [ipv, jv, kv, x].into_iter().enumerate() { self.b.ins().stack_store(self.ptr, v, slot, o + w as i32 * 8); }
+        }
+        let args = [self.i64c(*t as i64), self.b.ins().stack_addr(self.ptr, self.slot, 0), self.i64c(n as i64),
+            self.b.ins().stack_addr(self.ptr, slot, 0)];
+        let c = self.b.ins().call(self.lb.sambung_kanan, &args);
+        let st = self.b.inst_results(c)[0];
+        let salah = self.b.ins().icmp_imm_u(IntCC::Equal, st, 2);
+        self.gagal_jika(salah);
     }
 
     fn inst(&mut self, ins: &Inst) {
