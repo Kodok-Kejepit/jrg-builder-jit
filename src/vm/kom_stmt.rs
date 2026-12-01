@@ -21,7 +21,7 @@ impl Compiler {
                         self.compile_value_expr(&ls.init)?;
                         let name = pat_name(&ls.pattern);
                         self.define_local(&name);
-                        if let (false, false, false, Expr::Literal(lit @ (LitKind::Int(_) | LitKind::Float(_) | LitKind::Bool(_)), _))
+                        if let (false, false, false, Expr::Literal(lit @ LitKind::Int(_), _))
                             = (ls.is_mut, *is_mut, ls.ownership.is_some(), ls.init.as_ref()) {
                             if let Some(l) = self.locals.last_mut() { l.konst = Some(lit.clone()); }
                         }

@@ -187,8 +187,8 @@ pub(crate) struct Local {
     /// Indeks stack SESUNGGUHNYA (relatif frame), bukan sekadar posisi di
     /// `locals`.
     pub(crate) slot: usize,
-    /// `let` (bukan `mut`) yang diikat ke literal bulat/pecahan/bool: bacaannya dipancarkan sebagai literal itu
-    /// (nilainya tetap disimpan di slot untuk tangkapan closure), jadi JIT melihat konstanta, bukan lokal.
+    /// `let` (bukan `mut`) yang diikat ke literal bulat: bacaannya dipancarkan sebagai literal itu (nilainya tetap di
+    /// slot untuk tangkapan closure), jadi JIT melihat konstanta. Pecahan tidak: konstanta memori di loop lebih lambat.
     pub(crate) konst: Option<crate::parser::LitKind>,
 }
 
