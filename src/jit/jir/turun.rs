@@ -425,7 +425,7 @@ impl Penurun<'_, '_> {
 
     /// `sdiv`/`srem` atas pembagi saat jalan: pembagi positif pangkat dua (biasanya tetap sepanjang loop, jadi cabangnya
     /// mudah ditebak) lewat topeng dan geser dengan pembulatan ke nol, selebihnya instruksi bagi.
-    fn bagi_dua_pangkat(&mut self, sisa: bool, x: Value, d: Value) -> Value {
+    fn bagi_dua_pangkat(&mut self, sisa: bool, x: Value, d: Value, jaga: Option<&Jaga>) -> Value {
         let (cepat, lambat, selesai) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
         self.b.append_block_param(selesai, types::I64);
         let topeng = self.b.ins().iadd_imm_s(d, -1);
@@ -457,6 +457,12 @@ impl Penurun<'_, '_> {
         };
         self.b.ins().jump(selesai, &[h.into()]);
         self.b.switch_to_block(lambat);
+        if let Some(j) = jaga {
+            let nol = self.b.ins().icmp_imm_s(IntCC::Equal, d, 0);
+            let min1 = self.b.ins().icmp_imm_s(IntCC::Equal, d, -1);
+            let tolak = self.b.ins().bor(nol, min1);
+            self.jaga(tolak, j);
+        }
         let h = if sisa { self.b.ins().srem(x, d) } else { self.b.ins().sdiv(x, d) };
         self.b.ins().jump(selesai, &[h.into()]);
         self.b.switch_to_block(selesai);
@@ -1409,14 +1415,9 @@ impl Penurun<'_, '_> {
                     let qd = self.b.ins().imul_imm_s(q, d);
                     return self.b.ins().isub(x, qd);
                 }
-                // Pembagi 0 dan -1 jatuh ke VM: kalimat galatnya, luapan `MIN / -1`, dan aturan `int_biner`.
-                if let Some(j) = jaga {
-                    let nol = self.b.ins().icmp_imm_s(IntCC::Equal, y, 0);
-                    let min1 = self.b.ins().icmp_imm_s(IntCC::Equal, y, -1);
-                    let tolak = self.b.ins().bor(nol, min1);
-                    self.jaga(tolak, j);
-                }
-                self.bagi_dua_pangkat(op == Biner::ISisa, x, y)
+                // Pembagi 0 dan -1 jatuh ke VM (kalimat galatnya, luapan `MIN / -1`, aturan `int_biner`); dijaga di
+                // jalur bukan-pangkat-dua saja, karena pangkat dua positif tidak pernah 0 atau -1.
+                self.bagi_dua_pangkat(op == Biner::ISisa, x, y, jaga)
             }
             Biner::IDan => self.b.ins().band(x, y),
             Biner::IAtau => self.b.ins().bor(x, y),

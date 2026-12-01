@@ -5313,3 +5313,36 @@ fn cetak_langsung_sama_dengan_vm() {
     }
     sama_dengan_interpreter(CETAK_LANGSUNG);
 }
+
+/// Pembagi saat jalan: jaga 0 dan -1 cuma di jalur bukan-pangkat-dua (pangkat dua positif tidak pernah 0/-1); -1
+/// atas `MIN` melebar, 0 gagal dengan kalimat VM, sesudah loop panas atas pembagi pangkat dua.
+const JIR_PEMBAGI_JALAN: &str = r#"package main
+
+fn bagi(xs, d) {
+    var t = 0
+    for _, x in xs { t = t + x % d + x / d }
+    return t
+}
+
+pub fn main() {
+    var t = 0
+    for _, d in [64, 8, 3, 1, -1, 2, -64] {
+        for i in -500..500 { t = t + i % d + i / d }
+    }
+    wok(t)
+    let m = -9223372036854775807 - 1
+    wok(bagi([m, 5, -5], -1), bagi([m, 7], 4))
+    wok(bagi([1, 2, 3], 0))
+}
+"#;
+
+#[test]
+fn jir_pembagi_saat_jalan_sama_dengan_vm() {
+    let v = jalankan(JIR_PEMBAGI_JALAN, &["--vm"], &[]);
+    assert!(!v.sukses, "harus gagal di pembagi 0: {}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..]] {
+        let j = jalankan(JIR_PEMBAGI_JALAN, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(JIR_PEMBAGI_JALAN);
+}
