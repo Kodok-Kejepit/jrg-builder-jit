@@ -12,7 +12,7 @@ use crate::jit::turun::{Impor, BERHASIL, BERHASIL_BOOL, BERHASIL_NILAI, BERHASIL
 /// Pembantu nilai VM (`lambat`) yang dipanggil JIR.
 struct Pembantu {
     muat: FuncRef, ambil: FuncRef, simpan: FuncRef, buang: FuncRef, benar: FuncRef, taruh: FuncRef, langkah: FuncRef, buka: FuncRef,
-    bawaan: FuncRef, bawaan_sumber: FuncRef, biner: FuncRef, tambah_nilai: FuncRef, tambah_kanan: FuncRef, muat_upval: FuncRef, simpan_upval: FuncRef,
+    bawaan: FuncRef, bawaan_sumber: FuncRef, teks_ubah: FuncRef, biner: FuncRef, tambah_nilai: FuncRef, tambah_kanan: FuncRef, muat_upval: FuncRef, simpan_upval: FuncRef,
     teks_bulat: FuncRef, pindah: FuncRef, cabang: FuncRef, tulis_vm: FuncRef, bangun: FuncRef,
     salin: FuncRef, tukar: FuncRef, cek_metode: FuncRef, iter_ada: FuncRef, maju: FuncRef,
     masuk: FuncRef, masuk_ringan: FuncRef, keluar: FuncRef, keluar_ringan: FuncRef, keluar_ringan_angka: FuncRef,
@@ -162,7 +162,7 @@ pub fn turunkan(
     let lb = Pembantu {
         muat, ambil, simpan, buang, benar, taruh, langkah, buka, bawaan, bawaan_sumber, biner, tambah_nilai, tambah_kanan, muat_upval, simpan_upval, teks_bulat, pindah, cabang, tulis_vm, bangun,
         salin, tukar, cek_metode, iter_ada, maju, masuk, masuk_ringan, keluar: keluar_f, keluar_ringan, keluar_ringan_angka,
-        keluar_ringan_nilai, panjang, panjang_lokal,
+        keluar_ringan_nilai, panjang, panjang_lokal, teks_ubah: m.declare_func_in_func(il.teks_ubah, b.func),
         pb: [(Pb::Field, il.field), (Pb::Pola, il.pola), (Pb::PolaLokal, il.pola_lokal), (Pb::Payload, il.payload),
             (Pb::PayloadLokal, il.payload_lokal), (Pb::MuatGlobal, il.muat_global), (Pb::SimpanGlobal, il.simpan_global),
             (Pb::Indeks, il.indeks), (Pb::Baca, impor.baca), (Pb::BacaPecahan, il.baca_pecahan), (Pb::Tulis, impor.tulis),
@@ -1102,8 +1102,12 @@ impl Penurun<'_, '_> {
                     self.b.ins().call(self.lb.bawaan, &args)
                 } else {
                     let p = Box::leak(sumber.clone().into_boxed_slice()).as_ptr() as i64;
-                    let args = [self.i64c(*ip as i64), self.i64c(*t as i64), self.i64c(*argc), self.i64c(*fungsi), self.i64c(p)];
-                    self.b.ins().call(self.lb.bawaan_sumber, &args)
+                    let mut args = vec![self.i64c(*ip as i64), self.i64c(*t as i64), self.i64c(*argc), self.i64c(*fungsi), self.i64c(p)];
+                    // `str::upper`/`lower`/`reverse`/`replace` atas teks: inti teksnya langsung (`lambat::teks_ubah`).
+                    match crate::jit::lambat::kode_teks_ubah(*fungsi) {
+                        0 => self.b.ins().call(self.lb.bawaan_sumber, &args),
+                        k => { args.push(self.i64c(k)); self.b.ins().call(self.lb.teks_ubah, &args) }
+                    }
                 };
                 let st = self.b.inst_results(c)[0];
                 self.gagal_jika(st);
@@ -1291,9 +1295,7 @@ impl Penurun<'_, '_> {
                 let v = crate::jit::turun::baca_elemen(&mut self.b, tl, el, *pb == Pb::BacaPecahan, lambat);
                 self.b.ins().jump(selesai, &[v.into()]);
                 self.b.switch_to_block(lambat);
-                // `lambat::baca*` tidak mengganti penyimpanannya (gagal = deopt), jadi tembolok lariknya tetap; alamat
-                // elemennya dibuang karena isinya belum pasti skalar.
-                if std::env::var("JRG_JIT_BACA_LUPA").is_ok_and(|v| v == "nyala") { crate::jit::turun::larik_tak_pasti(&mut self.b, tb); }
+                crate::jit::turun::larik_tak_pasti(&mut self.b, tb);
                 self.elem_lupa(Some(rel));
                 self.lambat_inst(ins);
                 let v = self.v(*k);

@@ -878,6 +878,45 @@ pub extern "C" fn teks_bulat(p: i64, n: i64) {
     timpa(sediakan(vm, basis, p as usize), VmValue::str(desimal(n)));
 }
 
+/// Kode `teks_ubah` untuk bawaan polos `f` (alamatnya, jadi alias ikut): 1 `upper`, 2 `lower`, 3 `reverse`,
+/// 4 `replace`; 0 = bukan salah satunya.
+pub(crate) fn kode_teks_ubah(f: i64) -> i64 {
+    static T: std::sync::OnceLock<[usize; 4]> = std::sync::OnceLock::new();
+    let t = T.get_or_init(|| ["str::upper", "str::lower", "str::reverse", "str::replace"].map(|n| {
+        match crate::vm::bawaan::bawaan(n) { Some(VmValue::NativeFn(f)) => f as usize, _ => 0 }
+    }));
+    t.iter().position(|&a| a != 0 && a == f as usize).map_or(0, |k| k as i64 + 1)
+}
+
+/// `bawaan_sumber` untuk `str::upper`/`lower`/`reverse`/`replace` (`kode_teks_ubah`) atas argumen teks: inti
+/// `str_ops::inti::*_ke` yang sama dengan bawaan VM-nya, ke penyangga cadangan. Bukan teks, atau galat
+/// (`replace` kegedean) = `bawaan_sumber` utuh, yang melapor seperti biasa.
+pub extern "C" fn teks_ubah(ip: i64, t: i64, argc: i64, f: i64, sumber: *const i64, kode: i64) -> i32 {
+    use crate::interpreter::builtin::str_ops::inti;
+    let (vm, basis) = konteks();
+    let n = (argc & !BAWAAN_POLOS) as usize;
+    let src = unsafe { std::slice::from_raw_parts(sumber, n) };
+    let teks = |x: i64| -> Option<&str> {
+        // Aman: seperti `bawaan_sumber` — konstanta chunk atau posisi stack yang hidup selama panggilan ini.
+        let v: &VmValue = if x & 1 == 1 { unsafe { &*((x & !1) as *const VmValue) } } else { vm.stack.get(basis + (x >> 1) as usize)? };
+        match v { VmValue::Str(s) => Some(unsafe { &*(s.as_str() as *const str) }), _ => None }
+    };
+    let h = match (kode, src) {
+        (1, [a]) => teks(*a).map(|s| VmValue::str_tulis::<()>(|o| { inti::upper_ke(s, o); Ok(()) })),
+        (2, [a]) => teks(*a).map(|s| VmValue::str_tulis::<()>(|o| { inti::lower_ke(s, o); Ok(()) })),
+        (3, [a]) => teks(*a).map(|s| VmValue::str_tulis::<()>(|o| { inti::reverse_ke(s, o); Ok(()) })),
+        (4, [a, d, k]) => match (teks(*a), teks(*d), teks(*k)) {
+            (Some(s), Some(d), Some(k)) => Some(VmValue::str_tulis(|o| inti::replace_ke(s, d, k, o).map_err(|_| ()))),
+            _ => None,
+        },
+        _ => None,
+    };
+    match h {
+        Some(Ok(v)) => { timpa(sediakan(vm, basis, t as usize - n - 1), v); 0 }
+        _ => bawaan_sumber(ip, t, argc, f, sumber),
+    }
+}
+
 /// Bit di `argc` `bawaan`: situsnya sudah diputuskan polos saat kompilasi (`bawaan_polos`).
 pub const BAWAAN_POLOS: i64 = 1 << 32;
 
