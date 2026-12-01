@@ -5381,3 +5381,63 @@ fn teks_ke_penyangga_sama_dengan_vm() {
     }
     sama_dengan_interpreter(TEKS_KE_PENYANGGA);
 }
+
+/// Larik panjang berpenanda jenis (penyimpanan rapat pernah dicoba di sini, lihat `jir-rencana.md`) yang dipinjam VM
+/// di tengah loop panas — pecahan, bool, bulat 128 bit, `push`, salinan bersama, larik yang diserahkan ke fungsi,
+/// indeks negatif — dan bacaan di luar batas yang gagal di akhir.
+const JIR_LARIK_PANJANG: &str = r#"package main
+fn jumlah(xs) { var t = 0
+    for _, x in xs { t = t + x }
+    return t }
+pub fn main() {
+    var a: [200]int
+    var seed = 7
+    for r in 0..4000 {
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        let i = r % 200
+        a[i] = a[i] + seed % 1000 - 500
+        if a[(i * 7) % 200] < a[i] { let t = a[i]
+            a[i] = a[(i * 7) % 200]
+            a[(i * 7) % 200] = t }
+        if r == 1000 { a[5] = 2.5 }
+        if r == 1500 { a[6] = 9223372036854775807 + 10 }
+        if r == 1600 { a[6] = 1 }
+        if r == 2000 { wok(jumlah(a)) }
+        if r == 2500 { a = arr::push(a, 3) }
+        if r == 3000 { a[7] = true
+            wok(a[7])
+            a[7] = 0 }
+    }
+    wok(a[0], a[5], a[-1], a[-2], len(a), jumlah(a))
+    // Salinan dibuat di tengah loop: penyimpanannya dibagi, tulisan sesudahnya tidak boleh menembus.
+    var b: [100]int
+    var simpan = [0]
+    for r in 0..3000 {
+        b[r % 100] = b[r % 100] + r
+        if r == 1234 { simpan = b }
+        if r % 3 == 0 { b[(r + 1) % 100] = b[(r + 2) % 100] - b[r % 100] }
+    }
+    wok(jumlah(b), jumlah(simpan), b[-1], simpan[-1])
+    // Pecahan rapat yang ditulisi bulat, lalu diurutkan VM.
+    var f: [80]float
+    for r in 0..3000 {
+        let i = r % 80
+        f[i] = f[i] * 0.5 + r * 0.25
+        if r == 2222 { f[3] = 4 }
+    }
+    let g = arr::sort(f)
+    wok(f[3], f[-1], g[0], g[-1], len(g))
+    wok(a[500])
+}
+"#;
+
+#[test]
+fn jir_larik_panjang_sama_dengan_vm() {
+    let v = jalankan(JIR_LARIK_PANJANG, &["--vm"], &[]);
+    assert!(!v.sukses, "harus gagal di baris terakhir: {}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..]] {
+        let j = jalankan(JIR_LARIK_PANJANG, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(JIR_LARIK_PANJANG);
+}
