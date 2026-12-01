@@ -1299,6 +1299,22 @@ impl Penurun<'_, '_> {
                 },
             },
             Biner::IBagi | Biner::ISisa => {
+                // Pembagi konstanta pangkat dua: `x >= 0` cukup topeng/geser; negatif (blok dingin) lewat Cranelift.
+                if let Some(d) = self.konst.get(&y_n.0).copied().filter(|d| *d > 1 && (d & (d - 1)) == 0) {
+                    let (cepat, negatif, selesai) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+                    self.b.append_block_param(selesai, types::I64);
+                    self.b.set_cold_block(negatif);
+                    let neg = self.b.ins().icmp_imm_s(IntCC::SignedLessThan, x, 0);
+                    self.b.ins().brif(neg, negatif, &[], cepat, &[]);
+                    self.b.switch_to_block(cepat);
+                    let h = if op == Biner::ISisa { self.b.ins().band_imm_s(x, d - 1) } else { self.b.ins().ushr_imm_u(x, d.trailing_zeros() as i64) };
+                    self.b.ins().jump(selesai, &[h.into()]);
+                    self.b.switch_to_block(negatif);
+                    let h = if op == Biner::ISisa { self.b.ins().srem_imm_s(x, d) } else { self.b.ins().sdiv_imm_s(x, d) };
+                    self.b.ins().jump(selesai, &[h.into()]);
+                    self.b.switch_to_block(selesai);
+                    return self.b.block_params(selesai)[0];
+                }
                 // Pembagi konstanta: perkalian angka ajaib, bukan `idiv` (tidak bisa gagal, jaganya tidak perlu).
                 if let Some((d, (m, s))) = self.konst.get(&y_n.0).copied().and_then(|d| ajaib(d).map(|ms| (d, ms))) {
                     let q = bagi_ajaib(&mut self.b, x, d, m, s);
