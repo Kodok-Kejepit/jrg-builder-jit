@@ -1291,7 +1291,9 @@ impl Penurun<'_, '_> {
                 let v = crate::jit::turun::baca_elemen(&mut self.b, tl, el, *pb == Pb::BacaPecahan, lambat);
                 self.b.ins().jump(selesai, &[v.into()]);
                 self.b.switch_to_block(lambat);
-                crate::jit::turun::larik_tak_pasti(&mut self.b, tb);
+                // `lambat::baca*` tidak mengganti penyimpanannya (gagal = deopt), jadi tembolok lariknya tetap; alamat
+                // elemennya dibuang karena isinya belum pasti skalar.
+                if std::env::var("JRG_JIT_BACA_LUPA").is_ok_and(|v| v == "nyala") { crate::jit::turun::larik_tak_pasti(&mut self.b, tb); }
                 self.elem_lupa(Some(rel));
                 self.lambat_inst(ins);
                 let v = self.v(*k);
