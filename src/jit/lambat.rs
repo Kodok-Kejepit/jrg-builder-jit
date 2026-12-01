@@ -85,11 +85,14 @@ fn skalar(v: &VmValue) -> bool {
         | VmValue::Float(_) | VmValue::Ptr(_))
 }
 
-/// `*tempat = v` tanpa memanggil `drop_glue` kalau isi lamanya skalar (yang biasa di posisi stack VM).
+/// `*tempat = v` tanpa memanggil `drop_glue` kalau isi lamanya skalar (yang biasa di posisi stack VM); teks lama
+/// lewat `lepas` (yang milik tunggal kembali ke cadangan teks, bukan dibebaskan).
 #[inline(always)]
 pub(super) fn timpa(tempat: &mut VmValue, v: VmValue) {
     if skalar(tempat) {
         unsafe { std::ptr::write(tempat, v) }
+    } else if matches!(tempat, VmValue::Str(_)) {
+        lepas(std::mem::replace(tempat, v));
     } else {
         *tempat = v;
     }
