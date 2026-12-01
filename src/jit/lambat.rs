@@ -914,21 +914,10 @@ fn desimal(n: i64) -> String {
     s
 }
 
-/// `desimal` yang ditulis di ujung `s`.
+/// `desimal` yang ditulis di ujung `s` (satu definisi dengan bawaan cetak VM, `vm::bawaan::tulis_bulat`).
 fn tulis_desimal(s: &mut String, n: i64) {
-    let mut b = [0u8; 20];
-    let mut i = b.len();
-    let mut x = n.unsigned_abs();
-    loop {
-        i -= 1;
-        b[i] = b'0' + (x % 10) as u8;
-        x /= 10;
-        if x == 0 { break; }
-    }
-    s.reserve(b.len() - i + 1);
-    if n < 0 { s.push('-'); }
-    // Aman: cuma digit ASCII yang ditulis ke `b[i..]`.
-    s.push_str(unsafe { std::str::from_utf8_unchecked(&b[i..]) });
+    // Aman: `tulis_bulat` cuma menambah digit ASCII dan `-`.
+    crate::vm::bawaan::tulis_bulat(unsafe { s.as_mut_vec() }, n)
 }
 
 /// `+` dengan operand kanan belum ditulis (`jir::Kanan`: 0 = `str(x)` atas bulat, 1 = konstanta teks di `x`). Kiri
