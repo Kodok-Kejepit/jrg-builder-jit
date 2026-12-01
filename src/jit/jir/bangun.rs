@@ -319,10 +319,13 @@ impl Pembangun<'_> {
                 match j {
                     Jenis::Salinan(l) if basi(self, l as usize) => {}
                     Jenis::Salinan(l) => {
-                        // Argumen `Call` yang satu-satunya salinan atas lokal yang mati sesudahnya: dipindah, tanpa klon.
-                        let satu = self.keadaan(ip).iter().filter(|x| **x == Jenis::Salinan(l)).count() == 1;
-                        let pindah = satu && self.f.chunk.code[ip].op == crate::vm::opcode::OpCode::Call
-                            && crate::jit::turun::mati_sesudah(self.f, self.r, ip, l as usize);
+                        // Argumen `Call` ke fungsi JRG (bawaan meminjam salinannya, `sumber_argumen`) yang satu-satunya
+                        // salinan atas lokal yang mati sesudahnya: dipindah, tanpa klon.
+                        let (ins, st) = (self.f.chunk.code[ip], self.keadaan(ip));
+                        let satu = st.iter().filter(|x| **x == Jenis::Salinan(l)).count() == 1;
+                        let fungsi = ins.op == OpCode::Call && st.len() > ins.arg as usize
+                            && matches!(st[st.len() - ins.arg as usize - 1], Jenis::Fungsi(_));
+                        let pindah = satu && fungsi && crate::jit::turun::mati_sesudah(self.f, self.r, ip, l as usize);
                         self.dorong(b, Inst::Muat { lokal: l as usize, ke: p, pindah });
                     }
                     _ if basi(self, p) => {}
@@ -1770,7 +1773,8 @@ impl Pembangun<'_> {
         let n = blk.inst.len();
         if a == 0 || n < a { return Vec::new(); }
         let sumber: Option<Vec<i64>> = blk.inst[n - a..].iter().enumerate().map(|(k, i)| match i {
-            Inst::Muat { lokal, ke, pindah: false } if *ke == t - a + k && *lokal + a + 1 <= t => Some((*lokal as i64) << 1),
+            // Pindahan juga: lokal yang mati sesudahnya tetap memegang nilainya sampai ditimpa atau di-`Pop`.
+            Inst::Muat { lokal, ke, .. } if *ke == t - a + k && *lokal + a + 1 <= t => Some((*lokal as i64) << 1),
             Inst::Taruh { pos, alamat } if *pos == t - a + k && *alamat != 0 && alamat & 1 == 0 => Some(alamat | 1),
             _ => None,
         }).collect();

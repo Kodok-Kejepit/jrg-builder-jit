@@ -5441,3 +5441,44 @@ fn jir_larik_panjang_sama_dengan_vm() {
     }
     sama_dengan_interpreter(JIR_LARIK_PANJANG);
 }
+
+/// Argumen teks callee sisipan dari lokal yang mati sesudah panggilan dipindah, bukan diklon (`mati_sesudah`): lokal
+/// yang dibaca lagi, argumen ganda `f(s, s)`, lokal di luar loop, dan teks yang ditimpa lalu kembali ke cadangan.
+const ARG_TEKS_PINDAH: &str = r#"package main
+
+fn hitung(h: int, s: str) -> int {
+    var a: int = h
+    for i in 0..len(s) { a = (a * 31 + (str::char_at(s, i) as int)) % 1000003 }
+    return a
+}
+
+fn dua(h: int, s: str, t: str) -> int { return hitung(hitung(h, s), t) }
+
+pub fn main() {
+    var h: int = 7
+    let tetap: str = "tetap-di-luar"
+    for r in 0..3000 {
+        let a: str = "x" + str(r % 97) + "-" + str(r % 13)
+        h = hitung(h, a)
+        let b: str = str::upper(a) + "!"
+        h = hitung(h, b)
+        h = h + len(b)
+        let c: str = str::reverse(a)
+        h = dua(h, c, c)
+        h = hitung(h, tetap)
+    }
+    wok(h)
+    wok(tetap)
+}
+"#;
+
+#[test]
+fn argumen_teks_dipindah_sama_dengan_vm() {
+    let v = jalankan(ARG_TEKS_PINDAH, &["--vm"], &[]);
+    assert!(v.sukses, "{}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..]] {
+        let j = jalankan(ARG_TEKS_PINDAH, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(ARG_TEKS_PINDAH);
+}
