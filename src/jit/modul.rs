@@ -71,7 +71,8 @@ fn modul() -> &'static Mutex<Option<ModulJit>> {
     static M: OnceLock<Mutex<Option<ModulJit>>> = OnceLock::new();
     M.get_or_init(|| {
         let mut fb = settings::builder();
-        let _ = fb.set("opt_level", "speed");
+        // `JRG_JIT_OPT`: tingkat optimasi Cranelift lain (`none`, `speed_and_size`) untuk ukuran A/B.
+        let _ = fb.set("opt_level", std::env::var("JRG_JIT_OPT").as_deref().unwrap_or("speed"));
         let _ = fb.set("is_pic", "false");
         let _ = fb.set("use_colocated_libcalls", "false");
         // Verifier IR memeriksa `turun.rs` di build debug dan mode stres; di jalan biasa cuma biaya kompilasi.
@@ -401,6 +402,8 @@ pub fn kompilasi(
         utuh = mj.m.define_function(id_baru[i], &mut ctx).is_ok();
         if utuh { if let Some(c) = ctx.compiled_code() { ukuran[i] = c.code_info().total_size as usize; } }
         if clif { if let Some(v) = ctx.compiled_code().and_then(|c| c.vcode.as_ref()) { eprintln!("[jit] mesin {}:\n{}", h.name, v); } }
+        // `JRG_JIT_LOG=clif-opt`: IR sesudah optimasi Cranelift (e-graph, elaborasi), sebelum alokasi register.
+        if std::env::var("JRG_JIT_LOG").is_ok_and(|v| v == "clif-opt") { eprintln!("[jit] clif-opt {}:\n{}", h.name, ctx.func.display()); }
         mj.m.clear_context(&mut ctx);
         if !utuh { break; }
     }

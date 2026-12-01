@@ -49,6 +49,8 @@ struct Penurun<'a, 'b> {
     ringan: Vec<bool>,
     /// Dua kata (`lambat::buka_lebar`).
     wadah16: StackSlot,
+    /// Slot tujuan simpanan jangkar (`jangkarkan`); `None` = dimatikan (`JRG_JIT_JANGKAR=mati`).
+    jangkar: Option<StackSlot>,
     /// Tata letak `VmValue` dan alamat VM/basis bingkai (`lambat::konteks_mentah`) untuk larik lokal sebaris.
     sebaris: Option<(&'static crate::jit::tata_letak::TataLetak, Value, Value)>,
     /// Penyimpanan larik lokal yang sudah diperiksa di wilayah ini (`turun::tembolok_larik`): dibuang di awal blok
@@ -177,12 +179,14 @@ pub fn turunkan(
     let wadah = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8, 3));
     let titip = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 72, 3));
     let wadah16 = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 16, 3));
+    let jangkar = (!std::env::var("JRG_JIT_JANGKAR").is_ok_and(|v| v == "mati"))
+        .then(|| b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 16, 4)));
     let langsung: Vec<FuncRef> = id_langsung.iter().map(|i| m.declare_func_in_func(*i, b.func)).collect();
     let ringan = impor.ringan.to_vec();
     let kedalaman1 = b.ins().iadd_imm_s(kedalaman, 1);
     let mut p = Penurun {
         b, j, nilai: vec![None; j.tipe.len()], slot, catat, undi, fid: impor.fid as i64, ptr, keluar, register, callee, kedalaman1,
-        lb, wadah, titip, langsung, ringan, wadah16, konst: Default::default(), sebaris: None,
+        lb, wadah, titip, langsung, ringan, wadah16, jangkar, konst: Default::default(), sebaris: None,
         larik_tb: Vec::new(), rantai_slot: Default::default(), slot_wujud: None, memo_teks: Vec::new(),
         elem_tb: Vec::new(), tunggal, zext: Default::default(), sempit,
         fakta: vec![Default::default(); j.blok.len()], fakta_kini: Default::default(),
@@ -798,6 +802,25 @@ impl Penurun<'_, '_> {
     }
 
     fn inst(&mut self, ins: &Inst) {
+        self.inst_inti(ins);
+        self.jangkarkan(ins);
+    }
+
+    /// Hasil operasi mahal (kali, bagi/sisa, 128 bit) disimpan sekali ke slot jangkar: simpanan berefek samping,
+    /// jadi elaborasi e-graph Cranelift menghitungnya di blok asalnya dan semua pemakai yang didominasinya berbagi
+    /// hasil itu. Tanpa jangkar, pemakai di blok saudara (jalur deopt dingin, lengan percabangan) menghitung ulang.
+    fn jangkarkan(&mut self, ins: &Inst) {
+        let Some(slot) = self.jangkar else { return };
+        let hasil = match ins {
+            Inst::Biner { hasil, op: Biner::IKali | Biner::IBagi | Biner::ISisa, .. } => *hasil,
+            Inst::BinerL { hasil, op: OpL::Kali | OpL::Bagi | OpL::Sisa, .. } => *hasil,
+            _ => return,
+        };
+        let Some(v) = self.nilai[hasil.0 as usize] else { return };
+        self.b.ins().stack_store(self.ptr, v, slot, 0);
+    }
+
+    fn inst_inti(&mut self, ins: &Inst) {
         match ins {
             Inst::KonstI { hasil, nilai } => {
                 let v = self.b.ins().iconst(types::I64, *nilai);
