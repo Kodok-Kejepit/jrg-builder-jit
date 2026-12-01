@@ -123,7 +123,7 @@ pub enum Inst {
     Undi { hasil: Nilai },
     /// Panggilan langsung ke callee bulat `Rencana::callee[callee]` (`tanda_tangan_bulat`). Callee yang belum mulai
     /// (`ULANG`) = deopt di `di` (VM yang memanggil); callee yang deopt = deopt di `sesudah` (VM melanjutkan callee-nya).
-    Panggil { hasil: Nilai, callee: usize, args: Vec<Nilai>, di: Keadaan, sesudah: Keadaan },
+    Panggil { hasil: Nilai, callee: usize, args: Vec<Nilai>, di: Keadaan, sesudah: Keadaan, dasar: Option<Dasar> },
     /// Lokal `lokal` milik VM disalin (`lambat::muat`) atau dipindah (`lambat::ambil`, lokal yang mati sesudahnya)
     /// ke posisi `ke`.
     Muat { lokal: usize, ke: usize, pindah: bool },
@@ -261,6 +261,35 @@ pub struct DataBlok {
 
 /// Satu titik masuk yang dikompilasi.
 #[derive(Clone, Debug)]
+/// Kasus dasar callee bulat di awal badannya (`if a[param] <op> k { return .. }`): pemanggil memeriksanya sendiri dan
+/// tidak memanggil kalau kena (`penjaga_dasar`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dasar { pub param: usize, pub op: Banding, pub k: i64, pub hasil: HasilDasar }
+
+/// Yang dikembalikan kasus dasar: parameter ke-n, atau konstanta.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HasilDasar { Param(usize), Konst(i64) }
+
+/// Kasus dasar `f` (`Dasar`) dari bytecode-nya: `LoadLocal p; IntImm k; <banding>; JumpFalse; (LoadLocal q | IntImm m);
+/// Return`, dengan p dan q parameter. Bentuk lain: `None`.
+pub fn penjaga_dasar(f: &crate::vm::value::VmFunction) -> Option<Dasar> {
+    use crate::vm::opcode::OpCode::*;
+    let c = &f.chunk.code;
+    let n = f.arity as usize;
+    if c.len() < 6 || f.is_closure || f.variadic { return None; }
+    let param = match c[0].op { LoadLocal | LokalHitung if (c[0].arg as usize) < n => c[0].arg as usize, _ => return None };
+    if c[1].op != IntImm { return None; }
+    let k = c[1].arg as i32 as i64;
+    let op = match c[2].op { Lt => Banding::Lt, Le => Banding::Le, Gt => Banding::Gt, Ge => Banding::Ge, Eq => Banding::Eq, Ne => Banding::Ne, _ => return None };
+    if c[3].op != JumpFalse || c[5].op != Return { return None; }
+    let hasil = match c[4].op {
+        LoadLocal | LokalHitung if (c[4].arg as usize) < n => HasilDasar::Param(c[4].arg as usize),
+        IntImm => HasilDasar::Konst(c[4].arg as i32 as i64),
+        _ => return None,
+    };
+    Some(Dasar { param, op, k, hasil })
+}
+
 pub struct Fungsi {
     pub blok: Vec<DataBlok>,
     /// Blok pertama: parameternya isi native posisi stack titik masuk (`Rencana::jenis_masuk`) yang skalar.
@@ -330,7 +359,7 @@ impl fmt::Display for Fungsi {
                     Inst::Pilih { hasil, jika, ya, tidak } => writeln!(f, "  {hasil} = pilih {jika} ? {ya} : {tidak}")?,
                     Inst::JagaJika { kondisi, jaga: j } => writeln!(f, "  jaga {kondisi}{}", jaga(&Some(j.clone())))?,
                     Inst::Undi { hasil } => writeln!(f, "  {hasil} = undi")?,
-                    Inst::Panggil { hasil, callee, args, di, sesudah } =>
+                    Inst::Panggil { hasil, callee, args, di, sesudah, .. } =>
                         writeln!(f, "  {hasil} = panggil #{callee}({}) ulang {di} deopt {sesudah}", daftar(args))?,
                     Inst::Muat { lokal, ke, pindah } => writeln!(f, "  {} lokal {lokal} -> {ke}", if *pindah { "ambil" } else { "muat" })?,
                     Inst::Simpan { ke, dari, nilai, kode, buang } =>

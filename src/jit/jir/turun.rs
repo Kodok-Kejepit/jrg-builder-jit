@@ -6,7 +6,7 @@ use cranelift_codegen::ir::{condcodes::{FloatCC, IntCC}, types, Block, FuncRef, 
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_module::{FuncId, Module};
 
-use super::{Akhir, Arg, Blok, Banding, Biner, Fungsi, Hasil, Inst, Jaga, Kanan, Keadaan, Maya, Nilai, OpL, Pb, Tipe, Uji, Unar};
+use super::{Akhir, Arg, Blok, Banding, Biner, Fungsi, Hasil, HasilDasar, Inst, Jaga, Kanan, Keadaan, Maya, Nilai, OpL, Pb, Tipe, Uji, Unar};
 use crate::jit::turun::{Impor, BERHASIL, BERHASIL_BOOL, BERHASIL_NILAI, BERHASIL_PECAHAN, BERHASIL_UNIT, DEOPT, GAGAL, GAGAL_SPEK, KEDALAMAN_MAKS, PUNCAK_VM, ULANG};
 
 /// Pembantu nilai VM (`lambat`) yang dipanggil JIR.
@@ -993,9 +993,19 @@ impl Penurun<'_, '_> {
                 _ => false,
             }) => {}
             Inst::JagaJika { kondisi, jaga } => { let c = self.v(*kondisi); self.jaga(c, jaga); }
-            Inst::Panggil { hasil, callee, args, di, sesudah } => {
+            Inst::Panggil { hasil, callee, args, di, sesudah, dasar } => {
                 let fref = self.callee[*callee].expect("callee bulat dikompilasi");
                 let mut argv: Vec<Value> = args.iter().map(|a| self.v(*a)).collect();
+                // Kasus dasar callee (`Dasar`) diperiksa di sini: kalau kena, hasilnya tanpa panggilan.
+                let lewat = dasar.map(|d| {
+                    let (panggil, sudah) = (self.b.create_block(), self.b.create_block());
+                    self.b.append_block_param(sudah, types::I64);
+                    let kena = self.b.ins().icmp_imm_s(Self::banding_i(d.op), argv[d.param], d.k);
+                    let h = match d.hasil { HasilDasar::Param(q) => argv[q], HasilDasar::Konst(m) => self.i64c(m) };
+                    self.b.ins().brif(kena, sudah, &[h.into()], panggil, &[]);
+                    self.b.switch_to_block(panggil);
+                    sudah
+                });
                 argv.push(self.kedalaman1);
                 let c = self.b.ins().call(fref, &argv);
                 let (st, h) = (self.b.inst_results(c)[0], self.b.inst_results(c)[1]);
@@ -1010,6 +1020,10 @@ impl Penurun<'_, '_> {
                 self.b.switch_to_block(deopt);
                 self.deopt(sesudah, 0);
                 self.b.switch_to_block(terus);
+                let h = match lewat {
+                    Some(sudah) => { self.b.ins().jump(sudah, &[h.into()]); self.b.switch_to_block(sudah); self.b.block_params(sudah)[0] }
+                    None => h,
+                };
                 self.tetapkan(*hasil, h);
             }
             Inst::Muat { lokal, ke, pindah } => {

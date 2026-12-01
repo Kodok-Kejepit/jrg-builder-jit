@@ -1883,7 +1883,10 @@ impl Pembangun<'_> {
                 let di = self.keadaan_di(ip, isi);
                 let sesudah = self.keadaan_di(ip + 1, &isi[..t - a - 1]);
                 let h = self.j.nilai_baru(Tipe::I);
-                self.dorong(b, Inst::Panggil { hasil: h, callee: c, args, di, sesudah });
+                let dasar = std::env::var("JRG_JIT_DASAR").map_or(true, |v| v != "mati")
+                    .then(|| super::penjaga_dasar(&self.r.callee[c])).flatten()
+                    .filter(|d| d.param < args.len() && !matches!(d.hasil, super::HasilDasar::Param(q) if q >= args.len()));
+                self.dorong(b, Inst::Panggil { hasil: h, callee: c, args, di, sesudah, dasar });
                 isi.truncate(t - a - 1);
                 isi.push(Some(h));
             }

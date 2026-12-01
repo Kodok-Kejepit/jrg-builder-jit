@@ -5184,3 +5184,47 @@ fn jir_batas_bawah_sama_dengan_vm() {
     }
     sama_dengan_interpreter(JIR_BATAS_BAWAH);
 }
+
+/// Kasus dasar callee bulat diperiksa pemanggil (`Dasar`): mengembalikan konstanta, parameter kedua, `==`/`<=`/`<`,
+/// callee dengan dua penjaga (cuma yang pertama dipakai), dan rekursi dalam.
+const JIR_DASAR: &str = r#"package main
+
+fn hitung(n: int, acc: int) -> int {
+    if n == 0 { return 7 }
+    return hitung(n - 1, acc + 1) + acc
+}
+
+fn ack(m: int, n: int) -> int {
+    if m == 0 { return n + 1 }
+    if n == 0 { return ack(m - 1, 1) }
+    return ack(m - 1, ack(m, n - 1))
+}
+
+fn kedua(a: int, b: int) -> int {
+    if b <= 1 { return a }
+    return kedua(a + b, b - 1) - kedua(a, b - 2)
+}
+
+fn dalam(n: int) -> int {
+    if n < 0 { return 0 }
+    return dalam(n - 1) + 1
+}
+
+pub fn main() {
+    var t = 0
+    for i in 0..200 { t = t + hitung(i % 40, i) + kedua(i, i % 15) }
+    wok(t, ack(2, 9))
+    wok(dalam(5000))
+}
+"#;
+
+#[test]
+fn jir_kasus_dasar_sama_dengan_vm() {
+    let v = jalankan(JIR_DASAR, &["--vm"], &[]);
+    assert!(v.sukses, "{}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..]] {
+        let j = jalankan(JIR_DASAR, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(JIR_DASAR);
+}
