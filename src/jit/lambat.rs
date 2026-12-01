@@ -458,6 +458,7 @@ fn isi_memo(m: &mut [i64], b: &[u8]) {
     m[2] = n as i64;
     m[3] = n as i64;
     m[4] = 1;
+    m[5] = b.len() as i64;
 }
 
 /// `len` atas teks lokal ber-memo: mengisi memonya (dipakai `char_at` sesudahnya), panjangnya = prefiks ASCII +
@@ -465,7 +466,7 @@ fn isi_memo(m: &mut [i64], b: &[u8]) {
 pub extern "C" fn panjang_memo(slot: i64, keluar: *mut i64, memo: *mut i64) -> i32 {
     let (vm, basis) = konteks();
     let Some(VmValue::Str(s)) = vm.stack.get(basis + slot as usize) else { return panjang_lokal(slot, keluar) };
-    let m = unsafe { std::slice::from_raw_parts_mut(memo, 5) };
+    let m = unsafe { std::slice::from_raw_parts_mut(memo, 6) };
     isi_memo(m, s.as_bytes());
     let n = m[1] as usize;
     unsafe { *keluar = (n + s[n..].chars().count()) as i64 };
@@ -477,7 +478,7 @@ pub extern "C" fn panjang_memo(slot: i64, keluar: *mut i64, memo: *mut i64) -> i
 /// atas teks bukan ASCII linear. −1 = galat (VM yang melapor), seperti `karakter_lokal`.
 pub extern "C" fn karakter_memo(slot: i64, i: i64, memo: *mut i64) -> i64 {
     let (vm, basis) = konteks();
-    let m = unsafe { std::slice::from_raw_parts_mut(memo, 5) };
+    let m = unsafe { std::slice::from_raw_parts_mut(memo, 6) };
     let Some(VmValue::Str(s)) = vm.stack.get(basis + slot as usize) else { return karakter_lambat(slot, i) };
     let b = s.as_bytes();
     isi_memo(m, b);
@@ -489,8 +490,9 @@ pub extern "C" fn karakter_memo(slot: i64, i: i64, memo: *mut i64) -> i64 {
     let t = &s[o..];
     for c in t.chars() {
         if k == i {
-            m[2] = k as i64;
-            m[3] = o as i64;
+            // Kursor sesudah karakter ini: bacaan berikutnya (`i + 1`) mulai di sana, sebaris kalau ASCII.
+            m[2] = k as i64 + 1;
+            m[3] = (o + c.len_utf8()) as i64;
             return c as i64;
         }
         k += 1;

@@ -5228,3 +5228,61 @@ fn jir_kasus_dasar_sama_dengan_vm() {
     }
     sama_dengan_interpreter(JIR_KASUS_DASAR);
 }
+
+/// Kursor memo `char_at` dimajukan sebaris untuk byte ASCII sesudah prefiks: maju, mundur, lompat, ujung teks,
+/// karakter 2–4 byte, teks berganti di tengah loop, dan galat di luar batas sesudahnya.
+const JIR_KURSOR_TEKS: &str = r#"package main
+
+fn maju(s: str) -> int {
+    var h = 0
+    for i in 0..len(s) { h = h * 31 % 1000003 + (str::char_at(s, i) as int) }
+    return h
+}
+
+fn mundur(s: str) -> int {
+    var h = 0
+    var i = len(s) - 1
+    while i >= 0 { h = h * 17 % 1000003 + (str::char_at(s, i) as int); i = i - 1 }
+    return h
+}
+
+fn lompat(s: str) -> int {
+    var h = 0
+    let n = len(s)
+    for i in 0..n { h = h + (str::char_at(s, (i * 7) % n) as int) + (str::char_at(s, i) as int) }
+    return h
+}
+
+fn ganti(a: str, b: str) -> int {
+    var h = 0
+    var s = a
+    for r in 0..6 {
+        for i in 0..len(s) { h = h + (str::char_at(s, i) as int) * (r + 1) }
+        s = r % 2 == 0 $ b : a
+    }
+    return h
+}
+
+pub fn main() {
+    let teks = ["héllo wörld ☃ 𝔘 çà ab", "abc", "ééé", "𝔘", "", "x☃y☃z", "plain ascii text only"]
+    var t = 0
+    for r in 0..300 {
+        for _, s in teks { t = t + maju(s) + mundur(s) + lompat(s) }
+        t = t % 1000000007
+    }
+    wok(t, ganti("aé𝔘b", "zzzz☃"))
+    wok(str::char_at("ab☃", 2), str::char_at("ab☃c", 3))
+    wok(str::char_at("é", 1))
+}
+"#;
+
+#[test]
+fn jir_kursor_teks_sama_dengan_vm() {
+    let v = jalankan(JIR_KURSOR_TEKS, &["--vm"], &[]);
+    assert!(!v.sukses, "harus gagal di baris terakhir: {}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..]] {
+        let j = jalankan(JIR_KURSOR_TEKS, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(JIR_KURSOR_TEKS);
+}

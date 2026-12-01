@@ -220,7 +220,7 @@ pub fn turunkan(
         if let Inst::Pembantu { pb: Pb::KarakterLokal, args, .. } = i {
             let Some(Arg::I64(rel)) = args.first() else { continue };
             if p.memo_teks.iter().any(|(r, _)| *r == *rel as usize) { continue; }
-            let s = p.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 40, 3));
+            let s = p.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 48, 3));
             p.memo_teks.push((*rel as usize, s));
         }
     }
@@ -545,7 +545,34 @@ impl Penurun<'_, '_> {
         let alamat = self.b.ins().iadd(data, iv);
         let c = self.b.ins().uload8(types::I64, MemFlagsData::trusted(), alamat, 0);
         self.b.ins().jump(selesai, &[c.into()]);
+        // Di luar prefiks ASCII: `i` tepat di kursor memo (kata 2, byte kata 3) dan byte-nya ASCII = dibaca di sini,
+        // kursor maju satu. Selain itu (memo belum sah, lompatan, byte multibyte, ujung teks) pembantu.
         self.b.switch_to_block(lambat);
+        let fl = MemFlagsData::trusted();
+        let (langkah, baca, panggil) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(panggil);
+        let sah = self.b.ins().stack_load(self.ptr, types::I64, s, 32);
+        let kursor = self.b.ins().stack_load(self.ptr, types::I64, s, 16);
+        let (sah, di) = (self.b.ins().icmp_imm_s(IntCC::NotEqual, sah, 0), self.b.ins().icmp(IntCC::Equal, iv, kursor));
+        let cocok = self.b.ins().band(sah, di);
+        self.b.ins().brif(cocok, langkah, &[], panggil, &[]);
+        self.b.switch_to_block(langkah);
+        let (o, nb) = (self.b.ins().stack_load(self.ptr, types::I64, s, 24), self.b.ins().stack_load(self.ptr, types::I64, s, 40));
+        let ada = self.b.ins().icmp(IntCC::UnsignedLessThan, o, nb);
+        self.b.ins().brif(ada, baca, &[], panggil, &[]);
+        self.b.switch_to_block(baca);
+        let data = self.b.ins().stack_load(self.ptr, types::I64, s, 0);
+        let alamat = self.b.ins().iadd(data, o);
+        let c = self.b.ins().uload8(types::I64, fl, alamat, 0);
+        let ascii = self.b.ins().icmp_imm_u(IntCC::UnsignedLessThan, c, 0x80);
+        let maju = self.b.create_block();
+        self.b.ins().brif(ascii, maju, &[], panggil, &[]);
+        self.b.switch_to_block(maju);
+        let (i1, o1) = (self.b.ins().iadd_imm_s(iv, 1), self.b.ins().iadd_imm_s(o, 1));
+        self.b.ins().stack_store(self.ptr, i1, s, 16);
+        self.b.ins().stack_store(self.ptr, o1, s, 24);
+        self.b.ins().jump(selesai, &[c.into()]);
+        self.b.switch_to_block(panggil);
         let (r, m) = (self.i64c(*rel), self.b.ins().stack_addr(self.ptr, s, 0));
         let call = self.b.ins().call(self.lb.karakter_memo, &[r, iv, m]);
         let c = self.b.inst_results(call)[0];
