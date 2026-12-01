@@ -304,8 +304,8 @@ pub(super) fn mati_sesudah(f: &VmFunction, r: &Rencana, ip: usize, a: usize) -> 
         if h <= a { return true; }
         // Posisi teratas yang dibaca instruksi ini (`h` = tidak membaca stack).
         let baca = match ins.op {
-            LoadLocal | LokalHitung if arg == a => return false,
-            LoadLocal | LokalHitung | IntImm | Const | Nil | Unit | True | False | LoadGlobal => h,
+            LoadLocal | LokalHitung | AmbilLokal if arg == a => return false,
+            LoadLocal | LokalHitung | AmbilLokal | IntImm | Const | Nil | Unit | True | False | LoadGlobal => h,
             SimpanBuang | StoreLocal if arg == a => return h - 1 > a,
             SimpanBuang | StoreLocal => h - 1,
             Pop => return h - 1 == a || { j += 1; continue },
