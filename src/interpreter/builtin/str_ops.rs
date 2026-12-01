@@ -99,10 +99,20 @@ pub(crate) mod inti {
         }
         o.reserve(ukuran);
         if let Some(d) = satu {
-            // Aman: cuma byte utuh `s` dan `ke` yang ditulis, dipecah di byte ASCII.
-            let v = unsafe { o.as_mut_vec() };
-            for &b in s.as_bytes() {
-                if b == d { v.extend_from_slice(ke.as_bytes()) } else { v.push(b) }
+            // Aman: `ukuran` (dipesan di atas) >= hasil; cuma byte utuh `s` dan `ke` ditulis, dipecah di byte ASCII.
+            unsafe {
+                let v = o.as_mut_vec();
+                let (p, mut k) = (v.as_mut_ptr(), v.len());
+                for &b in s.as_bytes() {
+                    if b == d {
+                        std::ptr::copy_nonoverlapping(ke.as_ptr(), p.add(k), ke.len());
+                        k += ke.len();
+                    } else {
+                        *p.add(k) = b;
+                        k += 1;
+                    }
+                }
+                v.set_len(k);
             }
             return Ok(());
         }
