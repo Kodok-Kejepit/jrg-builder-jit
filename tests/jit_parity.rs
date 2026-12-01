@@ -5346,3 +5346,38 @@ fn jir_pembagi_saat_jalan_sama_dengan_vm() {
     }
     sama_dengan_interpreter(JIR_PEMBAGI_JALAN);
 }
+
+/// Bawaan teks yang menulis ke penyangga `CADANGAN_TEKS` (`VmValue::str_tulis`, `str_ops::inti::*_ke`):
+/// ASCII dan bukan ASCII bergantian di loop panas (penyangga yang dipakai ulang tidak membawa sisa isi lama),
+/// pola kosong, pengganti lebih panjang/pendek, dan batas hasil `replace` yang gagal di akhir.
+const TEKS_KE_PENYANGGA: &str = r#"package main
+pub fn main() {
+    var h = 0
+    let kata = ["abc-def", "Ünïcødé-ß", "", "x", "ΣΑΣ σας", "a--b--c"]
+    for r in 0..3000 {
+        let s = kata[r % 6] + str(r % 7)
+        let u = str::upper(s)
+        let l = str::lower(u)
+        let b = str::reverse(l)
+        let g = str::replace(b, "-", "__")
+        let e = str::replace(g, "", ".")
+        let k = str::replace(e, "_", "")
+        h = h + len(u) + len(l) * 3 + len(b) * 5 + len(g) * 7 + len(e) * 11 + len(k) * 13
+        if r < 12 { wok(u, l, b, g, e, k) }
+    }
+    wok(h)
+    let besar = str::repeat("a", 100000)
+    wok(len(str::replace(besar, "", str::repeat("z", 100000))))
+}
+"#;
+
+#[test]
+fn teks_ke_penyangga_sama_dengan_vm() {
+    let v = jalankan(TEKS_KE_PENYANGGA, &["--vm"], &[]);
+    assert!(!v.sukses, "harus gagal di baris terakhir: {}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..]] {
+        let j = jalankan(TEKS_KE_PENYANGGA, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(TEKS_KE_PENYANGGA);
+}
