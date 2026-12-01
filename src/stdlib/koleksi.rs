@@ -569,11 +569,11 @@ fn daftar_str(vm: &mut Vm) {
     // galatnya) lewat jembatan.
     use crate::interpreter::builtin::str_ops::inti;
     vm.def("str::upper", |a| match a {
-        [VmValue::Str(s)] => Ok(VmValue::str(inti::upper(s))),
+        [VmValue::Str(s)] => VmValue::str_tulis::<String>(|o| { inti::upper_ke(s, o); Ok(()) }),
         _ => lewat(a, |v| Interpreter::dispatch_str_inner(&NativeFnKind::StrUpper, v)),
     });
     vm.def("str::lower", |a| match a {
-        [VmValue::Str(s)] => Ok(VmValue::str(inti::lower(s))),
+        [VmValue::Str(s)] => VmValue::str_tulis::<String>(|o| { inti::lower_ke(s, o); Ok(()) }),
         _ => lewat(a, |v| Interpreter::dispatch_str_inner(&NativeFnKind::StrLower, v)),
     });
     vm.def("str::trim", |a| match a {
@@ -581,7 +581,7 @@ fn daftar_str(vm: &mut Vm) {
         _ => lewat(a, |v| Interpreter::dispatch_str_inner(&NativeFnKind::StrTrim, v)),
     });
     vm.def("str::reverse", |a| match a {
-        [VmValue::Str(s)] => Ok(VmValue::str(inti::reverse(s))),
+        [VmValue::Str(s)] => VmValue::str_tulis::<String>(|o| { inti::reverse_ke(s, o); Ok(()) }),
         _ => lewat(a, |v| Interpreter::dispatch_str_inner(&NativeFnKind::StrReverse, v)),
     });
     vm.def("str::contains", |a| match a {
@@ -597,7 +597,7 @@ fn daftar_str(vm: &mut Vm) {
         _ => lewat(a, |v| Interpreter::dispatch_str_inner(&NativeFnKind::StrEndsWith, v)),
     });
     vm.def("str::replace", |a| match a {
-        [VmValue::Str(s), VmValue::Str(d), VmValue::Str(k)] => Ok(VmValue::str(inti::replace(s, d, k)?)),
+        [VmValue::Str(s), VmValue::Str(d), VmValue::Str(k)] => VmValue::str_tulis(|o| inti::replace_ke(s, d, k, o)),
         _ => lewat(a, |v| Interpreter::dispatch_str_inner(&NativeFnKind::StrReplace, v)),
     });
     vm.def("str::split", |a| lewat(a, |v| Interpreter::dispatch_str_inner(

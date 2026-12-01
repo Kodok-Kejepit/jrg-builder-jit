@@ -110,7 +110,6 @@ fn modul() -> &'static Mutex<Option<ModulJit>> {
             jb.symbol("jrg_jit_panjang_memo", lambat::panjang_memo as *const u8);
             jb.symbol("jrg_jit_konteks_mentah", lambat::konteks_mentah as *const u8);
             jb.symbol("jrg_jit_tandai_larik", lambat::tandai_larik as *const u8);
-            jb.symbol("jrg_jit_sambung_kanan", lambat::sambung_kanan as *const u8);
             jb.symbol("jrg_jit_masuk_ringan", lambat::masuk_ringan as *const u8);
             jb.symbol("jrg_jit_keluar_ringan", lambat::keluar_ringan as *const u8);
             jb.symbol("jrg_jit_karakter", lambat::karakter as *const u8);
@@ -189,7 +188,6 @@ fn modul() -> &'static Mutex<Option<ModulJit>> {
                 panjang_memo: impor("jrg_jit_panjang_memo", &[I64, p, p], Some(I32))?,
                 konteks_mentah: impor("jrg_jit_konteks_mentah", &[p], None)?,
                 tandai_larik: impor("jrg_jit_tandai_larik", &[p], Some(I64))?,
-                sambung_kanan: impor("jrg_jit_sambung_kanan", &[I64, p, I64, p], Some(I32))?,
                 masuk_ringan: impor("jrg_jit_masuk_ringan", &[I64, p, I64, I64, p, p, p], Some(I32))?,
                 keluar_ringan: impor("jrg_jit_keluar_ringan", &[I64, I64, p], Some(I32))?,
                 karakter: impor("jrg_jit_karakter", &[I64, I64], Some(I64))?,

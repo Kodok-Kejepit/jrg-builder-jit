@@ -931,17 +931,6 @@ fn tulis_desimal(s: &mut String, n: i64) {
     s.push_str(unsafe { std::str::from_utf8_unchecked(&b[i..]) });
 }
 
-/// Rantai `+` berkanan (`jir::turun::sambung`): `n` bagian `(ip, jenis, kode, x)` di `bagian`, masing-masing seperti
-/// `tambah_kanan` di posisi `t`; berhenti di bagian pertama yang gagal (galatnya sudah tercatat di ip-nya).
-pub extern "C" fn sambung_kanan(t: i64, nilai: *const i64, n: i64, bagian: *const i64) -> i32 {
-    let b = unsafe { std::slice::from_raw_parts(bagian, n as usize * 4) };
-    for p in b.chunks_exact(4) {
-        let st = tambah_kanan(p[0], p[1] as *const Jenis, t, nilai, p[2], p[3]);
-        if st != 0 { return st; }
-    }
-    0
-}
-
 /// `+` dengan operand kanan belum ditulis (`jir::Kanan`: 0 = `str(x)` atas bulat, 1 = konstanta teks di `x`). Kiri
 /// teks: disambung di tempat (aturan `tambah_milik`), yang dipegang bersama disalin sekali dengan ruang lebih;
 /// selain itu operand kanannya ditulis dulu, lalu `tambah_nilai`.

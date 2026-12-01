@@ -561,6 +561,15 @@ impl VmValue {
             None => VmValue::Str(Arc::new(s)),
         }
     }
+    /// Teks yang ditulis `f` ke kotak dan penyangga cadangan (`CADANGAN_TEKS`, dikosongkan dulu) kalau ada:
+    /// hasil `str_ops::inti::*_ke` tanpa alokasi baru. Galat `f` melepas kotaknya biasa.
+    pub fn str_tulis<E>(f: impl FnOnce(&mut String) -> Result<(), E>) -> Result<Self, E> {
+        let mut a = CADANGAN_TEKS.with(|c| c.borrow_mut().pop()).unwrap_or_default();
+        let s = Arc::get_mut(&mut a).expect("cadangan teks milik tunggal");
+        s.clear();
+        f(s)?;
+        Ok(VmValue::Str(a))
+    }
     pub fn array(v: Vec<VmValue>)    -> Self { VmValue::Array(Arc::new(Mutex::new(v.into()))) }
     pub fn tuple(v: Vec<VmValue>)    -> Self { VmValue::Tuple(Arc::new(Mutex::new(v.into()))) }
     pub fn function(f: VmFunction)   -> Self { VmValue::Function(Arc::new(f)) }

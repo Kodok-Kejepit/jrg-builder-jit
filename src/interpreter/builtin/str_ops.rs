@@ -48,22 +48,39 @@ pub(crate) fn gabung(nama: &str, args: &[Value]) -> EvalResult {
 /// Inti teks murni untuk dua pintu: lengan interpreter di bawah dan pintu VM (`stdlib::koleksi`, yang
 /// memanggilnya langsung kalau argumennya teks — tanpa jembatan nilai). Satu definisi per operasi.
 pub(crate) mod inti {
-    pub fn upper(s: &str) -> String { s.to_uppercase() }
-    pub fn lower(s: &str) -> String { s.to_lowercase() }
+    /// Varian `_ke` menulis ke ujung `o` (pintu VM memberi penyangga cadangan, tanpa alokasi baru); varian
+    /// biasa = `_ke` ke teks kosong, jadi dua pintu tetap satu definisi.
+    pub fn upper(s: &str) -> String { let mut o = String::new(); upper_ke(s, &mut o); o }
+    pub fn upper_ke(s: &str, o: &mut String) {
+        if s.is_ascii() { let n = o.len(); o.push_str(s); o[n..].make_ascii_uppercase(); } else { o.push_str(&s.to_uppercase()) }
+    }
+    pub fn lower(s: &str) -> String { let mut o = String::new(); lower_ke(s, &mut o); o }
+    pub fn lower_ke(s: &str, o: &mut String) {
+        if s.is_ascii() { let n = o.len(); o.push_str(s); o[n..].make_ascii_lowercase(); } else { o.push_str(&s.to_lowercase()) }
+    }
     pub fn trim(s: &str) -> String { s.trim().to_string() }
+    pub fn reverse(s: &str) -> String { let mut o = String::new(); reverse_ke(s, &mut o); o }
     /// Teks ASCII dibalik per byte (hasilnya sama dengan per karakter, tanpa mendekode UTF-8).
-    pub fn reverse(s: &str) -> String {
+    pub fn reverse_ke(s: &str, o: &mut String) {
         if s.is_ascii() {
-            let mut b = s.as_bytes().to_vec();
-            b.reverse();
             // Aman: tiap byte ASCII adalah satu karakter, urutan apa pun tetap UTF-8 sah.
-            return unsafe { String::from_utf8_unchecked(b) };
+            let b = unsafe { o.as_mut_vec() };
+            let n = b.len();
+            b.extend_from_slice(s.as_bytes());
+            b[n..].reverse();
+            return;
         }
-        s.chars().rev().collect()
+        o.extend(s.chars().rev());
+    }
+    pub fn replace(s: &str, dari: &str, ke: &str) -> Result<String, String> {
+        let mut o = String::new();
+        replace_ke(s, dari, ke, &mut o)?;
+        Ok(o)
     }
     /// Hasilnya diukur SEBELUM dibangun: pola kosong atau kecocokan banyak kali pengganti panjang dulu
     /// membangun gigabita dari masukan sekilobita dan prosesnya mati (`memory allocation .. failed`).
-    pub fn replace(s: &str, dari: &str, ke: &str) -> Result<String, String> {
+    /// Penggantiannya algoritma `str::replace` sendiri (`match_indices`), ditulis ke `o`.
+    pub fn replace_ke(s: &str, dari: &str, ke: &str, o: &mut String) -> Result<(), String> {
         if ke.len() > dari.len() {
             let n = if dari.is_empty() { s.chars().count() + 1 } else { s.matches(dari).count() } as i128;
             let total = (s.len() as i128).saturating_add(n.saturating_mul((ke.len() - dari.len()) as i128));
@@ -71,7 +88,14 @@ pub(crate) mod inti {
                 return Err(crate::interpreter::pesan_ganti_kegedean("str::replace", n, ke.chars().count(), total));
             }
         }
-        Ok(s.replace(dari, ke))
+        let mut akhir = 0;
+        for (i, m) in s.match_indices(dari) {
+            o.push_str(&s[akhir..i]);
+            o.push_str(ke);
+            akhir = i + m.len();
+        }
+        o.push_str(&s[akhir..]);
+        Ok(())
     }
     pub fn contains(s: &str, p: &str) -> bool { s.contains(p) }
     pub fn starts_with(s: &str, p: &str) -> bool { s.starts_with(p) }
