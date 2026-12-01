@@ -189,7 +189,7 @@ pub(crate) struct Local {
     pub(crate) slot: usize,
     /// `let` (bukan `mut`) yang diikat ke literal bulat/pecahan/bool: bacaannya dipancarkan sebagai literal itu
     /// (nilainya tetap disimpan di slot untuk tangkapan closure), jadi JIT melihat konstanta, bukan lokal.
-    pub(crate) konst: Option<crate::parser::ast::LitKind>,
+    pub(crate) konst: Option<crate::parser::LitKind>,
 }
 
 /// Satu tangkapan closure, dari sisi compiler: namanya (untuk resolusi di
@@ -1527,7 +1527,7 @@ impl Compiler {
     }
 
     /// Literal sebuah `let` konstan yang terlihat dengan nama ini (`Local::konst`).
-    pub(crate) fn konst_local(&self, name: &str) -> Option<crate::parser::ast::LitKind> {
+    pub(crate) fn konst_local(&self, name: &str) -> Option<crate::parser::LitKind> {
         self.locals.iter().rev().find(|l| l.name == name).and_then(|l| l.konst.clone())
     }
 
