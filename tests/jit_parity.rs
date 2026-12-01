@@ -5286,3 +5286,30 @@ fn jir_kursor_teks_sama_dengan_vm() {
     }
     sama_dengan_interpreter(JIR_KURSOR_TEKS);
 }
+
+/// Bawaan cetak lewat `vm::bawaan::gabung_tampil` (bulat ditulis langsung): batas 64/128 bit, negatif, hook
+/// `to_string`, `wok_`/`sprint`/`eprint`, dan argumen kosong.
+const CETAK_LANGSUNG: &str = r#"package main
+struct T { a: int }
+impl T { fn to_string(self) -> string { return "T<" + str(self.a) + ">" } }
+pub fn main() {
+    for _, n in [0, 9, 10, 99, 100, 101, 999, 1000, -1, -10, -99, -100, 9223372036854775807, -9223372036854775807 - 1, 170141183460469231731687303715884105727, 12345678901234567] { wok(n) }
+    wok(1, "dua", 3.0, 4.5, true, nil, [1, 2], T { a: 7 }, 'x', (1, "a"))
+    wok()
+    wok_("a", 1)
+    wok_()
+    wok(sprint(1, 2, "x"))
+    eprint(-5, "e")
+}
+"#;
+
+#[test]
+fn cetak_langsung_sama_dengan_vm() {
+    let v = jalankan(CETAK_LANGSUNG, &["--vm"], &[]);
+    assert!(v.sukses, "{}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[][..]] {
+        let j = jalankan(CETAK_LANGSUNG, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(CETAK_LANGSUNG);
+}
