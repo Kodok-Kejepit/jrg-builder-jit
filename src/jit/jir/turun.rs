@@ -76,10 +76,11 @@ struct Penurun<'a, 'b> {
     /// Parameter 128 bit yang dibawa sebagai 64 bit bawahnya (`param_sempit`).
     sempit: std::collections::HashSet<u32>,
     /// Fakta per blok dari cabang `a < b` / `a > b` yang mendahuluinya (cuma diwariskan ke blok `tunggal`): nilai yang
-    /// `+ 1`-nya pasti muat, dan yang `- 1`-nya pasti muat. Jaga luapan atasnya tidak perlu.
-    fakta: Vec<(std::collections::HashSet<Value>, std::collections::HashSet<Value>)>,
+    /// `+ 1`-nya pasti muat, yang `- 1`-nya pasti muat, dan batas bawah konstanta (`x >= c`). Jaga luapan atasnya
+    /// tidak perlu.
+    fakta: Vec<(std::collections::HashSet<Value>, std::collections::HashSet<Value>, std::collections::HashMap<Value, i64>)>,
     /// Fakta blok yang sedang diturunkan.
-    fakta_kini: (std::collections::HashSet<Value>, std::collections::HashSet<Value>),
+    fakta_kini: (std::collections::HashSet<Value>, std::collections::HashSet<Value>, std::collections::HashMap<Value, i64>),
     /// Perbandingan yang mendefinisikan nilai `bool` (untuk `fakta`): operasi dan operandnya.
     banding: std::collections::HashMap<u32, (Banding, Nilai, Nilai)>,
 }
@@ -314,6 +315,21 @@ pub fn turunkan(
                             let (vk, vb) = (p.v(k), p.v(b));
                             f.0.insert(vk);
                             f.1.insert(vb);
+                        }
+                        // `besar >= kecil + tambah` dengan `kecil` konstanta: batas bawah `besar`.
+                        let bawah = match (op, benar) {
+                            (Banding::Lt, false) | (Banding::Ge, true) => Some((x, y, 0)),
+                            (Banding::Gt, true) | (Banding::Le, false) => Some((x, y, 1)),
+                            (Banding::Gt, false) | (Banding::Le, true) => Some((y, x, 0)),
+                            (Banding::Lt, true) | (Banding::Ge, false) => Some((y, x, 1)),
+                            _ => None,
+                        };
+                        if let Some((besar, kecil, tambah)) = bawah {
+                            if let Some(c) = p.konst.get(&kecil.0).and_then(|c| c.checked_add(tambah)) {
+                                let vb = p.v(besar);
+                                let lama = f.2.get(&vb).copied().unwrap_or(i64::MIN);
+                                f.2.insert(vb, c.max(lama));
+                            }
                         }
                     }
                     p.fakta[ke.0 as usize] = f;
@@ -1303,6 +1319,13 @@ impl Penurun<'_, '_> {
         if jaga.is_some() && self.konst.get(&y_n.0) == Some(&1) {
             if op == Biner::ITambah && self.fakta_kini.0.contains(&x) { return self.b.ins().iadd(x, y); }
             if op == Biner::IKurang && self.fakta_kini.1.contains(&x) { return self.b.ins().isub(x, y); }
+        }
+        // `x - k` (atau `x + -k`) dengan `x >= c` dan `c - k` muat: tidak bisa meluap ke bawah.
+        if let (Some(_), Some(&k), Some(&c)) = (jaga, self.konst.get(&y_n.0), self.fakta_kini.2.get(&x)) {
+            let turun = match op { Biner::IKurang => Some(k), Biner::ITambah if k < 0 => k.checked_neg(), _ => None };
+            if turun.is_some_and(|t| t >= 0 && c.checked_sub(t).is_some()) {
+                return if op == Biner::IKurang { self.b.ins().isub(x, y) } else { self.b.ins().iadd(x, y) };
+            }
         }
         match op {
             Biner::ITambah | Biner::IKurang | Biner::IKali => match jaga {

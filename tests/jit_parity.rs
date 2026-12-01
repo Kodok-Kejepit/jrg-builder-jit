@@ -5137,3 +5137,50 @@ fn jir_larik_berpenanda_sama_dengan_vm() {
     }
     sama_dengan_interpreter(JIR_PENANDA);
 }
+
+/// Batas bawah dari cabang (`n < c` salah, `n > c` benar): `n - k` tanpa jaga luapan cuma kalau `c - k` muat 64 bit;
+/// yang kurang satu tetap dijaga dan melebar ke 128 bit seperti VM.
+const JIR_BATAS_BAWAH: &str = r#"package main
+
+fn fib(n: int) -> int {
+    if n < 2 { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+
+fn aman(n: int) -> int {
+    if n < -9223372036854775806 { return 0 }
+    return n - 2
+}
+
+fn pas(n: int) -> int {
+    if n > -9223372036854775807 { return n + -2 }
+    return 1
+}
+
+fn kurang_satu(n: int) -> int {
+    if n >= -9223372036854775807 { return n - 2 }
+    return 0
+}
+
+pub fn main() {
+    var t = 0
+    for i in 0..3000 {
+        t = t + aman(i - 1500) + pas(i) + kurang_satu(i)
+    }
+    wok(t, fib(20))
+    wok(aman(-9223372036854775806), aman(-9223372036854775807), pas(-9223372036854775806))
+    wok(kurang_satu(-9223372036854775806))
+    wok(kurang_satu(-9223372036854775807))
+}
+"#;
+
+#[test]
+fn jir_batas_bawah_sama_dengan_vm() {
+    let v = jalankan(JIR_BATAS_BAWAH, &["--vm"], &[]);
+    assert!(v.sukses, "{}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..]] {
+        let j = jalankan(JIR_BATAS_BAWAH, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(JIR_BATAS_BAWAH);
+}
