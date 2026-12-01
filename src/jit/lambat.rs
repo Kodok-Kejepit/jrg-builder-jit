@@ -1906,6 +1906,13 @@ fn norm_indeks(i: i64, n: usize) -> Option<usize> {
 
 /// Alamat VM dan basis bingkai ini untuk jalur sebaris (`jit::tata_letak`): dibaca sekali di pintu masuk fungsi,
 /// tetap selama panggilannya (`masuk`/`keluar` memulihkannya sebelum kembali ke sini).
+/// Pindai larik berpenanda nol lalu pasang penanda jenis isinya (`Larik::tandai_jenis`). `larik` dari kode JIT:
+/// penyimpanan milik tunggal yang sedang dipakai bingkai ini, jadi tidak ada pemegang lain.
+pub extern "C" fn tandai_larik(larik: *mut crate::vm::value::Larik) -> i64 {
+    // SAFETY: alamat `Larik` di `Arc<Mutex<..>>` yang hitungan kuat dan lemahnya baru diperiksa 1.
+    unsafe { (*larik).tandai_jenis() as i64 }
+}
+
 pub extern "C" fn konteks_mentah(keluar: *mut usize) {
     let (vm, basis) = KONTEKS.with(|k| k.get());
     unsafe { *keluar = vm as usize; *keluar.add(1) = basis; }

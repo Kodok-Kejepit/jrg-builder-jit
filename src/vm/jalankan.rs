@@ -823,7 +823,7 @@ impl Vm {
                                 _ => Vec::new(),
                             };
                             let daftar: Vec<VmValue> = minta.lock()
-                                .map(|g| g.clone()).unwrap_or_default();
+                                .map(|g| g.to_vec()).unwrap_or_default();
                             for f in &daftar {
                                 let VmValue::Str(nm) = f else { continue };
                                 if punya.iter().any(|p| p == nm.as_str()) { continue; }
@@ -896,7 +896,7 @@ impl Vm {
                     // `pasangan` menandai iterable yang menghasilkan
                     // (kunci, nilai) alih-alih index — yaitu dict.
                     let (items, pasangan) = match &val {
-                        VmValue::Array(a)  => (a.lock().unwrap().clone(), false),
+                        VmValue::Array(a)  => (a.lock().unwrap().to_vec(), false),
                         // Tuple sengaja tidak ada di sini: interpreter menolaknya,
                         // dan `pesan_tak_bisa_iterasi` yang menjelaskannya.
                         VmValue::Str(s)    => (s.chars().map(VmValue::Rune).collect(), false),
@@ -1460,7 +1460,7 @@ fn tumbuh_sel(sel: &Mutex<VmValue>, kini: &VmValue, kanan: &VmValue, dorong: boo
     if !Arc::ptr_eq(a, k) || Arc::strong_count(a) != 2 { return false; }
     let tambahan: Vec<VmValue> = match (dorong, kanan) {
         (true, v) => vec![v.clone()],
-        (false, VmValue::Array(b)) => b.lock().unwrap_or_else(|p| p.into_inner()).clone(),
+        (false, VmValue::Array(b)) => b.lock().unwrap_or_else(|p| p.into_inner()).to_vec(),
         _ => return false,
     };
     a.lock().unwrap_or_else(|p| p.into_inner()).extend(tambahan);
@@ -1485,7 +1485,7 @@ fn tambah_tempat(cur: &mut VmValue, rhs: &VmValue) -> bool {
 /// Isi larik yang cuma dimiliki slot ini, tanpa kunci (`Arc::get_mut` + `Mutex::get_mut`).
 pub(crate) fn larik_milik_tunggal(v: &mut VmValue) -> Option<&mut Vec<VmValue>> {
     let VmValue::Array(a) = v else { return None };
-    crate::vm::value::tunggal(a).map(|m| m.get_mut().unwrap_or_else(|p| p.into_inner()))
+    crate::vm::value::tunggal(a).map(|m| &mut **m.get_mut().unwrap_or_else(|p| p.into_inner()))
 }
 
 /// Dua bulat di jalur cepat; `None` = luapan, pembagi 0/-1, atau bukan operator ini (jalur biasa

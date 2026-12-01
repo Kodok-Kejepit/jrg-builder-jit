@@ -65,7 +65,7 @@ pub fn register(vm: &mut Vm) {
                 m.insert("match".to_string(), Str(Arc::new(s[start..end].to_string())));
                 VmValue::map(m)
             }).collect();
-            Ok(Array(Arc::new(std::sync::Mutex::new(results))))
+            Ok(Array(Arc::new(std::sync::Mutex::new(results.into()))))
         }
         _ => Err("re::find_all(re, s)".to_string()),
     });
@@ -93,7 +93,7 @@ pub fn register(vm: &mut Vm) {
             let items: Vec<VmValue> = parts.into_iter()
                 .map(|p| Str(Arc::new(p)))
                 .collect();
-            Ok(Array(Arc::new(std::sync::Mutex::new(items))))
+            Ok(Array(Arc::new(std::sync::Mutex::new(items.into()))))
         }
         _ => Err("re::split(re, s)".to_string()),
     });

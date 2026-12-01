@@ -5060,3 +5060,80 @@ fn jir_param_sempit_sama_dengan_vm() {
     }
     sama_dengan_interpreter(JIR_SEMPIT);
 }
+
+/// Larik berpenanda jenis isi (A4): tulisan berjenis lain, bulat di luar 64 bit, `push` lewat jalur umum, dan salinan
+/// bersama di tengah loop panas — penandanya tidak boleh membuat JIT membaca isi yang sudah berganti jenis.
+const JIR_PENANDA: &str = r#"package main
+
+fn jumlah(a) {
+    var s = 0
+    for i in 0..len(a) { s = s + a[i] }
+    return s
+}
+
+fn jumlah_f(a) {
+    var s = 0.0
+    for i in 0..len(a) { s = s + a[i] }
+    return s
+}
+
+pub fn main() {
+    // Larik bulat yang dibaca/ditulis di loop panas, lalu ditulisi pecahan di tengah jalan.
+    var a: [16]int
+    var t = 0
+    for r in 0..4000 {
+        let b = r % 16
+        a[b] = a[b] + 1
+        t = t + a[b]
+        if r == 2500 { a[3] = 0.5 }
+    }
+    wok(t, a[3], a[4])
+    // Bulat di luar 64 bit masuk lewat tulisan biasa.
+    var c: [8]int
+    var u = 0
+    for r in 0..3000 {
+        let b = r % 8
+        c[b] = c[b] + r
+        if r == 2000 { c[5] = 1180591620717411303424 }
+        if r > 2000 { u = u + 1 } else { u = u + c[b] % 7 }
+    }
+    wok(u, c[5], c[6])
+    // `push` lewat jalur umum di tengah loop, lalu bacaan lagi.
+    var d = [1, 2, 3]
+    var w = 0
+    for r in 0..3000 {
+        w = w + d[r % len(d)]
+        if r % 500 == 0 { d = arr::push(d, r) }
+    }
+    wok(w, len(d))
+    // Larik pecahan yang ditulisi bulat, lalu teks.
+    var e = [0.5, 1.5, 2.5, 3.5]
+    var z = 0.0
+    for r in 0..3000 {
+        let b = r % 4
+        e[b] = e[b] + 0.25
+        if r == 1000 { e[2] = 7 }
+        if r < 2900 { z = z + e[1] }
+    }
+    wok(z, e[2])
+    e[0] = "x"
+    wok(e[0])
+    wok(jumlah([1, 2, 3, 4]), jumlah_f([0.5, 0.25]))
+    // Larik yang dibagi: salinan tidak boleh ikut berubah.
+    var f = [1, 2, 3]
+    let g = f
+    for r in 0..3000 { f[r % 3] = f[r % 3] + 1 }
+    wok(f, g)
+}
+"#;
+
+#[test]
+fn jir_larik_berpenanda_sama_dengan_vm() {
+    let v = jalankan(JIR_PENANDA, &["--vm"], &[]);
+    assert!(v.sukses, "{}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..]] {
+        let j = jalankan(JIR_PENANDA, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(JIR_PENANDA);
+}

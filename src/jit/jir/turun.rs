@@ -20,7 +20,7 @@ struct Pembantu {
     /// `Inst::Pembantu`, menurut `Pb`.
     pb: Vec<(Pb, FuncRef)>,
     tulis_lebar: FuncRef, buka_lebar: FuncRef, sebar: FuncRef, pola_pilih: FuncRef, wujud_varian: FuncRef,
-    ubah_baca: FuncRef, ubah_siap: FuncRef, ubah_tulis_lokal: FuncRef, karakter_memo: FuncRef, panjang_memo: FuncRef,
+    ubah_baca: FuncRef, ubah_siap: FuncRef, ubah_tulis_lokal: FuncRef, karakter_memo: FuncRef, panjang_memo: FuncRef, tandai_larik: FuncRef,
 }
 
 struct Penurun<'a, 'b> {
@@ -53,7 +53,7 @@ struct Penurun<'a, 'b> {
     sebaris: Option<(&'static crate::jit::tata_letak::TataLetak, Value, Value)>,
     /// Penyimpanan larik lokal yang sudah diperiksa di wilayah ini (`turun::tembolok_larik`): dibuang di awal blok
     /// dan sesudah instruksi apa pun yang bisa menyentuh stack atau penyimpanan VM.
-    larik_tb: Vec<(usize, Variable, Variable, Variable)>,
+    larik_tb: Vec<(usize, crate::jit::turun::Tembo)>,
     /// Slot indeks lengan tiap rantai `match` (`Inst::Rantai`).
     rantai_slot: std::collections::HashMap<usize, StackSlot>,
     /// Penyangga payload `lambat::wujud_varian` (dibuat saat pertama dipakai).
@@ -133,7 +133,12 @@ pub fn turunkan(
         for t in tujuan { masuk_n[t] += 1; dari[t] = i; }
     }
     let aktif = std::env::var("JRG_JIT_TUNGGAL").map_or(true, |v| v != "mati");
-    let tunggal: Vec<bool> = (0..j.blok.len()).map(|i| aktif && i > 0 && masuk_n[i] == 1 && dari[i] < i).collect();
+    // Diturunkan menurut urutan RPO (blok sisipan bernomor besar pun sesudah pendahulunya); yang tak terjangkau di akhir.
+    let urutan = urutan_rpo(j);
+    let mut ke_urut = vec![usize::MAX; j.blok.len()];
+    for (k, &i) in urutan.iter().enumerate() { ke_urut[i] = k; }
+    let tunggal: Vec<bool> = (0..j.blok.len())
+        .map(|i| aktif && i > 0 && masuk_n[i] == 1 && dari[i] != usize::MAX && ke_urut[dari[i]] < ke_urut[i]).collect();
     let (sempit, cek_masuk) = param_sempit(j, &tunggal, impor.sempit);
     for (i, d) in j.blok.iter().enumerate().skip(1) {
         if tunggal[i] { continue; }
@@ -167,6 +172,7 @@ pub fn turunkan(
         ubah_tulis_lokal: m.declare_func_in_func(il.ubah_tulis_lokal, b.func),
         karakter_memo: m.declare_func_in_func(il.karakter_memo, b.func),
         panjang_memo: m.declare_func_in_func(il.panjang_memo, b.func),
+        tandai_larik: m.declare_func_in_func(il.tandai_larik, b.func),
     };
     let wadah = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8, 3));
     let titip = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 72, 3));
@@ -259,7 +265,8 @@ pub fn turunkan(
         let v = if j.tipe(par) == Tipe::F { p.b.ins().bitcast(types::F64, MemFlagsData::new(), v) } else { v };
         p.nilai[par.0 as usize] = Some(v);
     }
-    for (i, d) in j.blok.iter().enumerate() {
+    for &i in &urutan {
+        let d = &j.blok[i];
         p.fakta_kini = if p.tunggal[i] { std::mem::take(&mut p.fakta[i]) } else { Default::default() };
         if i > 0 {
             p.b.switch_to_block(blok[i]);
@@ -340,6 +347,31 @@ pub fn turunkan(
     p.b.finalize(m.target_config());
 }
 
+/// Urutan pasca-urut terbalik dari blok 0 (tiap blok sesudah pendahulu non-balik-nya), lalu blok yang tak terjangkau.
+fn urutan_rpo(j: &Fungsi) -> Vec<usize> {
+    let n = j.blok.len();
+    let tujuan = |i: usize| -> Vec<usize> {
+        match &j.blok[i].akhir {
+            Some(Akhir::Lompat { ke, .. }) => vec![ke.0 as usize],
+            Some(Akhir::Cabang { ya, tidak, .. }) => vec![ya.0 as usize, tidak.0 as usize],
+            Some(Akhir::CabangVm { tujuan, .. }) => tujuan.iter().map(|t| t.0 .0 as usize).collect(),
+            _ => vec![],
+        }
+    };
+    let (mut lihat, mut pasca) = (vec![false; n], Vec::with_capacity(n));
+    let mut tumpuk: Vec<(usize, Vec<usize>, usize)> = vec![(0, tujuan(0), 0)];
+    lihat[0] = true;
+    while let Some((b, t, k)) = tumpuk.last_mut() {
+        if let Some(&s) = t.get(*k) {
+            *k += 1;
+            if !lihat[s] { lihat[s] = true; let ts = tujuan(s); tumpuk.push((s, ts, 0)); }
+        } else { pasca.push(*b); tumpuk.pop(); }
+    }
+    pasca.reverse();
+    pasca.extend((0..n).filter(|i| !lihat[*i]));
+    pasca
+}
+
 impl Penurun<'_, '_> {
     fn v(&self, n: Nilai) -> Value { self.nilai[n.0 as usize].expect("didefinisikan lebih dulu (periksa)") }
 
@@ -406,9 +438,10 @@ impl Penurun<'_, '_> {
     /// sebaris), selain itu lewat `elemen_sebaris` lalu dicatat. Gagal = `lambat`.
     #[allow(clippy::too_many_arguments)]
     fn alamat_elemen(&mut self, tl: &'static crate::jit::tata_letak::TataLetak, vm_p: Value, basis: Value, rel: usize, iv: Value,
-        lambat: Block, tb: crate::jit::turun::TemboLarik) -> (Value, Value) {
+        lambat: Block, tb: crate::jit::turun::TemboLarik) -> (crate::jit::turun::Elemen, Value) {
+        let tandai = Some(self.lb.tandai_larik);
         if std::env::var("JRG_JIT_ELEM").is_ok_and(|v| v == "mati") {
-            let e = crate::jit::turun::elemen_sebaris(&mut self.b, tl, vm_p, basis, rel, iv, lambat, Some(tb));
+            let e = crate::jit::turun::elemen_sebaris(&mut self.b, tl, vm_p, basis, rel, iv, lambat, Some(tb), tandai);
             let nol = self.i64c(0);
             return (e, nol);
         }
@@ -424,23 +457,23 @@ impl Penurun<'_, '_> {
             }
         };
         let (pakai, hitung, lanjut) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
-        self.b.append_block_param(lanjut, types::I64);
-        self.b.append_block_param(lanjut, types::I64);
+        for _ in 0..3 { self.b.append_block_param(lanjut, types::I64); }
         let okv = self.b.use_var(ok);
         self.b.ins().brif(okv, pakai, &[], hitung, &[]);
         self.b.switch_to_block(pakai);
-        let (e, satu) = (self.b.use_var(el), self.i64c(1));
-        self.b.ins().jump(lanjut, &[e.into(), satu.into()]);
+        // Tembolok larik lokal ini pasti terisi selama alamatnya tercatat (`elem_lupa` mengikuti `larik_tak_pasti`).
+        let (e, okt, satu) = (self.b.use_var(el), self.b.use_var(tb.0.ok), self.i64c(1));
+        self.b.ins().jump(lanjut, &[e.into(), okt.into(), satu.into()]);
         self.b.switch_to_block(hitung);
-        let e = crate::jit::turun::elemen_sebaris(&mut self.b, tl, vm_p, basis, rel, iv, lambat, Some(tb));
+        let e = crate::jit::turun::elemen_sebaris(&mut self.b, tl, vm_p, basis, rel, iv, lambat, Some(tb), tandai);
         let nol = self.i64c(0);
-        self.b.ins().jump(lanjut, &[e.into(), nol.into()]);
+        self.b.ins().jump(lanjut, &[e.el.into(), e.ok.into(), nol.into()]);
         self.b.switch_to_block(lanjut);
-        let (e, tahu) = (self.b.block_params(lanjut)[0], self.b.block_params(lanjut)[1]);
+        let p = self.b.block_params(lanjut).to_vec();
         let satu = self.i64c(1);
         self.b.def_var(ok, satu);
-        self.b.def_var(el, e);
-        (e, tahu)
+        self.b.def_var(el, p[0]);
+        (crate::jit::turun::Elemen { el: p[0], ok: p[1] }, p[2])
     }
 
     /// Alamat elemen tercatat tidak berlaku lagi: semuanya, atau milik lokal `rel` saja.
@@ -452,7 +485,7 @@ impl Penurun<'_, '_> {
     /// Semua tembolok larik sebaris tidak berlaku lagi.
     fn larik_lupa(&mut self) {
         self.elem_lupa(None);
-        for (_, ok, d, n) in self.larik_tb.clone() { crate::jit::turun::larik_tak_pasti(&mut self.b, (ok, d, n, true)); }
+        for (_, t) in self.larik_tb.clone() { crate::jit::turun::larik_tak_pasti(&mut self.b, (t, true)); }
     }
 
     /// Semua memo `char_at` tidak berlaku lagi (kata 1: panjang prefiks ASCII, kata 4: kursor sah).
@@ -473,7 +506,6 @@ impl Penurun<'_, '_> {
         let Some(&(_, s)) = self.memo_teks.iter().find(|(r, _)| *r == *rel as usize) else { return false };
         let iv = self.v(*i);
         let (cepat, lambat, selesai) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
-        self.b.set_cold_block(lambat);
         self.b.append_block_param(selesai, types::I64);
         let n = self.b.ins().stack_load(self.ptr, types::I64, s, 8);
         // Indeks negatif terbaca sangat besar: tidak pernah di bawah panjang prefiksnya.
@@ -485,14 +517,10 @@ impl Penurun<'_, '_> {
         let c = self.b.ins().uload8(types::I64, MemFlagsData::trusted(), alamat, 0);
         self.b.ins().jump(selesai, &[c.into()]);
         self.b.switch_to_block(lambat);
-        if std::env::var("JRG_JIT_UJI_TRAP").is_ok() {
-            self.b.ins().trap(cranelift_codegen::ir::TrapCode::unwrap_user(1));
-        } else {
-            let (r, m) = (self.i64c(*rel), self.b.ins().stack_addr(self.ptr, s, 0));
-            let call = self.b.ins().call(self.lb.karakter_memo, &[r, iv, m]);
-            let c = self.b.inst_results(call)[0];
-            self.b.ins().jump(selesai, &[c.into()]);
-        }
+        let (r, m) = (self.i64c(*rel), self.b.ins().stack_addr(self.ptr, s, 0));
+        let call = self.b.ins().call(self.lb.karakter_memo, &[r, iv, m]);
+        let c = self.b.inst_results(call)[0];
+        self.b.ins().jump(selesai, &[c.into()]);
         self.b.switch_to_block(selesai);
         let c = self.b.block_params(selesai)[0];
         let neg = self.b.ins().icmp_imm_s(IntCC::SignedLessThan, c, 0);

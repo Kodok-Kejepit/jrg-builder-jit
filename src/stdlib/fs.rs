@@ -252,7 +252,7 @@ pub fn register(vm: &mut Vm) {
                 .collect();
             nama.sort();
             let items: Vec<VmValue> = nama.into_iter().map(|n| Str(Arc::new(n))).collect();
-            Ok(Array(Arc::new(std::sync::Mutex::new(items))))
+            Ok(Array(Arc::new(std::sync::Mutex::new(items.into()))))
         }
         _ => Err("fs::ls(path)".to_string()),
     });
@@ -274,7 +274,7 @@ pub fn register(vm: &mut Vm) {
             let lines: Vec<VmValue> = content.lines()
                 .map(|l| Str(Arc::new(l.to_string())))
                 .collect();
-            Ok(Array(Arc::new(std::sync::Mutex::new(lines))))
+            Ok(Array(Arc::new(std::sync::Mutex::new(lines.into()))))
         }
         _ => Err("fs::read_lines(path)".to_string()),
     });

@@ -127,7 +127,7 @@ pub fn register(vm: &mut Vm) {
             .filter(|(k, _)| terbuka(m, k))
             .map(|(k, _)| Str(Arc::new(k.clone())))
             .collect();
-        Ok(Array(Arc::new(std::sync::Mutex::new(ks))))
+        Ok(Array(Arc::new(std::sync::Mutex::new(ks.into()))))
     });
 
     vm.def("json::values", |a| {
@@ -139,7 +139,7 @@ pub fn register(vm: &mut Vm) {
             .filter(|(k, _)| terbuka(m, k))
             .map(|(_, v)| v.clone())
             .collect();
-        Ok(Array(Arc::new(std::sync::Mutex::new(vs))))
+        Ok(Array(Arc::new(std::sync::Mutex::new(vs.into()))))
     });
 
     vm.def("json::merge", |a| {

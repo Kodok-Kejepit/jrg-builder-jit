@@ -340,7 +340,7 @@ impl Vm {
     /// `arr::zip_with(a, 1, f)` menyebut "argumen ke-1" untuk argumen ke-2.
     pub(crate) fn expect_array_ke(&self, v: &VmValue, ctx: &str, ke: usize, sp: Option<crate::lexer::Span>) -> VmResult<Vec<VmValue>> {
         match v {
-            VmValue::Array(a) => Ok(a.lock().unwrap().clone()),
+            VmValue::Array(a) => Ok(a.lock().unwrap().to_vec()),
             other => Err(VmError::at(crate::interpreter::pesan_arg_harus_array(
                 ctx, ke, &other.type_name_penuh()), sp)),
         }

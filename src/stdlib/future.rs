@@ -112,7 +112,7 @@ pub fn register(vm: &mut Vm) {
             let v = c.recv().map_err(|e| crate::interpreter::tugas::sebut_siapa("future::all", e))?.unwrap_or(Nil);
             hasil.push(cek_gagal_vm(v)?);
         }
-        Ok(Array(Arc::new(Mutex::new(hasil))))
+        Ok(Array(Arc::new(Mutex::new(hasil.into()))))
     });
 
     vm.def("future::race", |a| {

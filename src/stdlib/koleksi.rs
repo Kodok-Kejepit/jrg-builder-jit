@@ -15,7 +15,7 @@ use crate::vm::vm::Vm;
 /// dan tanpa posisinya pembacanya harus menebak yang mana.
 fn arr_ke(v: Option<&VmValue>, f: &str, ke: usize) -> Result<Vec<VmValue>, String> {
     match v {
-        Some(VmValue::Array(a)) => Ok(a.lock().unwrap_or_else(|p| p.into_inner()).clone()),
+        Some(VmValue::Array(a)) => Ok(a.lock().unwrap_or_else(|p| p.into_inner()).to_vec()),
         Some(o) => Err(crate::interpreter::pesan_arg_harus_array(f, ke, &o.type_name_penuh())),
         None => Err(format!("{}: kurang argumen", f)),
     }
@@ -212,7 +212,7 @@ fn daftar_arr(vm: &mut Vm) {
         if kosong {
             return Ok(VmValue::Array(kanan));
         }
-        let mut v = kiri.lock().unwrap().clone();
+        let mut v = kiri.lock().unwrap().to_vec();
         let tambahan = kanan.lock().unwrap().clone();
         v.extend(tambahan);
         Ok(VmValue::array(v))

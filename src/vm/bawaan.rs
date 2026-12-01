@@ -634,7 +634,7 @@ impl Vm {
         }
         self.def("arr::push", |a| match (a.get(0), a.get(1)) {
             (Some(Array(v)), Some(item)) => {
-                let mut isi = v.lock().unwrap().clone();
+                let mut isi = v.lock().unwrap().to_vec();
                 isi.push(item.clone());
                 Ok(VmValue::array(isi))
             }
@@ -647,8 +647,8 @@ impl Vm {
                 // Larik yang dipindahkan ke sini (`a = arr::pop(a)[0]`, `b, x = b.pop()`) cuma dipegang
                 // argumen ini: isinya diambil, bukan disalin utuh — itu yang membuat pop berulang kuadrat.
                 let mut isi = if Arc::strong_count(v) == 1 && Arc::weak_count(v) == 0 {
-                    std::mem::take(&mut *v.lock().unwrap())
-                } else { v.lock().unwrap().clone() };
+                    std::mem::take(&mut **v.lock().unwrap())
+                } else { v.lock().unwrap().to_vec() };
                 let diambil = match isi.pop() {
                     Some(x) => vm_some(x),
                     None    => vm_none(),

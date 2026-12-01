@@ -97,7 +97,7 @@ pub fn tanda_tangan_umum(cc: CallConv, param: &[Type], hasil: Option<Type>) -> S
 pub struct ImporLambat {
     pub langkah: FuncId, pub muat: FuncId, pub buang: FuncId, pub benar: FuncId, pub buka: FuncId,
     pub taruh: FuncId, pub ambil: FuncId, pub simpan: FuncId, pub pola: FuncId, pub payload: FuncId,
-    pub pola_lokal: FuncId, pub payload_lokal: FuncId, pub payload_angka: FuncId, pub pola_pilih: FuncId, pub buka_lokal: FuncId, pub field_lokal: FuncId, pub field_banyak: FuncId, pub metode_tukar: FuncId, pub metode_lokal: FuncId, pub karakter_lokal: FuncId, pub karakter_memo: FuncId, pub panjang_memo: FuncId, pub konteks_mentah: FuncId, pub masuk_ringan: FuncId, pub keluar_ringan: FuncId, pub karakter: FuncId, pub bangun: FuncId, pub baca_pecahan: FuncId, pub jenis_sama: FuncId, pub panjang: FuncId, pub panjang_lokal: FuncId,
+    pub pola_lokal: FuncId, pub payload_lokal: FuncId, pub payload_angka: FuncId, pub pola_pilih: FuncId, pub buka_lokal: FuncId, pub field_lokal: FuncId, pub field_banyak: FuncId, pub metode_tukar: FuncId, pub metode_lokal: FuncId, pub karakter_lokal: FuncId, pub karakter_memo: FuncId, pub panjang_memo: FuncId, pub tandai_larik: FuncId, pub konteks_mentah: FuncId, pub masuk_ringan: FuncId, pub keluar_ringan: FuncId, pub karakter: FuncId, pub bangun: FuncId, pub baca_pecahan: FuncId, pub jenis_sama: FuncId, pub panjang: FuncId, pub panjang_lokal: FuncId,
     pub payload_jenis_sama: FuncId, pub payload_panjang: FuncId, pub keluar_ringan_angka: FuncId, pub teks_bulat: FuncId,
     pub tambah_nilai: FuncId, pub tambah_kanan: FuncId, pub bawaan_sumber: FuncId, pub keluar_ringan_nilai: FuncId, pub ubah_baca: FuncId, pub ubah_tulis: FuncId, pub ubah_tulis_lokal: FuncId, pub ubah_siap: FuncId, pub buka_struktur: FuncId,
     pub iter_ada: FuncId, pub maju: FuncId, pub langkah_cabang: FuncId, pub sebar: FuncId, pub wujud_varian: FuncId,
@@ -378,49 +378,57 @@ fn lanjut_jika(b: &mut FunctionBuilder, benar: Value, lambat: Block) {
     b.switch_to_block(terus);
 }
 
-/// Tembolok penyimpanan larik lokal di satu wilayah (`ok`, penunjuk data, panjang; `true` = sudah ditetapkan
-/// sebelumnya di wilayah ini). `ok` 0 dari jalur lambat situs mana pun yang menyentuhnya.
-pub(super) type TemboLarik = (Variable, Variable, Variable, bool);
+/// Tembolok penyimpanan larik lokal di satu wilayah: `ok` (0 = tidak berlaku, selain itu 1 + penanda jenis isi
+/// `value::JENIS_*`), penunjuk data, panjang. `ok` 0 dari jalur lambat situs mana pun yang menyentuhnya.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Tembo { pub ok: Variable, pub d: Variable, pub n: Variable }
+
+/// Tembolok plus `true` = sudah ditetapkan sebelumnya di wilayah ini.
+pub(super) type TemboLarik = (Tembo, bool);
+
+/// Alamat elemen dan 1 + penanda jenis isi lariknya (seperti `Tembo::ok`).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Elemen { pub el: Value, pub ok: Value }
 
 /// Alamat elemen `a[i]` atas lokal `rel` lewat tata letak yang ditemukan (aturan `norm_indeks`); tiap pemeriksaan
 /// yang gagal lompat ke `lambat`. Cuma penyimpanan milik tunggal (hitungan kuat 1, lemah mentah 1) — yang tidak
-/// dijangkau thread lain, sama dengan `value::tunggal`.
+/// dijangkau thread lain, sama dengan `value::tunggal`. `tandai`: pembantu yang memindai larik berpenanda nol.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn elemen_sebaris(
     b: &mut FunctionBuilder, tl: &super::tata_letak::TataLetak, vm_p: Value, basis: Value, rel: usize, i: Value,
-    lambat: Block, tb: Option<TemboLarik>,
-) -> Value {
+    lambat: Block, tb: Option<TemboLarik>, tandai: Option<FuncRef>,
+) -> Elemen {
     let lanjut_jika = |b: &mut FunctionBuilder, benar: Value| lanjut_jika(b, benar, lambat);
     let ukuran = tl.ukuran as i64;
-    let (data, n) = match tb {
+    let isi = |b: &mut FunctionBuilder, t: &Tembo, (d, n, ok): (Value, Value, Value)| {
+        b.def_var(t.ok, ok);
+        b.def_var(t.d, d);
+        b.def_var(t.n, n);
+    };
+    let (data, n, ok) = match tb {
         // Penyimpanan yang sama sudah diperiksa di wilayah ini (penulisan elemen di tempat tidak mengubahnya).
-        Some((ok, dv, nv, true)) => {
+        Some((t, true)) => {
             let (cepat, penuh, normal) = (b.create_block(), b.create_block(), b.create_block());
-            b.append_block_param(normal, types::I64);
-            b.append_block_param(normal, types::I64);
-            let okv = b.use_var(ok);
+            for _ in 0..3 { b.append_block_param(normal, types::I64); }
+            let okv = b.use_var(t.ok);
             b.ins().brif(okv, cepat, &[], penuh, &[]);
             b.switch_to_block(cepat);
-            let (d, n) = (b.use_var(dv), b.use_var(nv));
-            b.ins().jump(normal, &[d.into(), n.into()]);
+            let x = [b.use_var(t.d), b.use_var(t.n), okv];
+            b.ins().jump(normal, &x.map(|v| v.into()));
             b.switch_to_block(penuh);
-            let (d, n) = periksa_larik(b, tl, vm_p, basis, rel, lambat);
-            let satu = b.ins().iconst(types::I64, 1);
-            b.def_var(ok, satu);
-            b.def_var(dv, d);
-            b.def_var(nv, n);
-            b.ins().jump(normal, &[d.into(), n.into()]);
+            let h = periksa_larik(b, tl, vm_p, basis, rel, lambat, tandai);
+            isi(b, &t, h);
+            b.ins().jump(normal, &[h.0.into(), h.1.into(), h.2.into()]);
             b.switch_to_block(normal);
-            (b.block_params(normal)[0], b.block_params(normal)[1])
+            let p = b.block_params(normal);
+            (p[0], p[1], p[2])
         }
-        Some((ok, dv, nv, false)) => {
-            let (d, n) = periksa_larik(b, tl, vm_p, basis, rel, lambat);
-            let satu = b.ins().iconst(types::I64, 1);
-            b.def_var(ok, satu);
-            b.def_var(dv, d);
-            b.def_var(nv, n);
-            (d, n)
+        Some((t, false)) => {
+            let h = periksa_larik(b, tl, vm_p, basis, rel, lambat, tandai);
+            isi(b, &t, h);
+            h
         }
-        None => periksa_larik(b, tl, vm_p, basis, rel, lambat),
+        None => periksa_larik(b, tl, vm_p, basis, rel, lambat, tandai),
     };
     let negatif = b.ins().icmp_imm_s(IntCC::SignedLessThan, i, 0);
     let dari_belakang = b.ins().iadd(i, n);
@@ -428,30 +436,31 @@ pub(super) fn elemen_sebaris(
     let dalam = b.ins().icmp(IntCC::UnsignedLessThan, j, n);
     lanjut_jika(b, dalam);
     let off = b.ins().imul_imm_s(j, ukuran);
-    b.ins().iadd(data, off)
+    Elemen { el: b.ins().iadd(data, off), ok }
 }
 
-/// Tembolok penyimpanan lokal `a` di wilayah ini: yang sudah ada (`true`), atau tiga variabel baru.
-pub(super) fn tembolok_larik(b: &mut FunctionBuilder, larik_tb: &mut Vec<(usize, Variable, Variable, Variable)>, a: usize) -> TemboLarik {
-    if let Some(&(_, ok, d, n)) = larik_tb.iter().find(|(l, ..)| *l == a) { return (ok, d, n, true); }
-    let (ok, d, n) = (b.declare_var(types::I64), b.declare_var(types::I64), b.declare_var(types::I64));
-    larik_tb.push((a, ok, d, n));
-    (ok, d, n, false)
+/// Tembolok penyimpanan lokal `a` di wilayah ini: yang sudah ada (`true`), atau variabel baru.
+pub(super) fn tembolok_larik(b: &mut FunctionBuilder, larik_tb: &mut Vec<(usize, Tembo)>, a: usize) -> TemboLarik {
+    if let Some(&(_, t)) = larik_tb.iter().find(|(l, ..)| *l == a) { return (t, true); }
+    let mut v = || b.declare_var(types::I64);
+    let t = Tembo { ok: v(), d: v(), n: v() };
+    larik_tb.push((a, t));
+    (t, false)
 }
 
 /// Jalur lambat sebuah situs: penyimpanannya tidak lagi pasti untuk akses berikutnya di wilayah ini.
-pub(super) fn larik_tak_pasti(b: &mut FunctionBuilder, (ok, d, n, _): TemboLarik) {
+pub(super) fn larik_tak_pasti(b: &mut FunctionBuilder, (t, _): TemboLarik) {
     let nol = b.ins().iconst(types::I64, 0);
-    b.def_var(ok, nol);
-    b.def_var(d, nol);
-    b.def_var(n, nol);
+    for v in [t.ok, t.d, t.n] { b.def_var(v, nol); }
 }
 
-/// Penyimpanan larik lokal `rel` (milik tunggal) lewat tata letak: penunjuk data dan panjang `Vec`-nya; tiap
-/// pemeriksaan yang gagal lompat ke `lambat`.
+/// Penyimpanan larik lokal `rel` (milik tunggal) lewat tata letak: penunjuk data, panjang `Vec`-nya dan 1 + penanda
+/// jenis isinya; tiap pemeriksaan yang gagal lompat ke `lambat`. Penanda nol yang belum habis jatah
+/// pindaiannya dipasang lewat `tandai` (sekali per larik, sampai ditulis lewat jalur umum).
 fn periksa_larik(
     b: &mut FunctionBuilder, tl: &super::tata_letak::TataLetak, vm_p: Value, basis: Value, rel: usize, lambat: Block,
-) -> (Value, Value) {
+    tandai: Option<FuncRef>,
+) -> (Value, Value, Value) {
     let fl = MemFlagsData::trusted();
     let lanjut_jika = |b: &mut FunctionBuilder, benar: Value| lanjut_jika(b, benar, lambat);
     let ukuran = tl.ukuran as i64;
@@ -472,10 +481,27 @@ fn periksa_larik(
     let (k1, l1) = (b.ins().icmp_imm_u(IntCC::Equal, kuat, 1), b.ins().icmp_imm_u(IntCC::Equal, lemah, 1));
     let tunggal = b.ins().band(k1, l1);
     lanjut_jika(b, tunggal);
-    let vec = (tl.arc_isi + tl.mutex_isi) as i32;
-    let data = b.ins().load(types::I64, fl, inner, vec + tl.vec_ptr as i32);
-    let n = b.ins().load(types::I64, fl, inner, vec + tl.vec_len as i32);
-    (data, n)
+    let lk = b.ins().iadd_imm_s(inner, (tl.arc_isi + tl.mutex_isi) as i64);
+    let data = b.ins().load(types::I64, fl, lk, tl.vec_ptr as i32);
+    let n = b.ins().load(types::I64, fl, lk, tl.vec_len as i32);
+    let jenis = b.ins().uload8(types::I64, fl, lk, tl.larik_jenis as i32);
+    let Some(tandai) = tandai else { let ok = b.ins().iadd_imm_s(jenis, 1); return (data, n, ok) };
+    let (cek, pindai, selesai) = (b.create_block(), b.create_block(), b.create_block());
+    b.append_block_param(selesai, types::I64);
+    b.set_cold_block(pindai);
+    b.ins().brif(jenis, selesai, &[jenis.into()], cek, &[]);
+    b.switch_to_block(cek);
+    let sudah = b.ins().uload8(types::I64, fl, lk, tl.larik_pindai as i32);
+    let boleh = b.ins().icmp_imm_u(IntCC::UnsignedLessThan, sudah, crate::vm::value::PINDAI_MAKS as i64);
+    b.ins().brif(boleh, pindai, &[], selesai, &[jenis.into()]);
+    b.switch_to_block(pindai);
+    let c = b.ins().call(tandai, &[lk]);
+    let j = b.inst_results(c)[0];
+    b.ins().jump(selesai, &[j.into()]);
+    b.switch_to_block(selesai);
+    let j = b.block_params(selesai)[0];
+    let ok = b.ins().iadd_imm_s(j, 1);
+    (data, n, ok)
 }
 
 /// `a[i]` sebaris (`elemen_sebaris`): bit `i64` elemennya kalau jenisnya yang dispekulasikan, selain itu `lambat`.
@@ -484,28 +510,34 @@ pub(super) fn baca_sebaris(
     b: &mut FunctionBuilder, tl: &super::tata_letak::TataLetak, vm_p: Value, basis: Value, rel: usize, i: Value,
     pecahan: bool, lambat: Block, tb: Option<TemboLarik>,
 ) -> Value {
-    let el = elemen_sebaris(b, tl, vm_p, basis, rel, i, lambat, tb);
-    baca_elemen(b, tl, el, pecahan, lambat)
+    let e = elemen_sebaris(b, tl, vm_p, basis, rel, i, lambat, tb, None);
+    baca_elemen(b, tl, e, pecahan, lambat)
 }
 
-/// Bacaan elemen di alamat `el` (`baca_sebaris` sesudah alamatnya diketahui).
-pub(super) fn baca_elemen(b: &mut FunctionBuilder, tl: &super::tata_letak::TataLetak, el: Value, pecahan: bool, lambat: Block) -> Value {
+/// Bacaan elemen `e` (`baca_sebaris` sesudah alamatnya diketahui). Larik berpenanda jenis yang diminta dibaca tanpa
+/// memeriksa tag (dan bulatnya pasti muat 64 bit).
+pub(super) fn baca_elemen(b: &mut FunctionBuilder, tl: &super::tata_letak::TataLetak, e: Elemen, pecahan: bool, lambat: Block) -> Value {
+    use crate::vm::value::{JENIS_BULAT, JENIS_PECAHAN};
     let fl = MemFlagsData::trusted();
-    let lanjut_jika = |b: &mut FunctionBuilder, benar: Value| lanjut_jika(b, benar, lambat);
+    let el = e.el;
+    let isi = if pecahan { tl.isi_float } else { tl.isi_int } as i32;
+    let (periksa, baca) = (b.create_block(), b.create_block());
+    let pasti = b.ins().icmp_imm_u(IntCC::Equal, e.ok, 1 + if pecahan { JENIS_PECAHAN } else { JENIS_BULAT } as i64);
+    b.ins().brif(pasti, baca, &[], periksa, &[]);
+    b.switch_to_block(periksa);
     let tag = b.ins().uload8(types::I64, fl, el, tl.tag as i32);
-    if pecahan {
-        let cocok = b.ins().icmp_imm_u(IntCC::Equal, tag, tl.tag_float as i64);
-        lanjut_jika(b, cocok);
-        return b.ins().load(types::I64, fl, el, tl.isi_float as i32);
+    let cocok = b.ins().icmp_imm_u(IntCC::Equal, tag, if pecahan { tl.tag_float } else { tl.tag_int } as i64);
+    lanjut_jika(b, cocok, lambat);
+    if !pecahan {
+        let lo = b.ins().load(types::I64, fl, el, isi);
+        let hi = b.ins().load(types::I64, fl, el, isi + 8);
+        let tanda = b.ins().sshr_imm_u(lo, 63);
+        let muat = b.ins().icmp(IntCC::Equal, hi, tanda);
+        lanjut_jika(b, muat, lambat);
     }
-    let cocok = b.ins().icmp_imm_u(IntCC::Equal, tag, tl.tag_int as i64);
-    lanjut_jika(b, cocok);
-    let lo = b.ins().load(types::I64, fl, el, tl.isi_int as i32);
-    let hi = b.ins().load(types::I64, fl, el, tl.isi_int as i32 + 8);
-    let tanda = b.ins().sshr_imm_u(lo, 63);
-    let muat = b.ins().icmp(IntCC::Equal, hi, tanda);
-    lanjut_jika(b, muat);
-    lo
+    b.ins().jump(baca, &[]);
+    b.switch_to_block(baca);
+    b.ins().load(types::I64, fl, el, isi)
 }
 
 /// `a[i] = v` sebaris untuk `v` bulat (1), bool (2) atau pecahan (5): elemen lama harus `Nil`/`Bool`/`Int`/`Float`
@@ -515,18 +547,41 @@ pub(super) fn tulis_sebaris(
     b: &mut FunctionBuilder, tl: &super::tata_letak::TataLetak, vm_p: Value, basis: Value, rel: usize, i: Value,
     v: Value, kode: i64, lambat: Block, tb: Option<TemboLarik>,
 ) {
-    let el = elemen_sebaris(b, tl, vm_p, basis, rel, i, lambat, tb);
+    let e = elemen_sebaris(b, tl, vm_p, basis, rel, i, lambat, tb, None);
     let nol = b.ins().iconst(types::I64, 0);
-    tulis_elemen(b, tl, el, v, kode, lambat, nol);
+    tulis_elemen(b, tl, e, v, kode, lambat, nol);
 }
 
-/// Tulisan elemen di alamat `el` (`tulis_sebaris` sesudah alamatnya diketahui); `skalar` bukan nol = isi lamanya sudah
-/// pasti skalar (baru dibaca/ditulis sebaris), jadi tidak diperiksa lagi.
+/// Tulisan elemen `e` (`tulis_sebaris` sesudah alamatnya diketahui); `skalar` bukan nol = isi lamanya sudah pasti
+/// skalar (baru dibaca/ditulis sebaris), jadi tidak diperiksa lagi. Larik berpenanda jenis `v` cuma ditimpa isinya
+/// (tag dan penandanya tetap); larik berpenanda jenis lain lewat `lambat` (yang menolkan penandanya).
 pub(super) fn tulis_elemen(
-    b: &mut FunctionBuilder, tl: &super::tata_letak::TataLetak, el: Value, v: Value, kode: i64, lambat: Block, skalar: Value,
+    b: &mut FunctionBuilder, tl: &super::tata_letak::TataLetak, e: Elemen, v: Value, kode: i64, lambat: Block, skalar: Value,
 ) {
+    use crate::vm::value::{JENIS_BULAT, JENIS_PECAHAN};
     let fl = MemFlagsData::trusted();
-    let (cek, tulis) = (b.create_block(), b.create_block());
+    let el = e.el;
+    let isi_saja = |b: &mut FunctionBuilder| match kode {
+        1 => {
+            b.ins().store(fl, v, el, tl.isi_int as i32);
+            let tanda = b.ins().sshr_imm_u(v, 63);
+            b.ins().store(fl, tanda, el, tl.isi_int as i32 + 8);
+        }
+        _ => { b.ins().store(fl, v, el, tl.isi_float as i32); }
+    };
+    let (cek, tulis, selesai) = (b.create_block(), b.create_block(), b.create_block());
+    let sejenis = match kode { 1 => Some(JENIS_BULAT), 5 => Some(JENIS_PECAHAN), _ => None };
+    if let Some(k) = sejenis {
+        let (cepat, umum) = (b.create_block(), b.create_block());
+        let sama = b.ins().icmp_imm_u(IntCC::Equal, e.ok, 1 + k as i64);
+        b.ins().brif(sama, cepat, &[], umum, &[]);
+        b.switch_to_block(cepat);
+        isi_saja(b);
+        b.ins().jump(selesai, &[]);
+        b.switch_to_block(umum);
+    }
+    let tanpa_penanda = b.ins().icmp_imm_u(IntCC::Equal, e.ok, 1);
+    lanjut_jika(b, tanpa_penanda, lambat);
     b.ins().brif(skalar, tulis, &[], cek, &[]);
     b.switch_to_block(cek);
     let tag = b.ins().uload8(types::I64, fl, el, tl.tag as i32);
@@ -538,13 +593,8 @@ pub(super) fn tulis_elemen(
     b.ins().brif(lepas_bebas, tulis, &[], lambat, &[]);
     b.switch_to_block(tulis);
     let tag_baru = match kode {
-        1 => {
-            b.ins().store(fl, v, el, tl.isi_int as i32);
-            let tanda = b.ins().sshr_imm_u(v, 63);
-            b.ins().store(fl, tanda, el, tl.isi_int as i32 + 8);
-            tl.tag_int
-        }
-        5 => { b.ins().store(fl, v, el, tl.isi_float as i32); tl.tag_float }
+        1 => { isi_saja(b); tl.tag_int }
+        5 => { isi_saja(b); tl.tag_float }
         _ => {
             // `istore8` menuntut nilai paling sedikit 16 bit; hasil `icmp` cuma `i8`.
             let bit = b.ins().icmp_imm_u(IntCC::NotEqual, v, 0);
@@ -553,8 +603,10 @@ pub(super) fn tulis_elemen(
             tl.tag_bool
         }
     };
-    let t = b.ins().iconst(types::I8, tag_baru as i64);
-    b.ins().store(fl, t, el, tl.tag as i32);
+    let tg = b.ins().iconst(types::I8, tag_baru as i64);
+    b.ins().store(fl, tg, el, tl.tag as i32);
+    b.ins().jump(selesai, &[]);
+    b.switch_to_block(selesai);
 }
 
 fn keluar_deopt(b: &mut FunctionBuilder, k: &Keluar, var: &[Variable], ip: usize, jenis: &[Jenis]) {
@@ -1091,7 +1143,7 @@ pub fn turunkan(
     // Field lokal yang sudah dibaca sebagai angka di blok ini: (lokal, nama, privat, jenis) → variabelnya.
     let mut cse: Vec<((usize, u32, bool, i32), Variable)> = Vec::new();
     // Penyimpanan larik lokal yang sudah diperiksa di wilayah ini (`TemboLarik` tanpa bendera): lokal, ok, data, panjang.
-    let mut larik_tb: Vec<(usize, Variable, Variable, Variable)> = Vec::new();
+    let mut larik_tb: Vec<(usize, Tembo)> = Vec::new();
     // Bacaan yang sudah diambil `field_lokal_banyak` di blok ini: kunci → (berhasil, isi).
     let mut tunggu: Vec<((usize, u32, bool, i32), Variable, Variable)> = Vec::new();
     // `BuildStruct` di `ip` dari angka native yang langsung disimpan ke lokal: field-nya mengisi `cse`.
