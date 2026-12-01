@@ -318,7 +318,13 @@ impl Pembangun<'_> {
                 self.beku = true;
                 match j {
                     Jenis::Salinan(l) if basi(self, l as usize) => {}
-                    Jenis::Salinan(l) => self.dorong(b, Inst::Muat { lokal: l as usize, ke: p, pindah: false }),
+                    Jenis::Salinan(l) => {
+                        // Argumen `Call` yang satu-satunya salinan atas lokal yang mati sesudahnya: dipindah, tanpa klon.
+                        let satu = self.keadaan(ip).iter().filter(|x| **x == Jenis::Salinan(l)).count() == 1;
+                        let pindah = satu && self.f.chunk.code[ip].op == crate::vm::opcode::OpCode::Call
+                            && crate::jit::turun::mati_sesudah(self.f, self.r, ip, l as usize);
+                        self.dorong(b, Inst::Muat { lokal: l as usize, ke: p, pindah });
+                    }
                     _ if basi(self, p) => {}
                     j => {
                         let k = j.konstanta().ok_or("wujud bukan salinan atau konstanta")? as usize;
