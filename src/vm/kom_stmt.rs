@@ -17,10 +17,14 @@ impl Compiler {
             Stmt::Let(ls) => {
                 match &ls.pattern {
                     // Bentuk biasa: satu nama.
-                    Pattern::Ident { name, .. } if ident_varian_unit(name).is_none() => {
+                    Pattern::Ident { name, is_mut, .. } if ident_varian_unit(name).is_none() => {
                         self.compile_value_expr(&ls.init)?;
                         let name = pat_name(&ls.pattern);
                         self.define_local(&name);
+                        if let (false, false, false, Expr::Literal(lit @ (LitKind::Int(_) | LitKind::Float(_) | LitKind::Bool(_)), _))
+                            = (ls.is_mut, *is_mut, ls.ownership.is_some(), ls.init.as_ref()) {
+                            if let Some(l) = self.locals.last_mut() { l.konst = Some(lit.clone()); }
+                        }
                     }
                     Pattern::Wildcard(_) => {
                         self.compile_value_expr(&ls.init)?;
@@ -460,7 +464,7 @@ impl Compiler {
                 c.scope_depth = 1;
                 for (name, _) in &captures {
                     let slot = c.locals.len();
-                    c.locals.push(Local { name: name.clone(), depth: 1, slot });
+                    c.locals.push(Local { name: name.clone(), depth: 1, slot, konst: None });
                 }
                 c.compile_block_stmts(&ss.body)?;
                 c.chunk.emit(OpCode::ReturnNil);

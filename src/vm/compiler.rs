@@ -187,6 +187,9 @@ pub(crate) struct Local {
     /// Indeks stack SESUNGGUHNYA (relatif frame), bukan sekadar posisi di
     /// `locals`.
     pub(crate) slot: usize,
+    /// `let` (bukan `mut`) yang diikat ke literal bulat/pecahan/bool: bacaannya dipancarkan sebagai literal itu
+    /// (nilainya tetap disimpan di slot untuk tangkapan closure), jadi JIT melihat konstanta, bukan lokal.
+    pub(crate) konst: Option<crate::parser::ast::LitKind>,
 }
 
 /// Satu tangkapan closure, dari sisi compiler: namanya (untuk resolusi di
@@ -1103,7 +1106,7 @@ impl Compiler {
         for p in &fd.params {
             let name = param_name(p);
             let slot = c.locals.len();
-            c.locals.push(Local { name, depth: 1, slot });
+            c.locals.push(Local { name, depth: 1, slot, konst: None });
         }
 
         // Compile body
@@ -1237,7 +1240,7 @@ impl Compiler {
             c.saudara = self.saudara.clone();
             for p in &fd.params {
                 let slot = c.locals.len();
-                c.locals.push(Local { name: param_name(p), depth: 1, slot });
+                c.locals.push(Local { name: param_name(p), depth: 1, slot, konst: None });
             }
             Compiler::isi_badan_fn(&mut c, fd)?;
             let fn_val = pasang_param(VmFunction::new(&fd.name, arity_u8(fd.params.len())?, c.chunk), fd);
@@ -1402,7 +1405,7 @@ impl Compiler {
 
     pub(crate) fn define_local(&mut self, name: &str) {
         let slot = self.locals.len() + self.temps;
-        self.locals.push(Local { name: name.to_string(), depth: self.scope_depth, slot });
+        self.locals.push(Local { name: name.to_string(), depth: self.scope_depth, slot, konst: None });
     }
 
     /// Kompilasi `f` sementara menganggap ada `n` nilai sementara tambahan
@@ -1521,6 +1524,11 @@ impl Compiler {
                 it::pesan_tugas_tanpa_deklarasi(name, saran.as_deref())
             }
         }
+    }
+
+    /// Literal sebuah `let` konstan yang terlihat dengan nama ini (`Local::konst`).
+    pub(crate) fn konst_local(&self, name: &str) -> Option<crate::parser::ast::LitKind> {
+        self.locals.iter().rev().find(|l| l.name == name).and_then(|l| l.konst.clone())
     }
 
     pub(crate) fn resolve_local(&self, name: &str) -> Option<usize> {

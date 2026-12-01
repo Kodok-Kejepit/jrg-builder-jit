@@ -245,6 +245,7 @@ impl Compiler {
                         self.periksa_isi(name);
                         return Ok(());
                     }
+                    if let Some(lit) = self.konst_local(name) { return self.compile_lit(&lit); }
                     self.chunk.emit_arg(OpCode::LoadLocal, slot as u32);
                     self.periksa_isi(name);
                 } else if let Some(ui) = self.resolve_upval(name) {
@@ -544,7 +545,7 @@ impl Compiler {
                 c.scope_depth = 1;
                 for p in params {
                     let slot = c.locals.len();
-                    c.locals.push(Local { name: param_name(p), depth: 1, slot });
+                    c.locals.push(Local { name: param_name(p), depth: 1, slot, konst: None });
                 }
                 // Badan closure diresolusi terhadap: lokalnya sendiri dulu
                 // (parameter + `let` di dalam, jadi bayangan tetap menang),

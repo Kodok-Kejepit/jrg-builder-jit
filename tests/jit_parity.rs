@@ -5137,3 +5137,59 @@ fn jir_larik_berpenanda_sama_dengan_vm() {
     }
     sama_dengan_interpreter(JIR_PENANDA);
 }
+
+/// `let` konstan dibaca sebagai literalnya (`Local::konst`): pembagi di loop OSR, bayangan, tangkapan closure,
+/// `let mut`, dan slot yang dipakai ulang lokal lain.
+const JIR_LET_KONSTAN: &str = r#"package main
+
+fn bagi(xs, d) {
+    var t = 0
+    for _, x in xs { t = t + x % d + x / d }
+    return t
+}
+
+pub fn main() {
+    let buckets: int = 64
+    let f: float = 0.5
+    let b = true
+    var t = 0
+    var s = 0.0
+    for r in -3000..3000 {
+        t = t + r % buckets + r / buckets
+        if b { s = s + f * (r as float) }
+    }
+    wok(t, s)
+    // Dibayangi, ditangkap closure, dan `let mut`.
+    let k = 7
+    let g = |x| x % k
+    {
+        let k = 9
+        wok(k, g(20))
+    }
+    let mut m = 5
+    m = m + 1
+    wok(k, m, g(30), bagi([100, -100, 7], k))
+    // Slot dipakai ulang oleh lokal lain di blok berikutnya.
+    {
+        let a = 3
+        wok(a * 2)
+    }
+    {
+        let c = [1, 2, 3]
+        wok(c)
+    }
+    let big = 170141183460469231731687303715884105727
+    wok(big - 1, buckets)
+}
+"#;
+
+#[test]
+fn let_konstan_sama_dengan_vm() {
+    let v = jalankan(JIR_LET_KONSTAN, &["--vm"], &[]);
+    assert!(v.sukses, "{}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..]] {
+        let j = jalankan(JIR_LET_KONSTAN, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(JIR_LET_KONSTAN);
+}
