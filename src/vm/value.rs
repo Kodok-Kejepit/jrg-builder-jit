@@ -755,9 +755,11 @@ impl VmValue {
         if let VmValue::Str(mut a) = self {
             use std::fmt::Write;
             // Tampilan teks adalah isinya sendiri: disalin langsung, tanpa mesin `fmt`.
+            // Milik tunggal lewat `tunggal` (tanpa `compare_exchange`); yang dipegang bersama disalin `make_mut`.
+            let s = if tunggal(&mut a).is_some() { tunggal(&mut a).expect("baru diperiksa") } else { Arc::make_mut(&mut a) };
             match rhs {
-                VmValue::Str(r) => Arc::make_mut(&mut a).push_str(r),
-                _ => write!(Arc::make_mut(&mut a), "{}", rhs).expect("Display VmValue tidak boleh gagal"),
+                VmValue::Str(r) => s.push_str(r),
+                _ => write!(s, "{}", rhs).expect("Display VmValue tidak boleh gagal"),
             }
             return Ok(VmValue::Str(a));
         }
