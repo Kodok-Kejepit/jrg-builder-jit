@@ -1468,6 +1468,10 @@ impl Pembangun<'_> {
         for l in 0..a {
             if baca_semua || ditulis.as_ref().is_none_or(|d| d.contains(&l)) { self.wujudkan(b, l + geser); }
         }
+        // Argumen milik VM (juga salinan lokal yang baru diwujudkan) dilepas saat callee kembali, seperti `Return` VM
+        // memotong bingkainya: teksnya tidak tertahan di posisi itu sampai ditimpa.
+        let lepas: Vec<usize> = (geser..t).filter(|&p| !self.bayang.contains_key(&p) && (s.get(p) == Some(&Jenis::Nilai)
+            || self.r.wujud[ip].iter().any(|(q, j)| *q == p && matches!(j, Jenis::Salinan(_))))).collect();
         // Konstanta bulat callee (indeks `Baca` atas tuple maya).
         let konst_callee: std::collections::HashMap<Nilai, i64> = c.blok.iter().flat_map(|b| &b.inst)
             .filter_map(|i| match i { Inst::KonstI { hasil, nilai } => Some((*hasil, *nilai)), _ => None }).collect();
@@ -1695,12 +1699,18 @@ impl Pembangun<'_> {
                     }
                     Akhir::Keluar { keadaan: kk }
                 }
-                Akhir::Kembali { nilai, .. } => Akhir::Lompat { ke: lanjut, args: vec![nv(nilai)] },
-                Akhir::KembaliNilai { .. } if kembali_lebar.is_some() =>
-                    Akhir::Lompat { ke: lanjut, args: vec![nv(kembali_lebar.expect("diperiksa"))] },
+                Akhir::Kembali { nilai, .. } => {
+                    inst.extend(lepas.iter().map(|&pos| Inst::Buang { pos }));
+                    Akhir::Lompat { ke: lanjut, args: vec![nv(nilai)] }
+                }
+                Akhir::KembaliNilai { .. } if kembali_lebar.is_some() => {
+                    inst.extend(lepas.iter().map(|&pos| Inst::Buang { pos }));
+                    Akhir::Lompat { ke: lanjut, args: vec![nv(kembali_lebar.expect("diperiksa"))] }
+                }
                 // Hasil milik VM: ke posisi fungsinya, seperti `Return` VM.
                 Akhir::KembaliNilai { bayang, .. } if kembalian.is_some() && bayang.is_some() => {
                     let by = bayang.expect("diperiksa");
+                    inst.extend(lepas.iter().map(|&pos| Inst::Buang { pos }));
                     Akhir::Lompat { ke: lanjut, args: by.isi.iter().map(|v| nv(*v)).collect() }
                 }
                 Akhir::KembaliNilai { pos, .. } => {
@@ -1713,6 +1723,7 @@ impl Pembangun<'_> {
                         inst.push(Inst::Wujud(self.maya_dari(pos + geser, x)));
                     }
                     inst.push(Inst::Pindah { dari: pos + geser, ke: geser - 1 });
+                    inst.extend(lepas.iter().filter(|&&p| p != pos + geser).map(|&pos| Inst::Buang { pos }));
                     Akhir::Lompat { ke: lanjut, args: Vec::new() }
                 }
                 lain => return Err(format!("akhir callee tak bisa disisipkan: {lain:?}")),
