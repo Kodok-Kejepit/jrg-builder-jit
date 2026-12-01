@@ -82,11 +82,12 @@ pub(crate) mod inti {
     /// membangun gigabita dari masukan sekilobita dan prosesnya mati (`memory allocation .. failed`).
     /// Penggantiannya algoritma `str::replace` sendiri (`match_indices`), ditulis ke `o`.
     pub fn replace_ke(s: &str, dari: &str, ke: &str, o: &mut String) -> Result<(), String> {
-        let mut cs = dari.chars();
-        let satu = match (cs.next(), cs.next()) { (Some(c), None) => Some(c), _ => None };
+        // Pola satu byte selalu ASCII, jadi memecah di byte itu tetap menjaga UTF-8.
+        let satu = (dari.len() == 1).then(|| dari.as_bytes()[0]);
+        let mut ukuran = s.len();
         if ke.len() > dari.len() {
             let n = match satu {
-                Some(c) => s.matches(c).count(),
+                Some(d) => s.bytes().filter(|&b| b == d).count(),
                 None if dari.is_empty() => s.chars().count() + 1,
                 None => s.matches(dari).count(),
             } as i128;
@@ -94,14 +95,22 @@ pub(crate) mod inti {
             if total > crate::interpreter::MAKS_TEKS_HASIL {
                 return Err(crate::interpreter::pesan_ganti_kegedean("str::replace", n, ke.chars().count(), total));
             }
+            ukuran = total as usize;
         }
-        o.reserve(s.len());
+        o.reserve(ukuran);
+        if let Some(d) = satu {
+            // Aman: cuma byte utuh `s` dan `ke` yang ditulis, dipecah di byte ASCII.
+            let v = unsafe { o.as_mut_vec() };
+            for &b in s.as_bytes() {
+                if b == d { v.extend_from_slice(ke.as_bytes()) } else { v.push(b) }
+            }
+            return Ok(());
+        }
         let mut akhir = 0;
-        let mut ganti = |i: usize, n: usize, o: &mut String| { o.push_str(&s[akhir..i]); o.push_str(ke); akhir = i + n; };
-        // Pola satu karakter lewat pencari karakter (memchr), seperti jalur cepat `str::replace` std.
-        match satu {
-            Some(c) => for (i, _) in s.match_indices(c) { ganti(i, dari.len(), o) },
-            None => for (i, _) in s.match_indices(dari) { ganti(i, dari.len(), o) },
+        for (i, m) in s.match_indices(dari) {
+            o.push_str(&s[akhir..i]);
+            o.push_str(ke);
+            akhir = i + m.len();
         }
         o.push_str(&s[akhir..]);
         Ok(())
