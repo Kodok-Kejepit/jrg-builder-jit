@@ -975,13 +975,13 @@ pub extern "C" fn tambah_kanan(ip: i64, jenis: *const Jenis, t: i64, nilai: *con
             Some(VmValue::Str(k)) => s.push_str(k),
             Some(_) => unreachable!("konstanta kanan selalu teks (`kanan_teks`)"),
         };
-        match Arc::get_mut(a) {
+        match crate::vm::value::tunggal(a) {
             Some(s) => tulis(s),
             None => {
                 // Kotak dan buffer cadangan dipakai ulang kalau ada (isinya dikosongkan, kapasitasnya tetap).
                 let mut baru = crate::vm::value::CADANGAN_TEKS.with(|c| c.borrow_mut().pop())
                     .unwrap_or_else(|| Arc::new(String::with_capacity(a.len() * 2 + 24)));
-                let s = Arc::get_mut(&mut baru).expect("cadangan teks milik tunggal");
+                let s = crate::vm::value::tunggal(&mut baru).expect("cadangan teks milik tunggal");
                 s.clear();
                 s.push_str(a);
                 tulis(s);

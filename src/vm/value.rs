@@ -555,7 +555,7 @@ impl VmValue {
         let s = s.into();
         match CADANGAN_TEKS.with(|c| c.borrow_mut().pop()) {
             Some(mut a) => {
-                *Arc::get_mut(&mut a).expect("cadangan teks milik tunggal") = s;
+                *tunggal(&mut a).expect("cadangan teks milik tunggal") = s;
                 VmValue::Str(a)
             }
             None => VmValue::Str(Arc::new(s)),
@@ -565,7 +565,7 @@ impl VmValue {
     /// hasil `str_ops::inti::*_ke` tanpa alokasi baru. Galat `f` melepas kotaknya biasa.
     pub fn str_tulis<E>(f: impl FnOnce(&mut String) -> Result<(), E>) -> Result<Self, E> {
         let mut a = CADANGAN_TEKS.with(|c| c.borrow_mut().pop()).unwrap_or_default();
-        let s = Arc::get_mut(&mut a).expect("cadangan teks milik tunggal");
+        let s = tunggal(&mut a).expect("cadangan teks milik tunggal");
         s.clear();
         f(s)?;
         Ok(VmValue::Str(a))
