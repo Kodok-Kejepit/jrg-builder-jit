@@ -398,7 +398,6 @@ pub(super) fn elemen_sebaris(
     b: &mut FunctionBuilder, tl: &super::tata_letak::TataLetak, vm_p: Value, basis: Value, rel: usize, i: Value,
     lambat: Block, tb: Option<TemboLarik>, tandai: Option<FuncRef>,
 ) -> Elemen {
-    let lanjut_jika = |b: &mut FunctionBuilder, benar: Value| lanjut_jika(b, benar, lambat);
     let ukuran = tl.ukuran as i64;
     let isi = |b: &mut FunctionBuilder, t: &Tembo, (d, n, ok): (Value, Value, Value)| {
         b.def_var(t.ok, ok);
@@ -430,11 +429,18 @@ pub(super) fn elemen_sebaris(
         }
         None => periksa_larik(b, tl, vm_p, basis, rel, lambat, tandai),
     };
-    let negatif = b.ins().icmp_imm_s(IntCC::SignedLessThan, i, 0);
-    let dari_belakang = b.ins().iadd(i, n);
-    let j = b.ins().select(negatif, dari_belakang, i);
+    // `0 <= i < n` sekali bandingan tak bertanda; indeks negatif (dari belakang) dinormalkan di blok dingin.
+    let (belakang, sah) = (b.create_block(), b.create_block());
+    b.append_block_param(sah, types::I64);
+    b.set_cold_block(belakang);
+    let dalam = b.ins().icmp(IntCC::UnsignedLessThan, i, n);
+    b.ins().brif(dalam, sah, &[i.into()], belakang, &[]);
+    b.switch_to_block(belakang);
+    let j = b.ins().iadd(i, n);
     let dalam = b.ins().icmp(IntCC::UnsignedLessThan, j, n);
-    lanjut_jika(b, dalam);
+    b.ins().brif(dalam, sah, &[j.into()], lambat, &[]);
+    b.switch_to_block(sah);
+    let j = b.block_params(sah)[0];
     let off = b.ins().imul_imm_s(j, ukuran);
     Elemen { el: b.ins().iadd(data, off), ok }
 }

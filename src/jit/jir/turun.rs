@@ -415,6 +415,15 @@ impl Penurun<'_, '_> {
         let ya = self.b.ins().band(pangkat, positif);
         self.b.ins().brif(ya, cepat, &[], lambat, &[]);
         self.b.switch_to_block(cepat);
+        // `x >= 0` (yang biasa): cukup topeng/geser; negatif di blok dingin.
+        let (bukan_negatif, negatif) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(negatif);
+        let neg = self.b.ins().icmp_imm_s(IntCC::SignedLessThan, x, 0);
+        self.b.ins().brif(neg, negatif, &[], bukan_negatif, &[]);
+        self.b.switch_to_block(bukan_negatif);
+        let h = if sisa { self.b.ins().band(x, topeng) } else { let k = self.b.ins().ctz(d); self.b.ins().ushr(x, k) };
+        self.b.ins().jump(selesai, &[h.into()]);
+        self.b.switch_to_block(negatif);
         // Bilangan negatif digeser `d - 1` dulu, jadi hasilnya terpotong ke nol seperti `sdiv`/`srem`.
         let tanda = self.b.ins().sshr_imm_u(x, 63);
         let geser = self.b.ins().band(tanda, topeng);
