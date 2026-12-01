@@ -238,7 +238,7 @@ impl Vm {
         }
     }
 
-    fn mungkin_punya_hook(v: &VmValue) -> bool {
+    pub(crate) fn mungkin_punya_hook(v: &VmValue) -> bool {
         matches!(v, VmValue::Map(_) | VmValue::Array(_) | VmValue::Tuple(_))
     }
 

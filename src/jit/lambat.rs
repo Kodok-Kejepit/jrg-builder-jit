@@ -778,7 +778,7 @@ pub extern "C" fn bawaan(ip: i64, jenis: *const Jenis, t: i64, argc: i64, nilai:
     // Bawaan murni (tanpa layanan khusus, bukan cetak) dengan jumlah argumen yang sah: dipanggil langsung atas
     // argumennya di stack VM, tanpa `Vec` per panggilan. Selebihnya — termasuk aritas salah, yang kalimatnya
     // lahir di `panggil_native` — lewat pintu umum.
-    if tetap_polos || polos_untuk(f, argc) {
+    if tetap_polos || polos_untuk(f, argc) || cetak_polos(vm, basis, jenis, t, argc, f) {
         for i in t - argc..t {
             if let Some(v) = nilai_skalar(jenis[i], nilai[i]) { timpa(sediakan(vm, basis, i), v); }
         }
@@ -885,6 +885,15 @@ pub const BAWAAN_POLOS: i64 = 1 << 32;
 fn polos_untuk(f: crate::vm::value::VmNativeFn, argc: usize) -> bool {
     crate::vm::info_native::info(f).is_none_or(|i| i.khusus.is_none() && !i.cetak
         && i.maks.is_none_or(|m| argc <= m) && i.min.is_none_or(|m| argc >= m))
+}
+
+/// Bawaan cetak tanpa layanan khusus, aritas sah, dan tanpa argumen yang mungkin ber-hook `to_string`
+/// (`Vm::mungkin_punya_hook`): `panggil_native` tidak akan mengubah apa pun, jadi jalur polos setara.
+fn cetak_polos(vm: &Vm, basis: usize, jenis: &[Jenis], t: usize, argc: usize, f: crate::vm::value::VmNativeFn) -> bool {
+    crate::vm::info_native::info(f).is_some_and(|i| i.cetak && i.khusus.is_none()
+        && i.maks.is_none_or(|m| argc <= m) && i.min.is_none_or(|m| argc >= m))
+        && (t - argc..t).all(|k| jenis[k].skalar()
+            || vm.stack.get(basis + k).is_none_or(|v| !Vm::mungkin_punya_hook(v)))
 }
 
 /// Situs `bawaan` atas `f` (alamat) dengan `argc` argumen yang selalu lewat jalur polos: bukan kandidat
