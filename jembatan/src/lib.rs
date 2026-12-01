@@ -351,7 +351,7 @@ unsafe fn ke_any(akar: &VmValue, k: &Kait) -> KotakAny {
             VmValue::Rune(c) => kotak(4, *c as u64, 0),
             VmValue::Str(s) => { let (p, n) = bocorkan(s); kotak(5, p, n) }
             VmValue::Array(a) => {
-                let isi = a.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                let isi = a.lock().unwrap_or_else(|p| p.into_inner()).to_vec();
                 let buf = (k.alloc)((isi.len().max(1) * 24) as i64, 8) as *mut KotakAny;
                 tumpuk.push(Tulis::Arr(isi, buf, 0));
                 return None;
