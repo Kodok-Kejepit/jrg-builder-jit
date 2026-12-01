@@ -5187,7 +5187,7 @@ fn jir_batas_bawah_sama_dengan_vm() {
 
 /// Kasus dasar callee bulat diperiksa pemanggil (`Dasar`): mengembalikan konstanta, parameter kedua, `==`/`<=`/`<`,
 /// callee dengan dua penjaga (cuma yang pertama dipakai), dan rekursi dalam.
-const JIR_DASAR: &str = r#"package main
+const JIR_KASUS_DASAR: &str = r#"package main
 
 fn hitung(n: int, acc: int) -> int {
     if n == 0 { return 7 }
@@ -5220,11 +5220,11 @@ pub fn main() {
 
 #[test]
 fn jir_kasus_dasar_sama_dengan_vm() {
-    let v = jalankan(JIR_DASAR, &["--vm"], &[]);
+    let v = jalankan(JIR_KASUS_DASAR, &["--vm"], &[]);
     assert!(v.sukses, "{}{}", v.stdout, v.stderr);
     for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..]] {
-        let j = jalankan(JIR_DASAR, &["--jit"], env);
+        let j = jalankan(JIR_KASUS_DASAR, &["--jit"], env);
         assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
     }
-    sama_dengan_interpreter(JIR_DASAR);
+    sama_dengan_interpreter(JIR_KASUS_DASAR);
 }
