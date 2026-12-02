@@ -962,10 +962,9 @@ fn tulis_desimal(s: &mut String, n: i64) {
     crate::vm::bawaan::tulis_bulat(unsafe { s.as_mut_vec() }, n)
 }
 
-/// `+` dengan operand kanan belum ditulis (`jir::Kanan`: 0 = `str(x)` atas bulat, 1 = konstanta teks di `x`). Kiri
-/// teks: disambung di tempat (aturan `tambah_milik`), yang dipegang bersama disalin sekali dengan ruang lebih;
-/// selain itu operand kanannya ditulis dulu, lalu `tambah_nilai`. `kiri` bukan 0: kiri konstanta teks yang belum
-/// ditulis (`jir::Inst::BinerVm`), hasilnya dibangun di kotak cadangan tanpa klon konstantanya.
+/// `+` dengan operand kanan belum ditulis (`jir::Kanan`: 0 = `str(x)` atas bulat, 1 = konstanta teks di `x`). Kiri teks:
+/// disambung di tempat (aturan `tambah_milik`), bersama = disalin sekali; `kiri` bukan 0 = konstanta teks belum ditulis,
+/// hasil dibangun di kotak cadangan tanpa klonnya. Selain itu kanan ditulis dulu, lalu `tambah_nilai`.
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn tambah_kanan(ip: i64, jenis: *const Jenis, t: i64, nilai: *const i64, kode: i64, x: i64, kiri: i64) -> i32 {
     let (vm, basis) = konteks();

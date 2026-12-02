@@ -145,9 +145,8 @@ pub enum Inst {
     /// lokal (`pos << 1`) atau konstanta (`alamat | 1`), tidak disalin ke posisinya (`lambat::bawaan_sumber`).
     Bawaan { ip: usize, jenis: i64, t: usize, argc: i64, fungsi: i64, isi: Vec<(usize, Nilai)>, taruh: Vec<(usize, i64)>, sumber: Vec<i64> },
     /// Operator atas dua operand yang bukan dua angka native (`lambat::biner`, `tambah_nilai` untuk `+`): hasil
-    /// aritmetika milik VM, hasil banding 0/1 di `hasil`; galat = `GAGAL`.
-    /// `kanan`: operand kanan `+` yang belum ditulis ke stack VM (`lambat::tambah_kanan`); `kiri` bukan 0: alamat
-    /// konstanta teks kiri yang juga belum ditulis.
+    /// aritmetika milik VM, hasil banding 0/1 di `hasil`; galat = `GAGAL`. `kanan`/`kiri` (bukan 0): operand `+`
+    /// yang belum ditulis ke stack VM — kanan `str(n)`/konstanta, kiri alamat konstanta teks (`lambat::tambah_kanan`).
     BinerVm { hasil: Option<Nilai>, tambah: bool, ip: usize, jenis: i64, t: usize, isi: Vec<(usize, Nilai)>, taruh: Vec<(usize, i64)>, kanan: Option<Kanan>, kiri: i64 },
     /// Tangkapan ke-`idx` ke posisi `ke` (`lambat::muat_upval`); bukan closure = deopt.
     MuatUpval { idx: usize, ke: usize, jaga: Jaga },
