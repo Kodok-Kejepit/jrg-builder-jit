@@ -422,6 +422,8 @@ pub extern "C" fn panjang(p: i64, keluar: *mut i64) -> i32 {
 pub extern "C" fn panjang_lokal(slot: i64, keluar: *mut i64) -> i32 {
     let (vm, basis) = konteks();
     let n = match vm.stack.get(basis + slot as usize) {
+        // Teks (yang tersering) tanpa dispatch `vm_len`; aturannya sama (`jumlah_karakter`).
+        Some(VmValue::Str(s)) => Ok(crate::vm::value::jumlah_karakter(s)),
         Some(VmValue::Cell(c)) => vm.vm_len(&c.lock().unwrap_or_else(|p| p.into_inner()), None),
         Some(v) => vm.vm_len(v, None),
         None => return 1,
