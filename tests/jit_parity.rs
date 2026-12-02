@@ -5482,3 +5482,51 @@ fn argumen_teks_dipindah_sama_dengan_vm() {
     }
     sama_dengan_interpreter(ARG_TEKS_PINDAH);
 }
+
+const TEKS_KONST_KIRI: &str = r#"package main
+
+fn nama(i: int) -> str {
+    if i % 2 == 0 { return "genap" }
+    return "ganjil"
+}
+
+fn hitung(h: int, s: str) -> int {
+    var a: int = h
+    for i in 0..len(s) { a = (a * 31 + (str::char_at(s, i) as int)) % 1000003 }
+    return a
+}
+
+pub fn main() {
+    var h: int = 3
+    let sep: str = ":"
+    var acc: str = ""
+    for r in 0..3000 {
+        let d: int = -1 - (r % 2)
+        let a: str = "item-" + str(r % 997) + sep + str(r % d)
+        let b: str = "a" + "b" + str(r % 7)
+        let c: str = str::replace("x-y", "-", sep) + str::replace(a, sep, "_")
+        h = hitung(h, a)
+        h = hitung(h, b)
+        h = hitung(h, c)
+        h = hitung(h, nama(r))
+        if b == "ab3" { h = h + 1 }
+        let m: int = match nama(r) { "genap" => 2, _ => 5 }
+        h = h + m
+        if r % 500 == 0 { acc = acc + "#" + sep }
+    }
+    wok(h)
+    wok(acc)
+    wok(sep + "akhir")
+}
+"#;
+
+#[test]
+fn konstanta_teks_maya_sama_dengan_vm() {
+    let v = jalankan(TEKS_KONST_KIRI, &["--vm"], &[]);
+    assert!(v.sukses, "{}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..]] {
+        let j = jalankan(TEKS_KONST_KIRI, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(TEKS_KONST_KIRI);
+}

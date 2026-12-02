@@ -202,7 +202,7 @@ fn modul() -> &'static Mutex<Option<ModulJit>> {
                 keluar_ringan_angka: impor("jrg_jit_keluar_ringan_angka", &[I64, I64, p, I64], Some(I32))?,
                 teks_bulat: impor("jrg_jit_teks_bulat", &[I64, I64], None)?,
                 tambah_nilai: impor("jrg_jit_tambah_nilai", &[I64, p, I64, p], Some(I32))?,
-                tambah_kanan: impor("jrg_jit_tambah_kanan", &[I64, p, I64, p, I64, I64], Some(I32))?,
+                tambah_kanan: impor("jrg_jit_tambah_kanan", &[I64, p, I64, p, I64, I64, I64], Some(I32))?,
                 bawaan_sumber: impor("jrg_jit_bawaan_sumber", &[I64, I64, I64, I64, p], Some(I32))?,
                 teks_ubah: impor("jrg_jit_teks_ubah", &[I64, I64, I64, I64, p, I64], Some(I32))?,
                 keluar_ringan_nilai: impor("jrg_jit_keluar_ringan_nilai", &[I64, I64, p], Some(I32))?,

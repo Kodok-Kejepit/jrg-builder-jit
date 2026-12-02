@@ -1112,14 +1112,14 @@ impl Penurun<'_, '_> {
                 let st = self.b.inst_results(c)[0];
                 self.gagal_jika(st);
             }
-            Inst::BinerVm { hasil, tambah, ip, jenis, t, isi, taruh, kanan } => {
+            Inst::BinerVm { hasil, tambah, ip, jenis, t, isi, taruh, kanan, kiri } => {
                 self.tumpah(isi, taruh);
                 let mut args = vec![self.i64c(*ip as i64), self.i64c(*jenis), self.i64c(*t as i64), self.b.ins().stack_addr(self.ptr, self.slot, 0)];
                 let f = match kanan {
                     Some(k) => {
                         let (kode, x) = match k { Kanan::Bulat(n) => (0, self.v(*n)), Kanan::Konst(a) => (1, self.i64c(*a)) };
-                        let kode = self.i64c(kode);
-                        args.extend([kode, x]);
+                        let (kode, kiri) = (self.i64c(kode), self.i64c(*kiri));
+                        args.extend([kode, x, kiri]);
                         self.lb.tambah_kanan
                     }
                     None if *tambah => self.lb.tambah_nilai,

@@ -651,7 +651,8 @@ impl Pembangun<'_> {
                 let kanan = if ins.op == OpCode::Add && isi_n.is_empty() && taruh_n.is_empty() && s[t - 2] == Jenis::Nilai {
                     self.kanan_teks(b, t - 1)
                 } else { None };
-                self.dorong(b, Inst::BinerVm { hasil, tambah: ins.op == OpCode::Add, ip, jenis, t, isi: isi_n, taruh: taruh_n, kanan });
+                let kiri = if kanan.is_some() { self.kiri_teks(b, t - 2) } else { 0 };
+                self.dorong(b, Inst::BinerVm { hasil, tambah: ins.op == OpCode::Add, ip, jenis, t, isi: isi_n, taruh: taruh_n, kanan, kiri });
                 isi.truncate(t - 2);
                 isi.push(hasil);
             }
@@ -1764,6 +1765,21 @@ impl Pembangun<'_> {
         };
         blk.inst.pop();
         Some(k)
+    }
+
+    /// Konstanta teks kiri `+` di posisi `p` yang ditaruh tepat sebelum operand kanan yang sudah dicabut (`kanan_teks`):
+    /// dicabut juga, `tambah_kanan` membangun hasilnya tanpa klon. Di antaranya tidak ada jaga, jadi deopt tidak membacanya.
+    fn kiri_teks(&mut self, b: Blok, p: usize) -> i64 {
+        let blk = &mut self.j.blok[b.0 as usize];
+        match blk.inst.last() {
+            Some(Inst::Taruh { pos, alamat }) if *pos == p && *alamat != 0 && alamat & 1 == 0
+                && matches!(unsafe { &*(*alamat as *const crate::vm::value::VmValue) }, crate::vm::value::VmValue::Str(_)) => {
+                let a = *alamat;
+                blk.inst.pop();
+                a
+            }
+            _ => 0,
+        }
     }
 
     /// Argumen bawaan polos yang baru saja disalin instruksi terakhir blok ini dari lokal di bawah posisi fungsinya

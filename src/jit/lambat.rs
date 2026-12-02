@@ -964,11 +964,29 @@ fn tulis_desimal(s: &mut String, n: i64) {
 
 /// `+` dengan operand kanan belum ditulis (`jir::Kanan`: 0 = `str(x)` atas bulat, 1 = konstanta teks di `x`). Kiri
 /// teks: disambung di tempat (aturan `tambah_milik`), yang dipegang bersama disalin sekali dengan ruang lebih;
-/// selain itu operand kanannya ditulis dulu, lalu `tambah_nilai`.
-pub extern "C" fn tambah_kanan(ip: i64, jenis: *const Jenis, t: i64, nilai: *const i64, kode: i64, x: i64) -> i32 {
+/// selain itu operand kanannya ditulis dulu, lalu `tambah_nilai`. `kiri` bukan 0: kiri konstanta teks yang belum
+/// ditulis (`jir::Inst::BinerVm`), hasilnya dibangun di kotak cadangan tanpa klon konstantanya.
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn tambah_kanan(ip: i64, jenis: *const Jenis, t: i64, nilai: *const i64, kode: i64, x: i64, kiri: i64) -> i32 {
     let (vm, basis) = konteks();
     let p = t as usize;
     let kanan = || if kode == 0 { None } else { Some(unsafe { &*(x as *const VmValue) }) };
+    if kiri != 0 {
+        let VmValue::Str(a) = (unsafe { &*(kiri as *const VmValue) }) else { unreachable!("kiri konstanta teks") };
+        let v = VmValue::str_tulis::<()>(|s| {
+            s.push_str(a);
+            match kanan() {
+                None => tulis_desimal(s, x),
+                Some(VmValue::Str(k)) => s.push_str(k),
+                Some(_) => unreachable!("konstanta kanan selalu teks (`kanan_teks`)"),
+            }
+            Ok(())
+        });
+        let Ok(v) = v else { unreachable!() };
+        timpa(sediakan(vm, basis, p - 2), v);
+        if let Some(v) = vm.stack.get_mut(basis + p - 1) { if !skalar(v) { *v = VmValue::Nil; } }
+        return 0;
+    }
     if let Some(VmValue::Str(a)) = vm.stack.get_mut(basis + p - 2) {
         let tulis = |s: &mut String| match kanan() {
             None => tulis_desimal(s, x),
