@@ -216,7 +216,7 @@ impl Codegen {
         let v = self.load_place(&keluar, &JrgType::Any);
         let tujuan = match bentuk.as_str() {
             "bool" => JrgType::Bool,
-            "int" => JrgType::I64,
+            "int" => JrgType::int_bawaan(),
             "float" => JrgType::F64,
             "string" => JrgType::Str,
             "array" => JrgType::Slice(Box::new(JrgType::Any)),
@@ -533,7 +533,24 @@ impl Codegen {
                 || (n == "Ptr" && self.types.structs.get("Ptr").and_then(|l| l.field_index("kind")) == Some(1)),
             _ => false,
         };
+        // Field privat tidak bocor ke JSON dan tidak dibuang diam-diam (keputusan pemilik 2026-12-02), aturan pustaka.
+        let privat = match &t {
+            JrgType::Struct(n) if !pegangan => {
+                let dasar = super::generik::dasar(n).to_string();
+                let mut fs: Vec<String> = self.types.structs.get(n).map(|l| l.fields.iter().map(|(f, _)| f.clone())
+                    .filter(|f| crate::vm::visibilitas::periksa(&dasar, f, None).is_err()).collect()).unwrap_or_default();
+                fs.sort();
+                fs.first().map(|f| crate::interpreter::galat_index::json_field_privat(&super::modul::tampil(&dasar), f))
+            }
+            _ => None,
+        };
         let k = match &t {
+            _ if privat.is_some() => {
+                self.panik(privat.as_deref().unwrap_or_default());
+                let l = self.fresh_label("json.privat.");
+                self.start_block(l);
+                Val { text: "zeroinitializer".into(), ty: JrgType::Any }
+            }
             _ if pegangan => {
                 self.panik(&crate::interpreter::galat_index::tidak_bisa_jadi_json("Ptr",
                     "kirim nilai yang ditunjuknya (`ptr::get(p)`), bukan pointernya"));

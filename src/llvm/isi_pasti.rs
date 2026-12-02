@@ -25,6 +25,11 @@ fn blok(b: &Block, nama: &str) -> Hasil { urutan(&b.stmts, b.tail.as_deref(), na
 
 fn urutan(stmts: &[Stmt], ekor: Option<&Expr>, nama: &str) -> Hasil {
     for st in stmts {
+        // Nama yang dideklarasikan ULANG di blok ini: sisa bloknya menyentuh bayangan, bukan yang dicari
+        // (AGI-20261202-09). Nilai awalnya sendiri masih membaca yang lama.
+        if mendeklarasikan(st, nama) {
+            return if umum(st, nama) == Hasil::Disebut && !matches!(st, Stmt::Fn(_)) { Hasil::Disebut } else { Hasil::TakDisebut };
+        }
         match satu(st, nama) {
             Hasil::TakDisebut => {}
             h => return h,
@@ -60,4 +65,17 @@ fn jika(st: &Stmt, s: &IfStmt, nama: &str) -> Hasil {
 /// `sesudah`: pernyataan sesudah `var nama: T` di bloknya, lalu ekor blok.
 pub fn terbukti(sesudah: &[Stmt], ekor: Option<&Expr>, nama: &str) -> bool {
     urutan(sesudah, ekor, nama) != Hasil::Disebut
+}
+
+fn mendeklarasikan(st: &Stmt, nama: &str) -> bool {
+    match st {
+        Stmt::Var(v) => v.name == nama,
+        Stmt::ShortDecl(d) => d.names.iter().any(|n| n == nama),
+        Stmt::Const(c) => c.name == nama,
+        Stmt::Fn(f) => f.name == nama,
+        // Pola apa pun yang memuat nama itu dianggap mendeklarasikannya: salah duga di sini cuma membuat
+        // pemeriksaan saat jalan tetap dipasang, tidak pernah sebaliknya.
+        Stmt::Let(l) => format!("{:?}", l.pattern).contains(&format!("{:?}", nama)),
+        _ => false,
+    }
 }

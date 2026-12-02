@@ -30,12 +30,16 @@ impl Codegen {
                 // dengan variabel lain, dan acuannya juga begitu.
                 if let Some((ptr, ty)) = self.lookup_local(name) {
                     if matches!(ty, JrgType::Fn(..)) {
+                        // `var f: fn` yang belum diisi diperiksa seperti bacaan nama biasa (AGI-20261202-09).
+                        self.periksa_isi(&ptr);
                         let f = self.load_place(&ptr, &ty);
                         return self.panggil_nilai_fungsi(&f, args, span);
                     }
                     if ty == JrgType::Any {
                         return Err(super::galat::tandai(span, super::codegen_hof::PESAN_FUNGSI_BERTAG.to_string()));
                     }
+                    // Lokal bukan fungsi membayangi fungsi bernama sama: memanggilnya gagal, seperti acuan (AGI-20261202-17).
+                    return self.gagal_sesudah_argumen(&crate::interpreter::pesan_bukan_fungsi(&ty.nama_typeof()), args);
                 }
                 // Fungsi milik PROGRAM menang atas bawaan bernama sama, seperti di dua mesin
                 // acuan — dulu `fn len(a, b, c)` dijawab "`len` butuh 1 argumen", dan `fn abs`
@@ -43,6 +47,13 @@ impl Codegen {
                 if self.cari_fn_bersarang(name).is_some() || self.tables.functions.contains_key(&self.k(name))
                     || self.tables.extern_desk.contains_key(name) {
                     return self.call_named_function(name, args, expected, span);
+                }
+                // `var` modul berisi fungsi membayangi bawaan bernama sama (`var len = kustom`), seperti lokal.
+                if let Some((sym, ty)) = self.var_global.get(&self.k(name)).cloned() {
+                    if matches!(ty, JrgType::Fn(..)) {
+                        let f = self.load_place(&sym, &ty);
+                        return self.panggil_nilai_fungsi(&f, args, span);
+                    }
                 }
                 if let Some(r) = self.terap_statis(name, args, expected, span) { return r; }
                 if let Some(g) = Self::aritas_bawaan(name, args.len(), span) { return Err(g); }
@@ -1064,7 +1075,7 @@ impl Codegen {
                     // sesudah argumennya — dulu ditolak saat kompilasi ("`int` sebagai `Option$any`").
                     if matches!(method, "or" | "and" | "xor") && !(tipe == "Result" && method == "xor") {
                         let t = args.first().and_then(|a| match a {
-                            Expr::Literal(LitKind::Int(_), _) => Some(JrgType::I64),
+                            Expr::Literal(LitKind::Int(_), _) => Some(JrgType::int_bawaan()),
                             Expr::Literal(LitKind::Float(_), _) => Some(JrgType::F64),
                             _ => self.peek_expr_type(a),
                         });

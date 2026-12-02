@@ -101,7 +101,19 @@ code, kbd, pre { font-family: var(--mono); }
 .tombol-ikon:hover, .tombol-cari:hover, .tombol-bahasa:hover { border-color: var(--aksen); color: var(--tinta); }
 .kepala svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; }
-.tombol-menu { display: none; }
+.tombol-menu { display: none; position: relative; }
+/* Tiga garis bertingkat (panjang, pendek, sedang) yang morph jadi silang saat panel samping terbuka. */
+.tombol-menu span { position: absolute; right: 9px; height: 2px; border-radius: 2px; background: currentColor;
+  transition: transform .28s cubic-bezier(.4, 0, .2, 1), width .28s cubic-bezier(.4, 0, .2, 1), opacity .18s, top .28s; }
+.tombol-menu span:nth-child(1) { top: 11px; width: 18px; }
+.tombol-menu span:nth-child(2) { top: 17px; width: 11px; }
+.tombol-menu span:nth-child(3) { top: 23px; width: 15px; }
+.tombol-menu:hover span { width: 18px; }
+body.sisi-buka .tombol-menu { color: var(--aksen); border-color: var(--aksen); }
+body.sisi-buka .tombol-menu span:nth-child(1) { top: 17px; width: 18px; transform: rotate(45deg); }
+body.sisi-buka .tombol-menu span:nth-child(2) { opacity: 0; transform: translateX(6px); }
+body.sisi-buka .tombol-menu span:nth-child(3) { top: 17px; width: 18px; transform: rotate(-45deg); }
+@media (prefers-reduced-motion: reduce) { .tombol-menu span { transition: none; } }
 
 /* ── tata letak ─────────────────────────────────────────────────────── */
 .tata { display: grid; grid-template-columns: var(--sisi-l) minmax(0, 1fr) 220px; min-height: calc(100vh - var(--kepala-t)); }
@@ -302,9 +314,11 @@ a.kartu:hover { border-color: var(--aksen); }
 }
 @media (max-width: 860px) {
   .tombol-menu { display: inline-flex; }
+  .tombol-luar { display: none; }
   .tata, body[data-situs="mtk"] .tata { display: block; }
-  .sisi { position: fixed; z-index: 90; top: var(--kepala-t); left: 0; width: min(300px, 86vw); background: var(--kertas);
-    transform: translateX(-102%); transition: transform .2s; box-shadow: 0 0 40px rgba(0, 0, 0, .2); }
+  .sisi { position: fixed; z-index: 90; top: var(--kepala-t); right: 0; left: auto; width: min(300px, 86vw);
+    background: var(--kertas); border-right: 0; border-left: 1px solid var(--garis);
+    transform: translateX(102%); transition: transform .2s; box-shadow: 0 0 40px rgba(0, 0, 0, .2); }
   body.sisi-buka .sisi { transform: none; }
   .isi { padding: 28px 16px 24px; }
   .situs { display: none; }

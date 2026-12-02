@@ -248,6 +248,36 @@ impl Codegen {
                 putus(self, lt, gt);
                 Ok(())
             }
+            // `Option` seperti Rust: `None` < `Some`, dua `Some` lewat isinya (keputusan pemilik 2026-12-02).
+            JrgType::Enum(en) if self.option_args.contains_key(en) => {
+                let isi_t = self.option_args[en].clone();
+                let layout = self.types.enums.get(en).cloned().ok_or("Option hilang")?;
+                let some = layout.variant("Some").cloned().ok_or("varian Some hilang")?;
+                let (pl, pr) = (self.alloca_typed("bko.", ty), self.alloca_typed("bko.", ty));
+                self.emit(format!("store {} {}, ptr {}", ty.llvm_ty(), l, pl));
+                self.emit(format!("store {} {}, ptr {}", ty.llvm_ty(), r, pr));
+                let (tl, tr) = (self.get_tag(&pl, ty), self.get_tag(&pr, ty));
+                let (sl, sr, nl, nr, lt, gt) = (self.fresh("bko."), self.fresh("bko."), self.fresh("bko."),
+                    self.fresh("bko."), self.fresh("bko."), self.fresh("bko."));
+                self.emit(format!("{} = icmp eq i32 {}, {}", sl, tl, some.tag));
+                self.emit(format!("{} = icmp eq i32 {}, {}", sr, tr, some.tag));
+                self.emit(format!("{} = xor i1 {}, true", nl, sl));
+                self.emit(format!("{} = xor i1 {}, true", nr, sr));
+                self.emit(format!("{} = and i1 {}, {}", lt, nl, sr));
+                self.emit(format!("{} = and i1 {}, {}", gt, sl, nr));
+                putus(self, lt, gt);
+                // Golongannya sama: dua `None` sama, dua `Some` dibandingkan isinya.
+                let (l_isi, l_usai) = (self.fresh_label("bko.isi."), self.fresh_label("bko.usai."));
+                self.terminate(format!("br i1 {}, label %{}, label %{}", sl, l_isi, l_usai));
+                self.start_block(l_isi);
+                let st = some.payload.as_llvm_struct();
+                let a = self.get_payload_field(&pl, ty, &st, 0, &isi_t);
+                let b = self.get_payload_field(&pr, ty, &st, 0, &isi_t);
+                self.banding_ke(slot, l_end, &isi_t, &a.text, &b.text, span)?;
+                if !self.is_terminated() { self.terminate(format!("br label %{}", l_usai)); }
+                self.start_block(l_usai);
+                Ok(())
+            }
             // Tipe tanpa urutan (enum, `Option`, struct, dict, fungsi): gagal saat jalan dengan kalimat acuan,
             // jadi `[] < []` dan keluaran sebelumnya tetap seperti di dua mesin lain.
             lain => {

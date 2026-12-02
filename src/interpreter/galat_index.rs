@@ -353,6 +353,13 @@ pub fn field_fungsi_bukan_metode(tipe: &str, nama: &str) -> String {
         n = nama, t = tipe)
 }
 
+/// `json::stringify`/`pretty`/`dok::json_encode` atas struct berfield privat (keputusan pemilik 2026-12-02).
+pub fn json_field_privat(tipe: &str, field: &str) -> String {
+    format!("field `{}` milik `{}` privat, jadi tidak ikut ditulis ke JSON — dan tidak dibuang diam-diam\n  \
+             bantuan: beri `pub` pada field itu kalau memang boleh keluar, atau susun dict berisi field yang boleh \
+             keluar (mis. lewat method `{}`)", field, tipe, tipe)
+}
+
 /// Nilai yang tidak punya padanan di JSON. Dulu `NaN`/`inf` ditulis apa
 /// adanya — teks yang ditolak `json.loads` Python DAN `JSON.parse` Node — dan
 /// sebuah fungsi jadi teks `"<function>"` yang tampak seperti data.

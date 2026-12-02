@@ -4,7 +4,7 @@ menu: Introduction
 ringkas: A programming language with four execution engines, diagnostics that explain the way out, and a library big enough for real applications.
 ---
 JawaRustGo++, JRG for short, is a programming language written in Rust. Its code looks like Rust and Go, it is
-dynamically typed, and its messages explain what went wrong and where. These docs are for version **0.6.0**.
+dynamically typed, and its messages explain what went wrong and where. These docs are for version **0.6.5**.
 
 ```jrg hello.jrg
 pub fn main() {
@@ -27,7 +27,7 @@ makes it editable.
 - **Values never share.** Copying, passing, and returning a value always yields a copy, so there is no garbage
   collector and no surprising change from a distance.
 - **Errors you can read.** Every error names the file, line, column, the piece of code, and usually the way out.
-  Messages are in Indonesian today; English messages are being written.
+  Messages are in English by default, and in Indonesian with `jrgm language id`.
 - **A complete library.** {BUILTIN} built-in functions and the `std/` modules: text, collections, files, JSON, HTTP, a
   web server, SQLite, canvas, sound, numerics, and a 2D game engine.
 - **Other languages.** Call C, C++, Rust, Go, Python, JavaScript, PHP, Lua, Java, Kotlin, .NET, and WebAssembly.

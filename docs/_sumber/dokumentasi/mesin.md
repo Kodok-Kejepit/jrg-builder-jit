@@ -54,13 +54,15 @@ menyerahkan ke VM.
 
 ## LLVM native
 
-`--emit-llvm` menghasilkan program native yang berdiri sendiri. Untuk kerja angka dan pemanggilan fungsi,
-kecepatannya setara C (lihat [Benchmark](benchmark.html)).
+Sejak 0.6.5 ini mesin utama JRG: pengembangan berikutnya dipusatkan di sini, dan mesin lain nanti mengikutinya.
+`--emit-llvm` menghasilkan program native yang berdiri sendiri. Untuk angka, teks dan struct kecepatannya setara C,
+dan sedikit di belakang untuk pengurutan, rekursi dan `match` (lihat [Benchmark](benchmark.html)).
 
 Yang perlu diketahui:
 
 - Bilangan bulat di sini 64 bit, bukan 128. Luapan tetap diperiksa, dan angka yang tidak muat ditolak dengan
   menyebut `i128`.
+  Lebar pilihan (`i32`, `i64`, `i128`) sedang disiapkan.
 - Konkurensi berjalan sebagai korutin di satu thread: `spawn`, channel, dan `select` bekerja, tapi tidak paralel.
   Kebuntuan dilaporkan, tidak menggantung.
 - Fitur yang belum didukung ditolak saat kompilasi dengan alasannya, tidak pernah menghasilkan program yang salah.
@@ -71,7 +73,15 @@ Yang perlu diketahui:
 Mesin kelima sedang dibuat: ia mengompilasi program JRG jadi modul WebAssembly, jadi program yang sama jalan di
 peramban atau di Node tanpa membawa interpreter. Jalurnya lewat LLVM IR yang sama dengan backend native, dengan
 sasaran `wasm32` (WASI), jadi arti, optimisasi, dan tabel ujinya ikut: tiap program di tabel interpreter = LLVM sekaligus
-jadi pemeriksa paritas WebAssembly. Mesin ini belum masuk rilis.
+jadi pemeriksa paritas WebAssembly. `jrgc --emit-wasm` sudah bisa dipakai; angkanya di [Benchmark](benchmark.html).
 
-Ini berbeda dengan mesin [Praktik](../index.html) di situs ini, yang menjalankan *interpreter* JRG yang dikompilasi ke
+Ini berbeda dengan mesin [Praktik](../index.html) di situs ini, yang menjalankan VM bytecode JRG yang dikompilasi ke
 WebAssembly, dan dengan `wasm::`, yang menjalankan modul `.wasm` *buatan orang lain* dari JRG.
+
+## Kernel tanpa sistem operasi (`--bebas`)
+
+`jrgc f.jrg --bebas` menyusun program JRG jadi kernel x86_64 yang boot tanpa sistem operasi, memakai codegen yang sama
+dengan `--emit-llvm` di atas pustaka C kecil milik JRG. Jalankan di QEMU, atau tulis image UEFI ke flashdisk dengan
+`--img jrg.img`. `--layar` membuka konsol layar, `--berkas DIR` menanam folder itu sebagai sistem berkas RAM yang
+dibaca dan ditulis `fs::`, dan `tok()` membaca papan ketik PS/2 atau USB. `asli::` menyentuh port, memori, MSR,
+interupsi, tabel halaman dan layar; di mesin lain `asli::` ditolak dengan satu kalimat.

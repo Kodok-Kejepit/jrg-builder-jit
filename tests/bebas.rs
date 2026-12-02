@@ -676,3 +676,11 @@ fn papan_ketik_usb_lewat_xhci() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// AGI-20261202-15: `asli::konsol_layar` atas `bool` dari variabel dulu memancarkan IR tidak sah (`zext i1` atas `i8`).
+#[test]
+fn konsol_layar_atas_variabel_bool() {
+    if !ada_qemu() { eprintln!("dilewati: qemu-system-x86_64 tidak ada"); return; }
+    let h = jalankan("package main\npub fn main() {\n    let b = true\n    asli::konsol_layar(b)\n    asli::konsol_layar(!b)\n    wok(\"ok\")\n}\n", &["--bebas"]);
+    assert!(h.keluaran.contains("ok"), "{}{}", h.keluaran, h.galat);
+}

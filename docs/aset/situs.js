@@ -16,7 +16,7 @@
   document.addEventListener('click', function (e) {
     const t = e.target.closest('[data-aksi]');
     if (!t) {
-      if (document.body.classList.contains('sisi-buka') && !e.target.closest('.sisi')) document.body.classList.remove('sisi-buka');
+      if (document.body.classList.contains('sisi-buka') && !e.target.closest('.sisi')) aturMenu(false);
       return;
     }
     const aksi = t.dataset.aksi;
@@ -26,11 +26,16 @@
       simpan('jrg-tema', baru);
     } else if (aksi === 'menu') {
       e.stopPropagation();
-      document.body.classList.toggle('sisi-buka');
+      aturMenu(!document.body.classList.contains('sisi-buka'));
     } else if (aksi === 'cari') {
       bukaCari();
     }
   });
+  function aturMenu(buka) {
+    document.body.classList.toggle('sisi-buka', buka);
+    const b = document.querySelector('.tombol-menu');
+    if (b) b.setAttribute('aria-expanded', buka ? 'true' : 'false');
+  }
   const aktif = document.querySelector('.sisi a.aktif');
   if (aktif) aktif.scrollIntoView({ block: 'center' });
 

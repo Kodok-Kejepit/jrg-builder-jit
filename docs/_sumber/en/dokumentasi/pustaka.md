@@ -34,6 +34,7 @@ wok(str::title("ada lovelace"), str::words("one two  three"))
 
 let j = json::parse("{\"name\": \"Ani\", \"scores\": [90, 85]}")
 wok(j["name"], j["scores"][1], json::stringify({"ok": true}))
+// json::stringify on a struct with private fields is refused: private fields neither leak nor vanish silently.
 
 wok(re::test("[0-9]+", "code 4521"), re::replace_all("[0-9]", "x9y8", "#"))
 

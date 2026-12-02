@@ -281,7 +281,8 @@ impl Codegen {
         if !args.iter().all(|a| self.expr_bersih(a)) { return false; }
         match func {
             Expr::Ident(n, _) => {
-                if self.lookup_local(n).is_some() { return false; }
+                // `fn` bersarang membayangi fungsi tingkat atas DAN bawaan (`fn len`): badannya tidak diperiksa (AGI-20261202-05).
+                if self.lookup_local(n).is_some() || self.cari_fn_bersarang(n).is_some() { return false; }
                 if let Some(f) = self.tables.functions.get(&self.k(n)).cloned() { return self.fungsi_bersih(n, &f); }
                 BAWAAN_MURNI.contains(&n.as_str())
                     && (!MERENDER.contains(&n.as_str()) || args.iter().all(|a| self.tampil_polos(a)))

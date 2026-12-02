@@ -33,8 +33,8 @@ JRG_BAHASA=id jrgc f.jrg
 ```
 
 Yang berganti cuma pesannya: nama yang kamu tulis, nilai, dan semua yang dicetak programmu tetap apa adanya. Teks
-bantuan (`--help`), laporan uji, dan `jrgm` ikut pilihan yang sama. Pesan yang dicetak biner `--emit-llvm` saat jalan
-masih berbahasa Indonesia.
+bantuan (`--help`), laporan uji, dan `jrgm` ikut pilihan yang sama. Biner `--emit-llvm` memilih bahasa galatnya saat
+jalan dengan aturan yang sama.
 
 Pesan menyebut **tipe** nilai, bukan isinya. Salah memakai array berisi tiga angka atau tiga ribu angka menghasilkan
 pesan yang sama pendeknya.

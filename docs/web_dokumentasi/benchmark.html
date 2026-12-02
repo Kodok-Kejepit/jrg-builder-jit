@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Benchmark — JRG docs</title>
-<meta name="description" content="How fast JRG&#x27;s native backend is compared with C and Go, and how to measure it yourself.">
+<meta name="description" content="How fast JRG&#x27;s engines are compared with C and Python, and how to measure it yourself.">
 <link rel="canonical" href="https://jrg-lang.org/web_dokumentasi/benchmark.html">
 <link rel="alternate" hreflang="en" href="https://jrg-lang.org/web_dokumentasi/benchmark.html">
 <link rel="alternate" hreflang="id" href="https://jrg-lang.org/id/web_dokumentasi/benchmark.html">
@@ -13,7 +13,7 @@
 <meta property="og:site_name" content="JawaRustGo++ (JRG)">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="Benchmark — JRG docs">
-<meta property="og:description" content="How fast JRG&#x27;s native backend is compared with C and Go, and how to measure it yourself.">
+<meta property="og:description" content="How fast JRG&#x27;s engines are compared with C and Python, and how to measure it yourself.">
 <meta property="og:url" content="https://jrg-lang.org/web_dokumentasi/benchmark.html">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" sizes="96x96" href="../aset/favicon-96.png?v=59ebaf4767">
@@ -123,7 +123,19 @@ code, kbd, pre { font-family: var(--mono); }
 .tombol-ikon:hover, .tombol-cari:hover, .tombol-bahasa:hover { border-color: var(--aksen); color: var(--tinta); }
 .kepala svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; }
-.tombol-menu { display: none; }
+.tombol-menu { display: none; position: relative; }
+/* Tiga garis bertingkat (panjang, pendek, sedang) yang morph jadi silang saat panel samping terbuka. */
+.tombol-menu span { position: absolute; right: 9px; height: 2px; border-radius: 2px; background: currentColor;
+  transition: transform .28s cubic-bezier(.4, 0, .2, 1), width .28s cubic-bezier(.4, 0, .2, 1), opacity .18s, top .28s; }
+.tombol-menu span:nth-child(1) { top: 11px; width: 18px; }
+.tombol-menu span:nth-child(2) { top: 17px; width: 11px; }
+.tombol-menu span:nth-child(3) { top: 23px; width: 15px; }
+.tombol-menu:hover span { width: 18px; }
+body.sisi-buka .tombol-menu { color: var(--aksen); border-color: var(--aksen); }
+body.sisi-buka .tombol-menu span:nth-child(1) { top: 17px; width: 18px; transform: rotate(45deg); }
+body.sisi-buka .tombol-menu span:nth-child(2) { opacity: 0; transform: translateX(6px); }
+body.sisi-buka .tombol-menu span:nth-child(3) { top: 17px; width: 18px; transform: rotate(-45deg); }
+@media (prefers-reduced-motion: reduce) { .tombol-menu span { transition: none; } }
 
 /* ── tata letak ─────────────────────────────────────────────────────── */
 .tata { display: grid; grid-template-columns: var(--sisi-l) minmax(0, 1fr) 220px; min-height: calc(100vh - var(--kepala-t)); }
@@ -324,9 +336,11 @@ a.kartu:hover { border-color: var(--aksen); }
 }
 @media (max-width: 860px) {
   .tombol-menu { display: inline-flex; }
+  .tombol-luar { display: none; }
   .tata, body[data-situs="mtk"] .tata { display: block; }
-  .sisi { position: fixed; z-index: 90; top: var(--kepala-t); left: 0; width: min(300px, 86vw); background: var(--kertas);
-    transform: translateX(-102%); transition: transform .2s; box-shadow: 0 0 40px rgba(0, 0, 0, .2); }
+  .sisi { position: fixed; z-index: 90; top: var(--kepala-t); right: 0; left: auto; width: min(300px, 86vw);
+    background: var(--kertas); border-right: 0; border-left: 1px solid var(--garis);
+    transform: translateX(102%); transition: transform .2s; box-shadow: 0 0 40px rgba(0, 0, 0, .2); }
   body.sisi-buka .sisi { transform: none; }
   .isi { padding: 28px 16px 24px; }
   .situs { display: none; }
@@ -469,15 +483,16 @@ body[data-situs="profil"]::before { content: ""; position: fixed; inset: var(--k
 <body data-situs="dok">
 <a class="lewati" href="#isi">Skip to content</a>
 <header class="kepala">
-  <button class="tombol-ikon tombol-menu" type="button" aria-label="Open navigation" data-aksi="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><a class="merek" href="../index.html" aria-label="JRG++ beranda"><img class="terang-saja" src="../aset/logo.webp?v=afbdbf5a27" alt="JRG++" width="131" height="34"><img class="gelap-saja" src="../aset/logo-gelap.webp?v=767f2b287e" alt="JRG++" width="131" height="34"></a>
+  <a class="merek" href="../index.html" aria-label="JRG++ beranda"><img class="terang-saja" src="../aset/logo.webp?v=afbdbf5a27" alt="JRG++" width="131" height="34"><img class="gelap-saja" src="../aset/logo-gelap.webp?v=767f2b287e" alt="JRG++" width="131" height="34"></a>
   <nav class="situs" aria-label="Site"><a class="aktif" aria-current="page" href="../web_dokumentasi/index.html">Docs</a><a href="../matematika_x_jrg/index.html">Math × JRG</a><a href="../profil.html">Profile</a></nav>
-  <span class="versi">v0.6.1</span>
+  <span class="versi">v0.6.5</span>
   <div class="kepala-kanan">
     <button class="tombol-cari" type="button" data-aksi="cari" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search</span><kbd>/</kbd></button>
     <a class="tombol-bahasa" href="../id/web_dokumentasi/benchmark.html" hreflang="id" lang="id" aria-label="Bahasa Indonesia">ID</a>
     <button class="tombol-ikon" type="button" data-aksi="tema" aria-label="Toggle light or dark theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
-    <a class="tombol-ikon" href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener" aria-label="JRG WhatsApp channel" title="JRG WhatsApp channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5l1.2-4.3A8.5 8.5 0 1 1 8 19.4z"/><path d="M9 8.5c0 3.3 3 6.5 6.5 6.5l1-1.6-2-1-1 .9c-1-.4-2.2-1.6-2.6-2.6l.9-1-1-2z"/></svg></a>
-    <a class="tombol-ikon" href="https://github.com/Kodok-Kejepit/jrg" aria-label="Source code on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6 0C6.8 2.8 5.8 3.1 5.8 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg></a>
+    <a class="tombol-ikon tombol-luar" href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener" aria-label="JRG WhatsApp channel" title="JRG WhatsApp channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5l1.2-4.3A8.5 8.5 0 1 1 8 19.4z"/><path d="M9 8.5c0 3.3 3 6.5 6.5 6.5l1-1.6-2-1-1 .9c-1-.4-2.2-1.6-2.6-2.6l.9-1-1-2z"/></svg></a>
+    <a class="tombol-ikon tombol-luar" href="https://github.com/Kodok-Kejepit/jrg" aria-label="Source code on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6 0C6.8 2.8 5.8 3.1 5.8 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg></a>
+    <button class="tombol-ikon tombol-menu" type="button" aria-label="Open navigation" aria-expanded="false" data-aksi="menu"><span></span><span></span><span></span></button>
   </div>
 </header>
 <div class="tata">
@@ -486,27 +501,31 @@ body[data-situs="profil"]::before { content: ""; position: fixed; inset: var(--k
 <article class="artikel">
 <p class="rel">Under the hood</p>
 <h1>Benchmark</h1>
-<p class="ringkas">How fast JRG's native backend is compared with C and Go, and how to measure it yourself.</p>
-<p>The figures below are from the LLVM backend (<code>--emit-llvm</code>), measured on an Intel i5-1235U with clang 21, rustc 1.97, and Go 1.26. Each figure is the best time of six rounds, pinned to one CPU core.</p>
-<div class="tabel"><table><thead><tr><th>Kernel</th><th>JRG (ms)</th><th>C (ms)</th><th>JRG : C</th></tr></thead><tbody><tr><td><code>numeric_kernel</code></td><td>732</td><td>748</td><td>0.98</td></tr><tr><td><code>call_recursion</code></td><td>595</td><td>589</td><td>1.01</td></tr><tr><td><code>struct_particles</code></td><td>1044</td><td>981</td><td>1.06</td></tr><tr><td><code>array_sort</code></td><td>1060</td><td>880</td><td>1.20</td></tr><tr><td><code>match_dispatch</code></td><td>788</td><td>585</td><td>1.35</td></tr><tr><td><code>mixed_report</code></td><td>523</td><td>243</td><td>2.15</td></tr><tr><td><code>string_ops</code></td><td>516</td><td>147</td><td>3.51</td></tr></tbody></table></div>
-<p>In short: on a par with C for numbers and function calls, a little behind for structs, arrays, and <code>match</code>, and clearly slower for text processing. Against Go, JRG wins three kernels (<code>struct_particles</code> 5.8 times, <code>call_recursion</code> 1.5 times, <code>match_dispatch</code> 1.45 times), ties two, and loses two.</p>
-<p>The gap in <code>string_ops</code> comes from temporary strings that are not freed while the program runs; that is the next piece of work for this backend.</p>
+<p class="ringkas">How fast JRG's engines are compared with C and Python, and how to measure it yourself.</p>
+<p>The figures below were measured for 0.6.4 on the developer machine (Intel i5-1235U). Each figure is the best time of three rounds, in milliseconds; smaller is faster.</p>
+<h2 id="native-engines-c-llvm-wasm-jit"><a class="jangkar" href="#native-engines-c-llvm-wasm-jit">Native engines: C, LLVM, WASM, JIT</a></h2>
+<p>The nine <code>benchmarks/llvm</code> kernels. The C column is an equivalent C program (clang <code>-O2</code>); <code>--emit-llvm</code> is JRG's native backend, WASM is <code>--emit-wasm</code> run by Node, and JIT is <code>--jit</code>. Two kernels have no C counterpart.</p>
+<div class="tabel"><table><thead><tr><th>Kernel</th><th>C</th><th>LLVM</th><th>WASM</th><th>JIT</th></tr></thead><tbody><tr><td><code>array_sort</code></td><td>281</td><td>348</td><td>545</td><td>1165</td></tr><tr><td><code>call_recursion</code></td><td>225</td><td>330</td><td>806</td><td>489</td></tr><tr><td><code>match_dispatch</code></td><td>201</td><td>210</td><td>725</td><td>531</td></tr><tr><td><code>mixed_report</code></td><td>89</td><td>83</td><td>256</td><td>496</td></tr><tr><td><code>numeric_kernel</code></td><td>232</td><td>232</td><td>305</td><td>239</td></tr><tr><td><code>output_throughput</code></td><td>–</td><td>68</td><td>268</td><td>119</td></tr><tr><td><code>string_ops</code></td><td>50</td><td>49</td><td>218</td><td>335</td></tr><tr><td><code>string_scan</code></td><td>–</td><td>32</td><td>150</td><td>155</td></tr><tr><td><code>struct_particles</code></td><td>311</td><td>309</td><td>488</td><td>367</td></tr></tbody></table></div>
+<p>In short: <code>--emit-llvm</code> matches C on numbers, text, structs and <code>mixed_report</code>, and is slightly behind on sorting, recursive calls and <code>match</code>. Text (<code>string_ops</code>), which used to be 3.5 times slower than C, now matches it. <code>--jit</code> sits between LLVM and WASM, and for pure numbers (<code>numeric_kernel</code>) is almost the same as C.</p>
+<h2 id="jrg-against-python"><a class="jangkar" href="#jrg-against-python">JRG against Python</a></h2>
+<p>The nine <code>benchmarks/acuan</code> kernels, for the interpreter, the VM (<code>--vm</code>), the JIT (<code>--jit</code>) and Python 3.14 running an equivalent program.</p>
+<div class="tabel"><table><thead><tr><th>Kernel</th><th>interpreter</th><th>VM</th><th>JIT</th><th>Python</th></tr></thead><tbody><tr><td><code>array_tulis</code></td><td>423</td><td>102</td><td>12</td><td>83</td></tr><tr><td><code>dict_ops</code></td><td>115</td><td>57</td><td>40</td><td>36</td></tr><tr><td><code>fib</code></td><td>115</td><td>33</td><td>6</td><td>17</td></tr><tr><td><code>hof_closure</code></td><td>724</td><td>364</td><td>225</td><td>122</td></tr><tr><td><code>loop_angka</code></td><td>699</td><td>158</td><td>11</td><td>133</td></tr><tr><td><code>match_enum</code></td><td>453</td><td>165</td><td>27</td><td>99</td></tr><tr><td><code>struct_metode</code></td><td>576</td><td>231</td><td>40</td><td>65</td></tr><tr><td><code>teks</code></td><td>108</td><td>42</td><td>19</td><td>128</td></tr><tr><td><code>while_lokal</code></td><td>785</td><td>165</td><td>11</td><td>105</td></tr></tbody></table></div>
+<p><code>--jit</code> is faster than Python on seven of nine kernels (over ten times for number loops), about the same on <code>dict_ops</code>, and still behind on <code>hof_closure</code>. The bytecode VM is generally two to five times faster than the tree-walking interpreter.</p>
 <h2 id="measuring-it-yourself"><a class="jangkar" href="#measuring-it-yourself">Measuring it yourself</a></h2>
-<figure class="kode"><figcaption><span>terminal</span></figcaption><pre><code>ROUNDS=5 CPU=0 benchmarks/llvm/run.sh</code></pre></figure>
-<p>For the interpreter and the VM there are nine separate kernels:</p>
-<figure class="kode"><figcaption><span>terminal</span></figcaption><pre><code>sh benchmarks/acuan/jalankan.sh &quot;$PWD/target/release/jrgc&quot; 3</code></pre></figure>
-<p>Differences below about 6–10 percent cannot be told apart from measurement noise on an ordinary machine. To prove a change is faster, count its instructions with <code>valgrind --tool=callgrind</code>, rather than only comparing clocks.</p>
+<figure class="kode"><figcaption><span>terminal</span></figcaption><pre><code>ROUNDS=3 CPU=0 benchmarks/llvm/run.sh
+sh benchmarks/acuan/jalankan.sh &quot;$PWD/target/release/jrgc&quot; 3</code></pre></figure>
+<p>The binary path for the second script must be absolute. Differences below about 6–10 percent cannot be told apart from measurement noise on an ordinary machine. To prove a change is faster, count its instructions with <code>valgrind --tool=callgrind</code> rather than only comparing clocks.</p>
 </article>
 <nav class="langkah" aria-label="Page sequence"><a class="ke-kiri" href="diagnostik.html"><small>Previous</small><strong>Diagnostics</strong></a><a class="ke-kanan" href="batasan.html"><small>Next</small><strong>Not done yet</strong></a></nav>
-<footer class="kaki"><span class="kaki-merek"><img class="terang-saja" src="../aset/logo-kaki.webp?v=369d5dcefb" alt="JRG++" width="155" height="40"><img class="gelap-saja" src="../aset/logo-kaki-gelap.webp?v=92a39b6b1f" alt="JRG++" width="155" height="40"><span>version 0.6.1</span></span><span><a href="../web_dokumentasi/pasang.html">Install</a> · <a href="../web_dokumentasi/rilis.html">Release notes</a> · <a href="../profil.html">Profile</a> · <a href="https://github.com/Kodok-Kejepit/jrg">Source code</a> · <a href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener">WhatsApp channel</a></span></footer>
+<footer class="kaki"><span class="kaki-merek"><img class="terang-saja" src="../aset/logo-kaki.webp?v=369d5dcefb" alt="JRG++" width="155" height="40"><img class="gelap-saja" src="../aset/logo-kaki-gelap.webp?v=92a39b6b1f" alt="JRG++" width="155" height="40"><span>version 0.6.5</span></span><span><a href="../web_dokumentasi/pasang.html">Install</a> · <a href="../web_dokumentasi/rilis.html">Release notes</a> · <a href="../profil.html">Profile</a> · <a href="https://github.com/Kodok-Kejepit/jrg">Source code</a> · <a href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener">WhatsApp channel</a></span></footer>
 </main>
-
+<nav class="di-halaman" aria-label="On this page"><p>On this page</p><ol><li><a href="#native-engines-c-llvm-wasm-jit">Native engines: C, LLVM, WASM, JIT</a></li><li><a href="#jrg-against-python">JRG against Python</a></li><li><a href="#measuring-it-yourself">Measuring it yourself</a></li></ol></nav>
 </div>
 <div class="dialog-cari" hidden><div class="kotak-cari" role="dialog" aria-label="Search">
   <input type="search" placeholder="Search the docs and the course…" aria-label="Search term">
   <ol class="hasil-cari"></ol>
 </div></div>
-<script defer src="../aset/cari.js?v=e9324ec878"></script>
-<script defer src="../aset/situs.js?v=2fc59264e1"></script>
+<script defer src="../aset/cari.js?v=587d35e293"></script>
+<script defer src="../aset/situs.js?v=7600b30c04"></script>
 </body>
 </html>

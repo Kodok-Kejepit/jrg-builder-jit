@@ -54,13 +54,14 @@ handed back to the VM.
 
 ## LLVM native
 
+Since 0.6.5 this is JRG's main engine: further development is focused here, and the other engines will follow it.
 `--emit-llvm` produces a standalone native program. For number crunching and function calls, its speed is on a par
 with C (see [Benchmarks](benchmark.html)).
 
 Worth knowing:
 
 - Integers here are 64-bit, not 128. Overflow is still checked, and a number that does not fit is refused, naming
-  `i128`.
+  `i128`. Selectable widths (`i32`, `i64`, `i128`) are being prepared.
 - Concurrency runs as coroutines on one thread: `spawn`, channels, and `select` work, but not in parallel. A deadlock
   is reported, not left hanging.
 - Unsupported features are refused at compile time with their reason, never producing a wrong program. The list is in
@@ -71,7 +72,16 @@ Worth knowing:
 A fifth engine is being built: it compiles a JRG program into a WebAssembly module, so the same program runs in a
 browser or under Node without an interpreter shipped alongside it. It goes through the same LLVM IR as the native
 backend, aimed at the `wasm32` (WASI) target, so it inherits that backend's meaning, optimisations, and test tables: every
-program in the interpreter = LLVM table becomes a parity check for WebAssembly too. It is not part of a release yet.
+program in the interpreter = LLVM table becomes a parity check for WebAssembly too. `jrgc --emit-wasm` is usable
+already; figures are in [Benchmark](benchmark.html).
 
-This is different from the [Practice](../index.html) engine on this site, which runs the JRG *interpreter* compiled to
+This is different from the [Practice](../index.html) engine on this site, which runs the JRG bytecode VM compiled to
 WebAssembly, and from `wasm::`, which runs *other people's* `.wasm` modules from JRG.
+
+## A kernel with no operating system (`--bebas`)
+
+`jrgc f.jrg --bebas` builds a JRG program into an x86_64 kernel that boots with no operating system, using the same
+codegen as `--emit-llvm` on top of JRG's own small C library. Run it in QEMU, or write a UEFI image to a USB stick with
+`--img jrg.img`. `--layar` opens a screen console, `--berkas DIR` embeds that folder as a RAM file system read and
+written by `fs::`, and `tok()` reads a PS/2 or USB keyboard. `asli::` reaches ports, memory, MSRs, interrupts, page
+tables and the screen; on other engines `asli::` is refused with one sentence.

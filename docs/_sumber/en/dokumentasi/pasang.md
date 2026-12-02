@@ -17,7 +17,7 @@ the matching file, checks its checksum, and puts `jrgc` and `jrgm` in `~/.local/
 curl -fsSL https://raw.githubusercontent.com/Kodok-Kejepit/jrg/main/rilis/pasang.sh | sh
 
 # a specific version, or another folder
-sh pasang.sh --versi 0.6.0 --ke /usr/local/bin
+sh pasang.sh --versi 0.6.5 --ke /usr/local/bin
 ```
 
 Make sure `~/.local/bin` is on your `PATH`, then check:

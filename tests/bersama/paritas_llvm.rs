@@ -5909,8 +5909,8 @@ fn kedua() {
     match h { Ok(v) => wok(v), Err(e) => wok(e.pesan) }
 }
 
-struct Titik { x: int, y: float, nama: string }
-struct Kotak { a: Titik, isi: []Titik, tanda: Option<int> }
+struct Titik { pub x: int, pub y: float, pub nama: string }
+struct Kotak { pub a: Titik, pub isi: []Titik, pub tanda: Option<int> }
 enum Bentuk { Bulat(float), Persegi { s: int }, Kosong }
 fn main() {
     kedua()
@@ -6441,6 +6441,158 @@ pub fn main() {
         ubah()
     }
     wok(seen, g)
+}
+"#),
+    // AGI-20261202-05: `fn` bersarang yang membayangi bawaan murni membuat loop tidak lagi memulihkan arena.
+    ("fn bersarang membayangi bawaan di loop", r#"package main
+var simpan = ""
+pub fn main() {
+    fn len(s: string) -> int {
+        simpan = s
+        return 1
+    }
+    var total = 0
+    for i in 0..5 {
+        let t = "rahasia-" + str(i) + "-ABCDEFGHIJKLMN"
+        total += len(t)
+    }
+    let timpa = "CORRUPT-" + "XXXXXXXXXXXX-YYYYYYYYYYYY"
+    wok(simpan, timpa, total)
+}
+"#),
+    // AGI-20261202-14: pengikat pola alternasi yang ditangkap closure yang lolos tinggal di heap.
+    ("pola alternasi ditangkap closure yang lolos", r#"package main
+fn buat(p: (int, int)) -> fn() -> int {
+    match p {
+        (1, a) | (a, 5) => { return || a }
+        _ => return || 0
+    }
+}
+fn timpa(n: int) -> int {
+    let x1 = n + 111111
+    let x2 = n + 222222
+    if n > 0 { return timpa(n - 1) + x1 + x2 }
+    return x1 + x2
+}
+pub fn main() {
+    let f = buat((1, 42))
+    let g = buat((7, 5))
+    let _ = timpa(10)
+    wok(f(), g())
+}
+"#),
+    ("cow var membayangi (AGI-20261202-06)", r#"package main
+pub fn main() {
+    var a = [1, 2, 3]
+    a = a + [4]
+    var simpan = [0]
+    simpan = simpan + [0]
+    {
+        var a = a
+        simpan = a
+    }
+    a[0] = 999
+    wok(a, simpan)
+}
+"#),
+    ("for atas lokal yang ditulis closure dan larik bersarang (AGI-20261202-07)", r#"package main
+pub fn main() {
+    var a = [10, 20, 30]
+    a = a + [40]
+    let ubah = || { a[1] = 999 }
+    var h1 = []
+    for i, v in a {
+        if i == 0 { ubah() }
+        h1 = h1 + [v]
+    }
+    var b = [[1, 2], [3, 4]]
+    b = b + [[5, 6]]
+    var h2 = []
+    for i, v in b {
+        if i == 0 { b[1][0] = 888 }
+        h2 = h2 + [v[0]]
+    }
+    wok(h1, h2, a, b)
+}
+"#),
+    ("defer sebar atas var modul berisi fungsi (AGI-20261202-08)", r#"package main
+fn satu(a: int) { wok("satu", a) }
+fn dua(a: int) { wok("dua", a) }
+var f = satu
+fn uji() {
+    let args = [42]
+    defer f(...args)
+    f = dua
+}
+pub fn main() { uji() }
+"#),
+    ("fn panik lokal di if statis (AGI-20261202-10)", r#"package main
+pub fn main() {
+    let n = 1
+    if typeof(n) == "int" {
+        fn panik(s: string) { wok("bukan panik:", s) }
+        panik("halo")
+    }
+    wok("sesudah if")
+}
+"#),
+    ("komplemen bit atas tak bertanda (AGI-20261202-13)", r#"package main
+pub fn main() {
+    let a = 0 as u8
+    let b = 5 as u32
+    let c = 7 as u64
+    wok(~a, ~b, ~c, typeof(~a))
+}
+"#),
+    ("literal tuple dan struct atas var modul yang ditulis sesudahnya (AGI-20261202-16)", r#"package main
+struct B { pub xs: []int, pub n: int }
+var g = [1, 2, 3]
+fn ubah() -> int {
+    g[0] = 999
+    return 1
+}
+pub fn main() {
+    let t = (g, ubah())
+    g = [1, 2, 3]
+    let b = B { xs: g, n: ubah() }
+    wok(t, b)
+}
+"#),
+    ("var modul berisi fungsi membayangi bawaan (AGI-20261202-17)", r#"package main
+fn kustom(x: string) -> int { return 777 }
+var len = kustom
+pub fn main() { wok(len("abc")) }
+"#),
+    // Keputusan pemilik 2026-12-02: serialisasi menghormati visibilitas — field privat tidak bocor, tidak dibuang diam.
+    ("json::stringify menolak struct berfield privat", r#"package main
+struct Akun { pub nama: string, sandi: string }
+impl Akun { fn ke_json(self) -> string { return json::stringify(dict { nama: self.nama }) } }
+struct Titik { pub x: int, pub y: int }
+fn pesan(r) { match r { Err(g) => wok("ditolak:", g.pesan), Ok(v) => wok("lolos:", v) } }
+pub fn main() {
+    let a = Akun { nama: "bayu", sandi: "rahasia" }
+    wok(json::stringify(Titik { x: 1, y: 2 }), a.ke_json())
+    pesan(tangkap(|| json::stringify(a)))
+    pesan(tangkap(|| json::pretty([a])))
+    pesan(tangkap(|| dok::json_encode(dict { isi: a })))
+}
+"#),
+    // Keputusan pemilik 2026-12-02: `Option` berurutan seperti Rust (`None` < `Some`, lalu isinya).
+    ("urutan Option", r#"package main
+fn cari(xs: []int, n: int) -> Option<int> {
+    for i, x in xs { if x == n { return Some(i) } }
+    return None
+}
+fn pesan(r) { match r { Err(g) => wok("ditolak:", g.pesan), Ok(v) => wok("ok:", v) } }
+pub fn main() {
+    let a: Option<int> = None
+    wok(Some(1) < Some(2), Some(2) <= Some(2), None < Some(0), Some(0) > a, a >= a, Some(5) > Some(3), a < a)
+    wok(Some("b") > Some("a"), Some((1, 2)) < Some((1, 3)))
+    let xs = [5, 7, 9]
+    var hasil = [cari(xs, 9), cari(xs, 1), cari(xs, 5), cari(xs, 7)]
+    wok(hasil.sort(), arr::max(hasil), arr::min(hasil))
+    wok(hasil.sort_desc())
+    pesan(tangkap(|| Some(0.0 / 0.0) < Some(1.0)))
 }
 "#),
 ];

@@ -1428,8 +1428,6 @@ pub fn pesan_hof_method_argumen(method: &str, diberi: usize) -> String {
     format!("method `{}` butuh {} argumen {}, dapat {}", method, n, bentuk, diberi)
 }
 
-/// Memanggil nilai yang bukan fungsi. Menyebut TIPE, bukan isi: pesannya tidak boleh
-/// tumbuh bersama datanya, dan tidak menyebut `(...)` yang tidak selalu ditulis.
 /// Bulat lawan pecahan TEPAT, tanpa `as f64` yang membulatkan di atas 2^53 (AGI-20261202-03): `None` cuma untuk NaN.
 pub fn banding_bulat_pecahan(i: i128, f: f64) -> Option<std::cmp::Ordering> {
     use std::cmp::Ordering;
@@ -1449,6 +1447,8 @@ pub fn pesan_spawn_tangkap_tak_ada(nama: &str) -> String {
     format!("`spawn |{}|`: `{}` belum ada di sini — daftar di antara `|..|` menyebut nilai yang DITANGKAP", nama, nama)
 }
 
+/// Memanggil nilai yang bukan fungsi. Menyebut TIPE, bukan isi: pesannya tidak boleh
+/// tumbuh bersama datanya, dan tidak menyebut `(...)` yang tidak selalu ditulis.
 pub fn pesan_bukan_fungsi(tipe: &str) -> String {
     format!(
         "nilai bertipe `{}` bukan fungsi, jadi tidak bisa dipanggil — pastikan yang dipanggil \

@@ -92,8 +92,9 @@ warning: `x` is given a value but never read
 [jrgm] lint: 2 files, 0 errors, 2 warnings
 ```
 
-The warnings: unused imports, functions never called, variables never read, integer literals in a float slot, and
-files that are not tidy. `--ketat` (strict) makes warnings fail the command.
+The warnings: unused imports, functions never called, variables never read, integer literals in a float slot, files
+that are not tidy, `dok::db_*` SQL built from data with `+` or a template (use `?` and a parameter list), and
+`proses::` running a text through `sh -c` (hand the program and its arguments over separately). `--ketat` (strict) makes warnings fail the command.
 
 ## Dependencies
 

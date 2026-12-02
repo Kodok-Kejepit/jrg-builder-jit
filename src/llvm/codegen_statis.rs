@@ -53,6 +53,8 @@ impl Codegen {
         if f != "typeof" || args.len() != 1 || !self.typeof_bawaan(&|n| tipe(n).is_some()) { return None; }
         let Expr::Ident(n, _) = &args[0] else { return None };
         let t = tipe(n)?;
+        // `var x: T` tanpa nilai awal yang dijaga saat jalan: pembacaannya bisa gagal, jadi tidak dilipat (AGI-20261202-12).
+        if self.lookup_local(n).is_some_and(|(p, _)| self.bendera_isi.contains_key(&p)) { return None; }
         // Nilai bertag dan nilai fungsi dijawab saat jalan (tag; ada/tidaknya lingkungan).
         if matches!(t, JrgType::Any | JrgType::Fn(..) | JrgType::Never) { return None; }
         if let JrgType::Kotak(d) = &t { if matches!(**d, JrgType::Any | JrgType::Fn(..)) { return None; } }

@@ -1,48 +1,78 @@
 ---
-judul: Catatan rilis 0.6.0
+judul: Catatan rilis 0.6.5
 menu: Catatan rilis
-ringkas: Rilis keenam JawaRustGo++.
+ringkas: Rilis 0.6.5 JawaRustGo++ — LLVM jadi mesin utama, dasar bilangan bulat berlebar pilihan; isi 0.6.4.
 ---
-0.6.0 adalah rilis keenam JRG. Ia membuat `--jit` jauh lebih cepat untuk kode yang hidup dari struct dan
-`map`/`filter`/`reduce`, membawa `--jit` ke `jrgm`, dan memperketat beberapa batas sumber daya. Tiga perubahan bisa
-membuat program lama berperilaku lain; daftarnya di bawah.
+## 0.6.5
 
-## Lebih cepat
+Rilis perawatan. Perilaku program tidak berubah: IR LLVM yang dihasilkan untuk 667 program uji sama persis byte demi
+byte dengan 0.6.4.
 
-`--jit` sekarang menghitung method kecil berumus langsung di tempat pemanggilnya. `x = x.m(dt)` yang membangun `Self`
-baru dari rumus pecahan atas field-nya tidak lagi memanggil method dan membuat struct baru: field dibaca, dihitung di
-register, lalu ditulis ke struct yang sama. Method yang cuma mengembalikan rumus pecahan atas field-nya
-(`rec.score()`) juga dihitung di tempat. Callback `map`/`filter`/`reduce` dan kawan-kawannya dipanggil tanpa
-menyiapkan bingkai baru tiap elemen. Jam penuh lawan 0.5.0:
+- **Backend `--emit-llvm` menjadi mesin utama JRG.** Pengembangan berikutnya dipusatkan di sana; interpreter, VM, JIT
+  dan WebAssembly tetap didukung dan diuji, tapi untuk sementara tidak mendapat fitur baru.
+- **Langkah pertama menuju bilangan bulat berlebar pilihan.** Lebar `int` milik program sekarang diputuskan di satu
+  tempat di dalam kompilator LLVM, persiapan untuk `i32` dan `i128` di samping `int` 64 bit. Untuk sekarang `int`
+  tetap 64 bit di backend itu.
+- Repo sumber: `cargo test` di salinan publik tidak lagi gagal karena pesan bawaan berbahasa Inggris.
 
-| program | 0.5.0 | 0.6.0 |
-|---|---|---|
-| `struct_particles` | 12,9 s | 3,3 s |
-| `mixed_report` | 2,2 s | 1,4 s |
-| `hof_closure` | 0,66 s | 0,44 s |
-| `string_scan` | 0,44 s | 0,32 s |
+## 0.6.4
 
-Jawabannya tetap sama persis dengan interpreter dan VM, termasuk saat struct-nya dibagi dengan variabel lain, field-nya
-berganti jenis, atau callback-nya gagal di tengah larik.
+0.6.4 membawa `--bebas` (program JRG sebagai kernel tanpa sistem operasi), backend `--emit-llvm` yang jauh lebih dekat
+ke interpreter dan VM, `--jit` yang lebih cepat, dan sekitar seratus perbaikan keamanan dari audit. Beberapa perubahan
+bisa membuat program lama berperilaku lain; daftarnya di bawah.
 
-## Baru
+### Baru
 
-- `jrgm run --jit`, `jrgm exec --jit` dan `jrgm test --jit`: proyek bisa dijalankan dan diuji lewat mesin keempat, sama
-  dengan `jrgc --jit`. `--watch` ikut meneruskannya.
+- **`--bebas`: program JRG jadi kernel x86_64 tanpa sistem operasi.** `jrgc f.jrg --bebas` menyusun program jadi kernel
+  yang boot di QEMU; `--img` membuat image UEFI untuk flashdisk, `--layar` memakai konsol framebuffer, `--berkas DIR`
+  menanam sistem berkas RAM. `asli::` menyentuh port, memori, MSR, interupsi, tabel halaman dan layar; papan ketik
+  PS/2 dan USB (xHCI) terbaca lewat `tok()`.
+- **`Option` bisa diurutkan**, seperti di Rust: `None < Some(..)`, dua `Some` dibandingkan isinya. `<`, `sort`,
+  `sort_desc`, `min`/`max` atas daftar hasil yang mungkin kosong sekarang jalan.
+- **`jrgm lint` memperingatkan SQL yang disusun dari data** (`"SELECT .. " + nama`, templat) **dan perintah lewat
+  `sh -c`**, dengan lokasi dan jalan keluarnya (`?` dan argumen terpisah).
+- **LSP**: `references`, `documentHighlight`, `prepareRename`, `rename`.
+- **Pesan menuntun untuk kebiasaan bahasa lain** (`elif`, `def`, `function`, `for (;;)`, ternary `?:`): satu galat
+  yang menyebut padanan JRG, bukan galat beruntun.
+- Mesin [Praktik](../index.html) di situs ini memakai VM bytecode di WebAssembly, jadi rekursi dalam jalan di peramban.
 
-## Bisa memutus program lama
+### Bisa memutus program lama
 
-- `json::stringify`, `json::pretty` dan `dok::json_encode` menolak pegangan pustaka (`Ptr`, `Future`, `DokDb`, …),
-  seperti `Mutex`. Dulu hasilnya `{"id":1}`.
-- WebSocket `dok::serve` melepas klien yang diam dan tidak menjawab `ping` (60 + 30 detik), menutup pesan yang tidak
-  utuh dalam 30 detik ditambah 1 detik per 16 KiB, dan menghitung pesan setengah jadi di anggaran 256 MiB yang sama
-  dengan badan HTTP.
-- `wokwok::` menolak hasil broadcast dan `matmul` di atas 256 MiB, seperti pembangun lariknya. Dulu dua larik kecil
-  bisa meminta puluhan GB dan mematikan prosesnya.
+- **`json::stringify`, `json::pretty` dan `dok::json_encode` menolak struct yang punya field privat.** Dulu field
+  privat ikut tertulis ke JSON (mis. hash sandi), padahal `json::get`/`keys` menyembunyikannya. Sekarang tidak ada
+  yang bocor dan tidak ada yang dibuang diam-diam: pesannya menyebut field-nya dan jalan keluarnya (beri `pub`, atau
+  susun dict berisi field yang boleh keluar).
+- **`int` lawan `float` dibandingkan tepat.** `9007199254740993 == 9007199254740992.0` dulu `true`, karena bilangan
+  bulat dibulatkan dulu ke `float`; jadi `==` tidak transitif dan `sort` atas angka campur bisa salah urut.
+- **`a |> f(x)` berarti `f(a, x)` di semua mesin, dan `a` dievaluasi lebih dulu.** `--vm`/`--jit` dulu
+  menjalankannya sebagai `(f(x))(a)`; argumen bernama dan sebar (`a |> f(b: 1)`, `a |> f(...xs)`) sekarang benar.
+- **`spawn |x| { .. }` menolak nama yang belum ada**, dan `spawn { .. }` selalu membawa SALINAN variabel.
+- **Lebar, panjang dan jumlah negatif disebut apa adanya** (`str::center: lebar tidak boleh negatif`), bukan
+  "index tidak boleh negatif".
 
-## Diperbaiki
+### Lebih cepat dan lebih konsisten
 
-- `jrgm siapkan android` melewati entri katalog yang nama berkas atau foldernya bukan nama polos (`..`, `/`).
+- `--emit-llvm` menjawab sama dengan interpreter dan VM di 651 dari 690 program uji (dulu 629); sisanya ditolak keras
+  dengan alasan yang disebut, terutama `int` 64 bit di backend itu. Di antaranya `a.fill(v)` yang dulu menjawab salah
+  tanpa pesan, `s.parse_int()`, sebar varian enum ke struct, dan `defer` dengan argumen bernama.
+- `--jit`: tujuh dari sembilan kernel acuan dalam 1,3 kali waktu `--emit-llvm`; angkanya di [Benchmark](benchmark.html).
+
+### Keamanan
+
+Sekitar seratus temuan audit ditutup sejak 0.6.1, di antaranya:
+
+- `--emit-llvm` dan `--bebas`: beberapa use-after-free (arena yang dipulihkan di loop, pola alternasi yang ditangkap
+  closure, pelepasan handle FFI), nilai `let` yang ikut berubah lewat salinan dangkal, field privat yang terbaca lewat
+  wadah campur, dan `var f: fn` belum diisi yang dipanggil.
+- `--bebas`: `asli::` tidak bisa lagi melepas atau memetakan ulang bingkai yang masih dipakai atau halaman penjaga;
+  sistem berkas RAM tidak menyimpan penunjuk basi; `--berkas` tidak mengikuti tautan simbolik keluar folder.
+- `dok::serve`/WebSocket: satu koneksi tidak bisa lagi menghabiskan anggaran badan server; `HEAD`/`204` tanpa badan.
+- `dok::render` tidak bisa diputari lewat `<!-- <script>` di dalam `<script>` atau entitas angka (`&#58`).
+- `re::` tidak lagi beku pada pengulangan bersarang atas pola kosong; `jwt::verify` tidak lagi kuadratik.
+- `wasm::batas_langkah` tidak bisa diputari; LEB128 kepanjangan ditolak.
+- Field privat tidak lagi bisa disalin lewat sebar ke struct atau varian lain.
+- `let`/`const` tidak bisa lagi ditulis ulang di dalam `select ... default`, kapasitas `make_chan` atau nilai bawaan
+  field.
 
 Rincian lengkapnya di [CHANGELOG.md](https://github.com/Kodok-Kejepit/jrg/blob/main/CHANGELOG.md).
 

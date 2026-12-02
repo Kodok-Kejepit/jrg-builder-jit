@@ -168,7 +168,7 @@ impl Codegen {
             }
             }
         }
-        for fi in fields {
+        for (k, fi) in fields.iter().enumerate() {
             let idx = layout.field_index(&fi.name).ok_or_else(|| format!("struct `{}` tidak punya field `{}`", sname, fi.name))?;
             let slot_ty = layout.fields[idx].1.clone();
             let fty = slot_ty.tanpa_kotak();
@@ -176,6 +176,7 @@ impl Codegen {
                 Some(v) => v,
                 None => self.codegen_expr(&fi.value, Some(&fty))?,
             };
+            let v = self.salin_bila_ditulis_sesudahnya(&fi.value, v, fields[k + 1..].iter().map(|f| &f.value));
             let v = self.coerce(&v, &fty);
             let dst = self.fresh("sfd.");
             self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", dst, sty.llvm_ty(), slot, idx));
@@ -208,7 +209,7 @@ impl Codegen {
         /// Tipe sebuah ekspresi yang seluruhnya literal; `None` begitu ada yang bukan literal.
         fn tipe_literal(e: &Expr) -> Option<JrgType> {
             Some(match e {
-                Expr::Literal(LitKind::Int(_), _) => JrgType::I64,
+                Expr::Literal(LitKind::Int(_), _) => JrgType::int_bawaan(),
                 Expr::Literal(LitKind::Float(_), _) => JrgType::F64,
                 Expr::Literal(LitKind::Bool(_), _) => JrgType::Bool,
                 Expr::Literal(LitKind::Str(_), _) | Expr::Literal(LitKind::RawStr(_), _) => JrgType::Str,
@@ -384,9 +385,10 @@ impl Codegen {
             _ => vec![None; elems.len()],
         };
         let mut vals = Vec::with_capacity(elems.len());
-        for (e, hint) in elems.iter().zip(hints.iter()) {
+        for (i, (e, hint)) in elems.iter().zip(hints.iter()).enumerate() {
             let v = self.codegen_expr(e, hint.as_ref())?;
             let v = match hint { Some(h) => self.coerce(&v, h), None => v };
+            let v = self.salin_bila_ditulis_sesudahnya(e, v, elems[i + 1..].iter());
             vals.push(v);
         }
         let tty = JrgType::Tuple(vals.iter().map(|v| v.ty.clone()).collect());
@@ -397,6 +399,14 @@ impl Codegen {
             agg = r;
         }
         Ok(Val { text: agg, ty: tty })
+    }
+
+    /// Nilai yang berakar di `var` modul disalin kalau ekspresi sesudahnya di literal yang sama bisa menulis modul
+    /// (`(g, ubah())`): tanpa itu elemen yang sudah dihitung ikut berubah (AGI-20261202-16), aturan `codegen_binary`.
+    pub(crate) fn salin_bila_ditulis_sesudahnya<'e>(&mut self, e: &Expr, v: Val, sesudah: impl Iterator<Item = &'e Expr>) -> Val {
+        let mut sesudah = sesudah;
+        if (Self::punya_penunjuk(&v.ty) || self.isi_dalam_perlu_salin(&v.ty)) && self.akar_var_modul(e)
+            && sesudah.any(|x| self.bisa_menulis_modul(x)) { self.salin_dalam(&v) } else { v }
     }
 
     // ── enum construction ────────────────────────────────────────────────

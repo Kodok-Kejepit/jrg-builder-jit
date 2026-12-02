@@ -17,7 +17,7 @@ pub fn fmt_hexfloat(v: f64) -> String {
 /// Tipe yang dipakai sebuah literal kalau TIDAK ada konteks yang memberinya.
 fn tipe_literal_tanpa_konteks(lit: &LitKind) -> Option<JrgType> {
     match lit {
-        LitKind::Int(_) => Some(JrgType::I64),
+        LitKind::Int(_) => Some(JrgType::int_bawaan()),
         LitKind::Float(_) => Some(JrgType::F64),
         _ => None,
     }
@@ -288,6 +288,24 @@ impl Codegen {
                 let v = self.codegen_expr(e, hint.as_ref())?;
                 if let Some(h) = self.operator_pengguna_unary(op, &v, span)? { return Ok(h); }
                 if !v.ty.is_int() { return Err(format!("operator `~` butuh tipe integer, dapat `{}`", v.ty)); }
+                // Acuan: `~x` atas tak bertanda adalah `-(x) - 1` bertipe `int` (AGI-20261202-13), bukan komplemen
+                // di lebarnya sendiri. Di atas 2^63 hasilnya di luar 64 bit: gagal keras, seperti luapan lain.
+                if !v.ty.is_signed_int() && v.ty.int_bits().is_some_and(|b| b <= 64) {
+                    let x = if v.ty.int_bits() == Some(64) {
+                        let besar = self.fresh("bnot.");
+                        self.emit(format!("{} = icmp slt i64 {}, 0", besar, v.text));
+                        self.gagal_bila(&besar, |cg| cg.panik("hasil `~` atas bilangan tak bertanda sebesar ini di luar \
+                            64 bit backend `--emit-llvm` (dua mesin lain menghitung di 128 bit)"));
+                        v.text.clone()
+                    } else {
+                        let z = self.fresh("bnot.");
+                        self.emit(format!("{} = zext {} {} to i64", z, v.ty.llvm_ty(), v.text));
+                        z
+                    };
+                    let r = self.fresh("bnot.");
+                    self.emit(format!("{} = xor i64 {}, -1", r, x));
+                    return Ok(Val { text: r, ty: JrgType::I64 });
+                }
                 let r = self.fresh("bnot.");
                 self.emit(format!("{} = xor {} {}, -1", r, v.ty.llvm_ty(), v.text));
                 Ok(Val { text: r, ty: v.ty })

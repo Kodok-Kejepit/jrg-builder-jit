@@ -235,6 +235,9 @@ impl Codegen {
         };
         let val = self.coerce(&val, &final_ty);
         if let Some(l) = lama { self.pulih_span(l); }
+        // Sumber berbagi dicari SEBELUM nama baru dideklarasikan: `var a = a` menandai `a` luar, bukan bayangannya
+        // (AGI-20261202-06).
+        let sumber_awal = v.init.as_ref().and_then(|e| self.sumber_bagi_nilai(e, &final_ty));
         let slot = self.alloca_local(&v.name, final_ty.clone());
         if final_ty != JrgType::Unit {
             self.emit(format!("store {} {}, ptr {}", final_ty.llvm_ty(), val.text, slot));
@@ -244,8 +247,7 @@ impl Codegen {
             self.emit(format!("store i1 0, ptr {}", b));
             self.bendera_isi.insert(slot.clone(), (b, v.name.clone(), tipe));
         }
-        if let Some(sumber) = v.init.as_ref().and_then(|e| self.sumber_bagi_nilai(e, &final_ty))
-            .filter(|_| self.milik_lokal.contains_key(&slot)) {
+        if let Some(sumber) = sumber_awal.filter(|_| self.milik_lokal.contains_key(&slot)) {
             self.tandai_berbagi(&v.name, &sumber);
         }
         Ok(())
@@ -622,9 +624,17 @@ impl Codegen {
             self.push_scope();
             self.codegen_stmt_block(&ifs.then)?;
             self.pop_scope();
-            // `panik` meninggalkan blok mati yang masih terbuka: diakhiri di sini, sisa blok tidak tercapai.
-            // `panik` milik program kembali normal: `unreachable` sesudahnya UB (AGI-20261120-14).
-            if super::codegen_statis::blok_menyimpang(&ifs.then) && self.panik_bawaan(&|n| self.lookup_local(n).is_some()) {
+            // `panik` bawaan meninggalkan blok mati yang terbuka; milik program kembali normal (AGI-20261120-14), juga
+            // `fn panik` DI blok ini, yang ruangnya sudah keluar di sini (AGI-20261202-10).
+            let panik_sendiri = ifs.then.stmts.iter().any(|st| match st {
+                Stmt::Fn(f) => f.name == "panik",
+                Stmt::Var(v) => v.name == "panik",
+                Stmt::ShortDecl(d) => d.names.iter().any(|n| n == "panik"),
+                Stmt::Let(l) => format!("{:?}", l.pattern).contains("\"panik\""),
+                _ => false,
+            });
+            if super::codegen_statis::blok_menyimpang(&ifs.then) && !panik_sendiri
+                && self.panik_bawaan(&|n| self.lookup_local(n).is_some()) {
                 self.terminate("unreachable".to_string());
             }
             if self.terminated { self.pop_scope(); return Ok(()); }

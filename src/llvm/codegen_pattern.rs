@@ -635,7 +635,12 @@ impl Codegen {
                     if !terakhir { self.start_block(lanjut); }
                 }
                 self.start_block(ok);
-                for (n, s, t) in bersama { self.define_local(&n, s, t); }
+                // Lewat `alloca_local`: nama yang ditangkap closure yang lolos dapat kotak heap, bukan stack (AGI-20261202-14).
+                for (n, s, t) in bersama {
+                    let v = self.load_place(&s, &t);
+                    let slot = self.alloca_local(&n, t.clone());
+                    if t != JrgType::Unit { self.emit(format!("store {} {}, ptr {}", t.llvm_ty(), v.text, slot)); }
+                }
                 Ok(())
             }
             Pattern::Or { pats, .. } => {

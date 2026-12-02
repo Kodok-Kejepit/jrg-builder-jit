@@ -123,7 +123,19 @@ code, kbd, pre { font-family: var(--mono); }
 .tombol-ikon:hover, .tombol-cari:hover, .tombol-bahasa:hover { border-color: var(--aksen); color: var(--tinta); }
 .kepala svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; }
-.tombol-menu { display: none; }
+.tombol-menu { display: none; position: relative; }
+/* Tiga garis bertingkat (panjang, pendek, sedang) yang morph jadi silang saat panel samping terbuka. */
+.tombol-menu span { position: absolute; right: 9px; height: 2px; border-radius: 2px; background: currentColor;
+  transition: transform .28s cubic-bezier(.4, 0, .2, 1), width .28s cubic-bezier(.4, 0, .2, 1), opacity .18s, top .28s; }
+.tombol-menu span:nth-child(1) { top: 11px; width: 18px; }
+.tombol-menu span:nth-child(2) { top: 17px; width: 11px; }
+.tombol-menu span:nth-child(3) { top: 23px; width: 15px; }
+.tombol-menu:hover span { width: 18px; }
+body.sisi-buka .tombol-menu { color: var(--aksen); border-color: var(--aksen); }
+body.sisi-buka .tombol-menu span:nth-child(1) { top: 17px; width: 18px; transform: rotate(45deg); }
+body.sisi-buka .tombol-menu span:nth-child(2) { opacity: 0; transform: translateX(6px); }
+body.sisi-buka .tombol-menu span:nth-child(3) { top: 17px; width: 18px; transform: rotate(-45deg); }
+@media (prefers-reduced-motion: reduce) { .tombol-menu span { transition: none; } }
 
 /* ── tata letak ─────────────────────────────────────────────────────── */
 .tata { display: grid; grid-template-columns: var(--sisi-l) minmax(0, 1fr) 220px; min-height: calc(100vh - var(--kepala-t)); }
@@ -324,9 +336,11 @@ a.kartu:hover { border-color: var(--aksen); }
 }
 @media (max-width: 860px) {
   .tombol-menu { display: inline-flex; }
+  .tombol-luar { display: none; }
   .tata, body[data-situs="mtk"] .tata { display: block; }
-  .sisi { position: fixed; z-index: 90; top: var(--kepala-t); left: 0; width: min(300px, 86vw); background: var(--kertas);
-    transform: translateX(-102%); transition: transform .2s; box-shadow: 0 0 40px rgba(0, 0, 0, .2); }
+  .sisi { position: fixed; z-index: 90; top: var(--kepala-t); right: 0; left: auto; width: min(300px, 86vw);
+    background: var(--kertas); border-right: 0; border-left: 1px solid var(--garis);
+    transform: translateX(102%); transition: transform .2s; box-shadow: 0 0 40px rgba(0, 0, 0, .2); }
   body.sisi-buka .sisi { transform: none; }
   .isi { padding: 28px 16px 24px; }
   .situs { display: none; }
@@ -469,15 +483,16 @@ body[data-situs="profil"]::before { content: ""; position: fixed; inset: var(--k
 <body data-situs="dok">
 <a class="lewati" href="#isi">Skip to content</a>
 <header class="kepala">
-  <button class="tombol-ikon tombol-menu" type="button" aria-label="Open navigation" data-aksi="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><a class="merek" href="../index.html" aria-label="JRG++ beranda"><img class="terang-saja" src="../aset/logo.webp?v=afbdbf5a27" alt="JRG++" width="131" height="34"><img class="gelap-saja" src="../aset/logo-gelap.webp?v=767f2b287e" alt="JRG++" width="131" height="34"></a>
+  <a class="merek" href="../index.html" aria-label="JRG++ beranda"><img class="terang-saja" src="../aset/logo.webp?v=afbdbf5a27" alt="JRG++" width="131" height="34"><img class="gelap-saja" src="../aset/logo-gelap.webp?v=767f2b287e" alt="JRG++" width="131" height="34"></a>
   <nav class="situs" aria-label="Site"><a class="aktif" aria-current="page" href="../web_dokumentasi/index.html">Docs</a><a href="../matematika_x_jrg/index.html">Math × JRG</a><a href="../profil.html">Profile</a></nav>
-  <span class="versi">v0.6.1</span>
+  <span class="versi">v0.6.5</span>
   <div class="kepala-kanan">
     <button class="tombol-cari" type="button" data-aksi="cari" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search</span><kbd>/</kbd></button>
     <a class="tombol-bahasa" href="../id/web_dokumentasi/mesin.html" hreflang="id" lang="id" aria-label="Bahasa Indonesia">ID</a>
     <button class="tombol-ikon" type="button" data-aksi="tema" aria-label="Toggle light or dark theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
-    <a class="tombol-ikon" href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener" aria-label="JRG WhatsApp channel" title="JRG WhatsApp channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5l1.2-4.3A8.5 8.5 0 1 1 8 19.4z"/><path d="M9 8.5c0 3.3 3 6.5 6.5 6.5l1-1.6-2-1-1 .9c-1-.4-2.2-1.6-2.6-2.6l.9-1-1-2z"/></svg></a>
-    <a class="tombol-ikon" href="https://github.com/Kodok-Kejepit/jrg" aria-label="Source code on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6 0C6.8 2.8 5.8 3.1 5.8 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg></a>
+    <a class="tombol-ikon tombol-luar" href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener" aria-label="JRG WhatsApp channel" title="JRG WhatsApp channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5l1.2-4.3A8.5 8.5 0 1 1 8 19.4z"/><path d="M9 8.5c0 3.3 3 6.5 6.5 6.5l1-1.6-2-1-1 .9c-1-.4-2.2-1.6-2.6-2.6l.9-1-1-2z"/></svg></a>
+    <a class="tombol-ikon tombol-luar" href="https://github.com/Kodok-Kejepit/jrg" aria-label="Source code on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6 0C6.8 2.8 5.8 3.1 5.8 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg></a>
+    <button class="tombol-ikon tombol-menu" type="button" aria-label="Open navigation" aria-expanded="false" data-aksi="menu"><span></span><span></span><span></span></button>
   </div>
 </header>
 <div class="tata">
@@ -502,23 +517,25 @@ body[data-situs="profil"]::before { content: ""; position: fixed; inset: var(--k
 <p><code>--jit</code> runs the program on the VM while recording which parts run often. Hot functions and loops are compiled to machine code mid-run, including ones that hold structs, enums, arrays, and text. When machine code meets a case outside its guess (a 64-bit overflow, a type that changes), it hands the rest to the VM at exactly that instruction, so its answers and error messages are exactly those of <code>--vm</code>.</p>
 <p><code>JRG_JIT_LOG=ringkas</code> reports the functions compiled, the ones refused and why, and how many times machine code handed back to the VM.</p>
 <h2 id="llvm-native"><a class="jangkar" href="#llvm-native">LLVM native</a></h2>
-<p><code>--emit-llvm</code> produces a standalone native program. For number crunching and function calls, its speed is on a par with C (see <a href="benchmark.html">Benchmarks</a>).</p>
+<p>Since 0.6.5 this is JRG's main engine: further development is focused here, and the other engines will follow it. <code>--emit-llvm</code> produces a standalone native program. For number crunching and function calls, its speed is on a par with C (see <a href="benchmark.html">Benchmarks</a>).</p>
 <p>Worth knowing:</p>
-<ul><li>Integers here are 64-bit, not 128. Overflow is still checked, and a number that does not fit is refused, naming <code>i128</code>.</li><li>Concurrency runs as coroutines on one thread: <code>spawn</code>, channels, and <code>select</code> work, but not in parallel. A deadlock is reported, not left hanging.</li><li>Unsupported features are refused at compile time with their reason, never producing a wrong program. The list is in <a href="batasan.html#backend-llvm">Not done yet</a>.</li></ul>
+<ul><li>Integers here are 64-bit, not 128. Overflow is still checked, and a number that does not fit is refused, naming <code>i128</code>. Selectable widths (<code>i32</code>, <code>i64</code>, <code>i128</code>) are being prepared.</li><li>Concurrency runs as coroutines on one thread: <code>spawn</code>, channels, and <code>select</code> work, but not in parallel. A deadlock is reported, not left hanging.</li><li>Unsupported features are refused at compile time with their reason, never producing a wrong program. The list is in <a href="batasan.html#backend-llvm">Not done yet</a>.</li></ul>
 <h2 id="webassembly-the-fifth-engine-in-progress"><a class="jangkar" href="#webassembly-the-fifth-engine-in-progress">WebAssembly (the fifth engine, in progress)</a></h2>
-<p>A fifth engine is being built: it compiles a JRG program into a WebAssembly module, so the same program runs in a browser or under Node without an interpreter shipped alongside it. It goes through the same LLVM IR as the native backend, aimed at the <code>wasm32</code> (WASI) target, so it inherits that backend's meaning, optimisations, and test tables: every program in the interpreter = LLVM table becomes a parity check for WebAssembly too. It is not part of a release yet.</p>
-<p>This is different from the <a href="../index.html">Practice</a> engine on this site, which runs the JRG <em>interpreter</em> compiled to WebAssembly, and from <code>wasm::</code>, which runs <em>other people's</em> <code>.wasm</code> modules from JRG.</p>
+<p>A fifth engine is being built: it compiles a JRG program into a WebAssembly module, so the same program runs in a browser or under Node without an interpreter shipped alongside it. It goes through the same LLVM IR as the native backend, aimed at the <code>wasm32</code> (WASI) target, so it inherits that backend's meaning, optimisations, and test tables: every program in the interpreter = LLVM table becomes a parity check for WebAssembly too. <code>jrgc --emit-wasm</code> is usable already; figures are in <a href="benchmark.html">Benchmark</a>.</p>
+<p>This is different from the <a href="../index.html">Practice</a> engine on this site, which runs the JRG bytecode VM compiled to WebAssembly, and from <code>wasm::</code>, which runs <em>other people's</em> <code>.wasm</code> modules from JRG.</p>
+<h2 id="a-kernel-with-no-operating-system-bebas"><a class="jangkar" href="#a-kernel-with-no-operating-system-bebas">A kernel with no operating system (<code>--bebas</code>)</a></h2>
+<p><code>jrgc f.jrg --bebas</code> builds a JRG program into an x86_64 kernel that boots with no operating system, using the same codegen as <code>--emit-llvm</code> on top of JRG's own small C library. Run it in QEMU, or write a UEFI image to a USB stick with <code>--img jrg.img</code>. <code>--layar</code> opens a screen console, <code>--berkas DIR</code> embeds that folder as a RAM file system read and written by <code>fs::</code>, and <code>tok()</code> reads a PS/2 or USB keyboard. <code>asli::</code> reaches ports, memory, MSRs, interrupts, page tables and the screen; on other engines <code>asli::</code> is refused with one sentence.</p>
 </article>
 <nav class="langkah" aria-label="Page sequence"><a class="ke-kiri" href="android.html"><small>Previous</small><strong>Android apps</strong></a><a class="ke-kanan" href="memori.html"><small>Next</small><strong>Memory model</strong></a></nav>
-<footer class="kaki"><span class="kaki-merek"><img class="terang-saja" src="../aset/logo-kaki.webp?v=369d5dcefb" alt="JRG++" width="155" height="40"><img class="gelap-saja" src="../aset/logo-kaki-gelap.webp?v=92a39b6b1f" alt="JRG++" width="155" height="40"><span>version 0.6.1</span></span><span><a href="../web_dokumentasi/pasang.html">Install</a> · <a href="../web_dokumentasi/rilis.html">Release notes</a> · <a href="../profil.html">Profile</a> · <a href="https://github.com/Kodok-Kejepit/jrg">Source code</a> · <a href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener">WhatsApp channel</a></span></footer>
+<footer class="kaki"><span class="kaki-merek"><img class="terang-saja" src="../aset/logo-kaki.webp?v=369d5dcefb" alt="JRG++" width="155" height="40"><img class="gelap-saja" src="../aset/logo-kaki-gelap.webp?v=92a39b6b1f" alt="JRG++" width="155" height="40"><span>version 0.6.5</span></span><span><a href="../web_dokumentasi/pasang.html">Install</a> · <a href="../web_dokumentasi/rilis.html">Release notes</a> · <a href="../profil.html">Profile</a> · <a href="https://github.com/Kodok-Kejepit/jrg">Source code</a> · <a href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener">WhatsApp channel</a></span></footer>
 </main>
-<nav class="di-halaman" aria-label="On this page"><p>On this page</p><ol><li><a href="#one-program-one-meaning">One program, one meaning</a></li><li><a href="#interpreter">Interpreter</a></li><li><a href="#vm">VM</a></li><li><a href="#jit">JIT</a></li><li><a href="#llvm-native">LLVM native</a></li><li><a href="#webassembly-the-fifth-engine-in-progress">WebAssembly (the fifth engine, in progress)</a></li></ol></nav>
+<nav class="di-halaman" aria-label="On this page"><p>On this page</p><ol><li><a href="#one-program-one-meaning">One program, one meaning</a></li><li><a href="#interpreter">Interpreter</a></li><li><a href="#vm">VM</a></li><li><a href="#jit">JIT</a></li><li><a href="#llvm-native">LLVM native</a></li><li><a href="#webassembly-the-fifth-engine-in-progress">WebAssembly (the fifth engine, in progress)</a></li><li><a href="#a-kernel-with-no-operating-system-bebas">A kernel with no operating system (--bebas)</a></li></ol></nav>
 </div>
 <div class="dialog-cari" hidden><div class="kotak-cari" role="dialog" aria-label="Search">
   <input type="search" placeholder="Search the docs and the course…" aria-label="Search term">
   <ol class="hasil-cari"></ol>
 </div></div>
-<script defer src="../aset/cari.js?v=e9324ec878"></script>
-<script defer src="../aset/situs.js?v=2fc59264e1"></script>
+<script defer src="../aset/cari.js?v=587d35e293"></script>
+<script defer src="../aset/situs.js?v=7600b30c04"></script>
 </body>
 </html>

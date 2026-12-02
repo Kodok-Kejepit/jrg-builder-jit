@@ -9,6 +9,8 @@ jrgc program.jrg              # interpreter
 jrgc program.jrg --vm         # VM bytecode
 jrgc program.jrg --jit        # VM plus machine code for the hot parts
 jrgc program.jrg --emit-llvm  # native, through clang
+jrgc program.jrg --emit-wasm  # a WebAssembly (WASI) module, run by Node
+jrgc program.jrg --bebas      # an x86_64 kernel with no operating system, boots in QEMU
 jrgc program.jrg -- a b c     # arguments for the program, read through env::args()
 jrgc program.jrg --watch      # rerun every time the file changes
 jrgc                          # REPL

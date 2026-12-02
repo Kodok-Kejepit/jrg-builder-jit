@@ -1018,6 +1018,18 @@ impl VmValue {
             (VmValue::Rune(a),  VmValue::Rune(b))  => Some(a.cmp(b)),
             (VmValue::Array(x), VmValue::Array(y)) => dengan_dua(x, y, larik_skalar, |xa, ya| banding_leksikografis(xa, ya))?,
             (VmValue::Tuple(x), VmValue::Tuple(y)) => banding_leksikografis(&isi_tuple(x), &isi_tuple(y))?,
+            // `Option` seperti Rust: `None` < `Some`, lalu isinya (keputusan pemilik 2026-12-02).
+            (VmValue::Map(_), VmValue::Map(_)) if opsi(self).is_some() && opsi(rhs).is_some() => {
+                match (opsi(self).flatten(), opsi(rhs).flatten()) {
+                    // Isi yang tak sebanding (termasuk NaN) membatalkan pembandingan, seperti elemen tuple.
+                    (Some(x), Some(y)) => match crate::stdlib::koleksi::cmp_vm(x, y) {
+                        Some(o) => Some(o),
+                        None => return Err(crate::interpreter::pesan_banding(
+                            x.type_name_penuh().as_str(), y.type_name_penuh().as_str())),
+                    },
+                    (x, y) => Some(x.is_some().cmp(&y.is_some())),
+                }
+            }
             _ => return Err(crate::interpreter::pesan_banding(
                 self.type_name_penuh().as_str(), rhs.type_name_penuh().as_str())),
         };
@@ -1193,6 +1205,15 @@ pub fn prefiks_ascii(b: &[u8], n: usize) -> bool {
 pub fn jumlah_karakter(s: &str) -> usize {
     let b = s.as_bytes();
     if b.len() < 32 && (b.is_empty() || prefiks_ascii(b, b.len())) { b.len() } else { s.chars().count() }
+}
+
+/// `Option` sebagai `Some(isi)`/`None` di dalam `Some(..)`; `None` kalau bukan `Option` sama sekali.
+pub(crate) fn opsi(v: &VmValue) -> Option<Option<&VmValue>> {
+    match v.bagian_enum() {
+        Some(("Option", "Some", Some(p))) => Some(Some(p)),
+        Some(("Option", "None", None)) => Some(None),
+        _ => None,
+    }
 }
 
 thread_local! {

@@ -35,8 +35,8 @@ JRG_BAHASA=id jrgc f.jrg
 ```
 
 Only the messages change: names you wrote, values, and everything your program prints stay exactly as they are.
-Help text (`--help`), test reports, and `jrgm` follow the same choice. Messages printed at run time by a binary built
-with `--emit-llvm` are still in Indonesian.
+Help text (`--help`), test reports, and `jrgm` follow the same choice. A binary built with `--emit-llvm` picks the
+language of its run-time errors by the same rule when it runs.
 
 A message names a value's **type**, not its contents. Misusing an array of three numbers or of three thousand gives
 an equally short message.

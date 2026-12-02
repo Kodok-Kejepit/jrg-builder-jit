@@ -91,6 +91,12 @@ pub fn cmp_vm(a: &VmValue, b: &VmValue) -> Option<std::cmp::Ordering> {
             crate::vm::value::dengan_dua(x, y, crate::vm::value::larik_skalar, |xa, ya| urut_leksikografis(xa, ya)),
         (VmValue::Tuple(x), VmValue::Tuple(y)) => urut_leksikografis(
             &crate::vm::value::isi_tuple(x), &crate::vm::value::isi_tuple(y)),
+        // `Option`: `None` < `Some`, lalu isinya — sama dengan `cmp_values` (keputusan pemilik 2026-12-02).
+        (VmValue::Map(_), VmValue::Map(_)) => match (crate::vm::value::opsi(a), crate::vm::value::opsi(b)) {
+            (Some(Some(x)), Some(Some(y))) => cmp_vm(x, y),
+            (Some(x), Some(y)) => Some(x.is_some().cmp(&y.is_some())),
+            _ => None,
+        },
         _ => None,
     }
 }

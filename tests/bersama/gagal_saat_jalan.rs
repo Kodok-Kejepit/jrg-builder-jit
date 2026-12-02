@@ -1248,4 +1248,19 @@ pub fn main() {
      "package main\npub fn main() {\n    wok(\"sebelum\")\n    wok([1, 2].rotate_left(0 - 1))\n}\n",
      "sebelum",
      "arr::rotate_left: jumlah tidak boleh negatif, dapat -1"),
+    // AGI-20261202-09: `var f: fn` belum diisi yang DIPANGGIL, juga saat dibayangi di satu cabang.
+    ("var fn belum diisi dipanggil",
+     "package main\nfn d() -> int { return 42 }\npub fn main() {\n    wok(\"sebelum\")\n    var f: fn() -> int\n    if true {\n        var f = 1\n        f = 2\n    } else {\n        f = d\n    }\n    wok(f())\n}\n",
+     "sebelum",
+     "dibaca sebelum diisi"),
+    // AGI-20261202-12: `typeof(x)` atas `var x: T` belum diisi tidak dilipat saat kompilasi.
+    ("typeof atas var struct belum diisi",
+     "package main\nstruct K { pub n: int }\npub fn main() {\n    wok(\"sebelum\")\n    var x: K\n    wok(typeof(x))\n}\n",
+     "sebelum",
+     "dibaca sebelum diisi"),
+    // AGI-20261202-17: lokal bukan fungsi yang membayangi fungsi bernama sama tidak bisa dipanggil.
+    ("lokal bukan fungsi membayangi fungsi",
+     "package main\nfn foo() -> int { return 99 }\npub fn main() {\n    let foo = 123\n    wok(\"sebelum\")\n    wok(foo())\n}\n",
+     "sebelum",
+     "bukan fungsi"),
 ];

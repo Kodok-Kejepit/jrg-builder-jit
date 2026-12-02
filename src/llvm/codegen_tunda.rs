@@ -69,7 +69,9 @@ impl Codegen {
             _ => false,
         };
         for (i, a) in arg_exprs.iter().enumerate() {
-            let tetap = fungsi_terap && i == 0 && matches!(a, Expr::Ident(n, _) if self.lookup_local(n).is_none());
+            // Nama fungsi tetap bentuknya; `var` modul berisi fungsi dibekukan, bisa ditugasi ulang (AGI-20261202-08).
+            let tetap = fungsi_terap && i == 0 && matches!(a, Expr::Ident(n, _)
+                if self.lookup_local(n).is_none() && !self.var_global.contains_key(&self.k(n)));
             args_beku.push(if tetap { a.clone() } else { self.bekukan_daun(a, id, &mut beku, fungsi_terap)? });
         }
 

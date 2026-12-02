@@ -27,7 +27,7 @@ AKAR = Path(__file__).resolve().parent.parent
 SUMBER = AKAR / "docs" / "_sumber"
 DOCS = AKAR / "docs"
 
-VERSI = "0.6.1"
+VERSI = "0.6.5"
 REPO = "https://github.com/Kodok-Kejepit/jrg"
 SITUS = "https://jrg-lang.org"
 SALURAN_WA = "https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U"
@@ -383,18 +383,21 @@ def kepala(aktif: str, naik: str) -> str:
     def tab(kunci, label, href):
         kelas = ' class="aktif" aria-current="page"' if kunci == aktif else ""
         return f'<a{kelas} href="{naik}{href}">{label}</a>'
+    # Tiga garis bertingkat yang berubah jadi silang saat panel terbuka (`body.sisi-buka`), di pojok kanan atas.
     menu = (f'<button class="tombol-ikon tombol-menu" type="button" aria-label="{t("Buka navigasi")}" '
-            f'data-aksi="menu">{IKON["menu"]}</button>') if aktif in ("dok", "mtk") else ""
+            f'aria-expanded="false" data-aksi="menu"><span></span><span></span><span></span></button>'
+            ) if aktif in ("dok", "mtk") else ""
     return f"""<header class="kepala">
-  {menu}<a class="merek" href="{naik}index.html" aria-label="JRG++ beranda"><img class="terang-saja" src="{naik}aset/logo.webp" alt="JRG++" width="131" height="34"><img class="gelap-saja" src="{naik}aset/logo-gelap.webp" alt="JRG++" width="131" height="34"></a>
+  <a class="merek" href="{naik}index.html" aria-label="JRG++ beranda"><img class="terang-saja" src="{naik}aset/logo.webp" alt="JRG++" width="131" height="34"><img class="gelap-saja" src="{naik}aset/logo-gelap.webp" alt="JRG++" width="131" height="34"></a>
   <nav class="situs" aria-label="{t("Situs")}">{tab("dok", t("Dokumentasi"), "web_dokumentasi/index.html")}{tab("mtk", t("Matematika × JRG"), "matematika_x_jrg/index.html")}{tab("profil", t("Profil"), "profil.html")}</nav>
   <span class="versi">v{VERSI}</span>
   <div class="kepala-kanan">
     <button class="tombol-cari" type="button" data-aksi="cari" aria-label="{t("Cari")}">{IKON["cari"]}<span>{t("Cari")}</span><kbd>/</kbd></button>
     {{BAHASA_LAIN}}
     <button class="tombol-ikon" type="button" data-aksi="tema" aria-label="{t("Ganti tema terang atau gelap")}">{IKON["tema"]}</button>
-    <a class="tombol-ikon" href="{SALURAN_WA}" rel="noopener" aria-label="{t("Saluran WhatsApp JRG")}" title="{t("Saluran WhatsApp JRG")}">{IKON["wa"]}</a>
-    <a class="tombol-ikon" href="{REPO}" aria-label="{t("Kode sumber di GitHub")}">{IKON["git"]}</a>
+    <a class="tombol-ikon tombol-luar" href="{SALURAN_WA}" rel="noopener" aria-label="{t("Saluran WhatsApp JRG")}" title="{t("Saluran WhatsApp JRG")}">{IKON["wa"]}</a>
+    <a class="tombol-ikon tombol-luar" href="{REPO}" aria-label="{t("Kode sumber di GitHub")}">{IKON["git"]}</a>
+    {menu}
   </div>
 </header>"""
 

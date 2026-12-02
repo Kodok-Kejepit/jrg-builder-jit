@@ -92,7 +92,9 @@ peringatan: `x` diberi nilai tapi tidak pernah dibaca
 ```
 
 Peringatannya: import yang tidak dipakai, fungsi yang tidak pernah dipanggil, variabel yang tidak pernah dibaca,
-literal bulat di tempat pecahan, dan berkas yang belum rapi. `--ketat` membuat peringatan menggagalkan perintahnya.
+literal bulat di tempat pecahan, berkas yang belum rapi, SQL `dok::db_*` yang disusun dari data dengan `+` atau
+templat (pakai `?` dan daftar parameter), dan `proses::` yang menjalankan teks lewat `sh -c` (serahkan program dan
+argumennya terpisah). `--ketat` membuat peringatan menggagalkan perintahnya.
 
 ## Dependensi
 

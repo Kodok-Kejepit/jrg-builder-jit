@@ -449,6 +449,8 @@ impl Codegen {
             JrgType::Str => ("jrg_sort_str", "i8"),
             // Elemen gabungan (array, tuple): diurutkan stabil lewat pembanding yang dibangkitkan.
             JrgType::Array(..) | JrgType::Slice(_) | JrgType::Tuple(_) => return self.urut_dgn_pembanding(&koleksi, &elem),
+            // `Option` berurutan sejak keputusan pemilik 2026-12-02: lewat pembanding yang sama.
+            JrgType::Enum(en) if self.option_args.contains_key(en) => return self.urut_dgn_pembanding(&koleksi, &elem),
             other => return Err(super::galat::tandai(span, format!(
                 "`arr::sort` belum bisa mengurutkan elemen bertipe `{}`\n\
                  bantuan: yang didukung `int`, `float`, dan `string`\n\

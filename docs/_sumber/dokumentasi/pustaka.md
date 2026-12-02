@@ -33,6 +33,7 @@ wok(str::title("budi santoso"), str::words("satu dua  tiga"))
 
 let j = json::parse("{\"nama\": \"Ani\", \"nilai\": [90, 85]}")
 wok(j["nama"], j["nilai"][1], json::stringify({"ok": true}))
+// json::stringify atas struct berfield privat ditolak: field privat tidak bocor dan tidak dibuang diam-diam.
 
 wok(re::test("[0-9]+", "kode 4521"), re::replace_all("[0-9]", "x9y8", "#"))
 

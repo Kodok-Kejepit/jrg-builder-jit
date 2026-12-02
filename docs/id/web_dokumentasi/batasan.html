@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yang belum jadi — Dokumentasi JRG</title>
-<meta name="description" content="Kekurangan JRG 0.6.0 yang sudah diketahui.">
+<meta name="description" content="Kekurangan JRG 0.6.5 yang sudah diketahui.">
 <link rel="canonical" href="https://jrg-lang.org/id/web_dokumentasi/batasan.html">
 <link rel="alternate" hreflang="en" href="https://jrg-lang.org/web_dokumentasi/batasan.html">
 <link rel="alternate" hreflang="id" href="https://jrg-lang.org/id/web_dokumentasi/batasan.html">
@@ -13,7 +13,7 @@
 <meta property="og:site_name" content="JawaRustGo++ (JRG)">
 <meta property="og:locale" content="id_ID">
 <meta property="og:title" content="Yang belum jadi — Dokumentasi JRG">
-<meta property="og:description" content="Kekurangan JRG 0.6.0 yang sudah diketahui.">
+<meta property="og:description" content="Kekurangan JRG 0.6.5 yang sudah diketahui.">
 <meta property="og:url" content="https://jrg-lang.org/id/web_dokumentasi/batasan.html">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" sizes="96x96" href="../../aset/favicon-96.png?v=59ebaf4767">
@@ -123,7 +123,19 @@ code, kbd, pre { font-family: var(--mono); }
 .tombol-ikon:hover, .tombol-cari:hover, .tombol-bahasa:hover { border-color: var(--aksen); color: var(--tinta); }
 .kepala svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; }
-.tombol-menu { display: none; }
+.tombol-menu { display: none; position: relative; }
+/* Tiga garis bertingkat (panjang, pendek, sedang) yang morph jadi silang saat panel samping terbuka. */
+.tombol-menu span { position: absolute; right: 9px; height: 2px; border-radius: 2px; background: currentColor;
+  transition: transform .28s cubic-bezier(.4, 0, .2, 1), width .28s cubic-bezier(.4, 0, .2, 1), opacity .18s, top .28s; }
+.tombol-menu span:nth-child(1) { top: 11px; width: 18px; }
+.tombol-menu span:nth-child(2) { top: 17px; width: 11px; }
+.tombol-menu span:nth-child(3) { top: 23px; width: 15px; }
+.tombol-menu:hover span { width: 18px; }
+body.sisi-buka .tombol-menu { color: var(--aksen); border-color: var(--aksen); }
+body.sisi-buka .tombol-menu span:nth-child(1) { top: 17px; width: 18px; transform: rotate(45deg); }
+body.sisi-buka .tombol-menu span:nth-child(2) { opacity: 0; transform: translateX(6px); }
+body.sisi-buka .tombol-menu span:nth-child(3) { top: 17px; width: 18px; transform: rotate(-45deg); }
+@media (prefers-reduced-motion: reduce) { .tombol-menu span { transition: none; } }
 
 /* ── tata letak ─────────────────────────────────────────────────────── */
 .tata { display: grid; grid-template-columns: var(--sisi-l) minmax(0, 1fr) 220px; min-height: calc(100vh - var(--kepala-t)); }
@@ -324,9 +336,11 @@ a.kartu:hover { border-color: var(--aksen); }
 }
 @media (max-width: 860px) {
   .tombol-menu { display: inline-flex; }
+  .tombol-luar { display: none; }
   .tata, body[data-situs="mtk"] .tata { display: block; }
-  .sisi { position: fixed; z-index: 90; top: var(--kepala-t); left: 0; width: min(300px, 86vw); background: var(--kertas);
-    transform: translateX(-102%); transition: transform .2s; box-shadow: 0 0 40px rgba(0, 0, 0, .2); }
+  .sisi { position: fixed; z-index: 90; top: var(--kepala-t); right: 0; left: auto; width: min(300px, 86vw);
+    background: var(--kertas); border-right: 0; border-left: 1px solid var(--garis);
+    transform: translateX(102%); transition: transform .2s; box-shadow: 0 0 40px rgba(0, 0, 0, .2); }
   body.sisi-buka .sisi { transform: none; }
   .isi { padding: 28px 16px 24px; }
   .situs { display: none; }
@@ -469,15 +483,16 @@ body[data-situs="profil"]::before { content: ""; position: fixed; inset: var(--k
 <body data-situs="dok">
 <a class="lewati" href="#isi">Lewati ke isi</a>
 <header class="kepala">
-  <button class="tombol-ikon tombol-menu" type="button" aria-label="Buka navigasi" data-aksi="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><a class="merek" href="../index.html" aria-label="JRG++ beranda"><img class="terang-saja" src="../../aset/logo.webp?v=afbdbf5a27" alt="JRG++" width="131" height="34"><img class="gelap-saja" src="../../aset/logo-gelap.webp?v=767f2b287e" alt="JRG++" width="131" height="34"></a>
+  <a class="merek" href="../index.html" aria-label="JRG++ beranda"><img class="terang-saja" src="../../aset/logo.webp?v=afbdbf5a27" alt="JRG++" width="131" height="34"><img class="gelap-saja" src="../../aset/logo-gelap.webp?v=767f2b287e" alt="JRG++" width="131" height="34"></a>
   <nav class="situs" aria-label="Situs"><a class="aktif" aria-current="page" href="../web_dokumentasi/index.html">Dokumentasi</a><a href="../matematika_x_jrg/index.html">Matematika × JRG</a><a href="../profil.html">Profil</a></nav>
-  <span class="versi">v0.6.1</span>
+  <span class="versi">v0.6.5</span>
   <div class="kepala-kanan">
     <button class="tombol-cari" type="button" data-aksi="cari" aria-label="Cari"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Cari</span><kbd>/</kbd></button>
     <a class="tombol-bahasa" href="../../web_dokumentasi/batasan.html" hreflang="en" lang="en" aria-label="English">EN</a>
     <button class="tombol-ikon" type="button" data-aksi="tema" aria-label="Ganti tema terang atau gelap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
-    <a class="tombol-ikon" href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener" aria-label="Saluran WhatsApp JRG" title="Saluran WhatsApp JRG"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5l1.2-4.3A8.5 8.5 0 1 1 8 19.4z"/><path d="M9 8.5c0 3.3 3 6.5 6.5 6.5l1-1.6-2-1-1 .9c-1-.4-2.2-1.6-2.6-2.6l.9-1-1-2z"/></svg></a>
-    <a class="tombol-ikon" href="https://github.com/Kodok-Kejepit/jrg" aria-label="Kode sumber di GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6 0C6.8 2.8 5.8 3.1 5.8 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg></a>
+    <a class="tombol-ikon tombol-luar" href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener" aria-label="Saluran WhatsApp JRG" title="Saluran WhatsApp JRG"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5l1.2-4.3A8.5 8.5 0 1 1 8 19.4z"/><path d="M9 8.5c0 3.3 3 6.5 6.5 6.5l1-1.6-2-1-1 .9c-1-.4-2.2-1.6-2.6-2.6l.9-1-1-2z"/></svg></a>
+    <a class="tombol-ikon tombol-luar" href="https://github.com/Kodok-Kejepit/jrg" aria-label="Kode sumber di GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6 0C6.8 2.8 5.8 3.1 5.8 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg></a>
+    <button class="tombol-ikon tombol-menu" type="button" aria-label="Buka navigasi" aria-expanded="false" data-aksi="menu"><span></span><span></span><span></span></button>
   </div>
 </header>
 <div class="tata">
@@ -486,29 +501,31 @@ body[data-situs="profil"]::before { content: ""; position: fixed; inset: var(--k
 <article class="artikel">
 <p class="rel">Di balik layar</p>
 <h1>Yang belum jadi</h1>
-<p class="ringkas">Kekurangan JRG 0.6.0 yang sudah diketahui.</p>
+<p class="ringkas">Kekurangan JRG 0.6.5 yang sudah diketahui.</p>
 <h2 id="bahasa"><a class="jangkar" href="#bahasa">Bahasa</a></h2>
-<ul><li><strong>Diskriminan enum</strong> (<code>enum E { A = 5 }</code>) belum ada. Pemetaan varian ke angka ditulis dengan <code>match</code>.</li><li><strong>Tidak ada <code>async</code>/<code>await</code>.</strong> Konkurensi memakai goroutine dan channel; tiap goroutine adalah thread sistem, jadi cocok untuk puluhan sampai ratusan tugas, bukan jutaan.</li><li><strong>Anotasi tipe tidak ditegakkan.</strong> Nama tipenya diperiksa, isinya tidak.</li><li><strong><code>for</code> dengan satu nama memberi indeks</strong>, juga untuk rentang. Ini disengaja, tapi sering mengejutkan; lihat <a href="kendali.html#for">Kendali alur</a>.</li><li><strong>Closure yang memanggil dirinya sendiri</strong> tidak pernah dibebaskan dari memori. Pakai <code>fn</code> bernama.</li></ul>
+<ul><li><strong>Diskriminan enum</strong> (<code>enum E { A = 5 }</code>) belum ada. Pemetaan varian ke angka ditulis dengan <code>match</code>.</li><li><strong>Tidak ada <code>async</code>/<code>await</code>.</strong> Konkurensi memakai goroutine dan channel; tiap goroutine adalah thread sistem, jadi cocok untuk puluhan sampai ratusan tugas, bukan jutaan.</li><li><strong>Anotasi tipe tidak ditegakkan.</strong> Nama tipenya diperiksa, isinya tidak.</li><li><strong><code>for</code> dengan satu nama memberi indeks</strong>, juga untuk rentang. Ini disengaja, tapi sering mengejutkan; lihat <a href="kendali.html#for">Kendali alur</a>.</li><li><strong>Closure yang memanggil dirinya sendiri</strong> tidak pernah dibebaskan dari memori. Pakai <code>fn</code> bernama.</li><li><strong>Lebar bilangan belum bisa dipilih bebas.</strong> <code>int</code> di interpreter, VM dan JIT 128 bit, di <code>--emit-llvm</code> 64 bit. Tipe <code>i32</code>/<code>i64</code>/<code>i128</code> dan <code>f32</code>/<code>f64</code>/<code>f128</code> yang dipilih sendiri sedang dirancang, mulai dari backend LLVM.</li></ul>
 <h2 id="backend-llvm"><a class="jangkar" href="#backend-llvm">Backend LLVM</a></h2>
-<p>Interpreter dan VM menjalankan seluruh bahasa. Backend LLVM menjalankan semua berkas konformans, dan menolak (dengan alasannya) beberapa bentuk:</p>
-<ul><li>sebar (<code>f(...v)</code>) dan argumen bernama (<code>f(a: 1)</code>) ke closure yang dipegang variabel atau parameter (ke fungsi bernama sudah jalan);</li><li>memanggil fungsi yang disimpan sebagai nilai bertag (misalnya di dalam array campuran);</li><li>sebagian modul <code>std/</code> yang ditulis sangat dinamis;</li><li>bilangan bulat di atas 64 bit.</li></ul>
+<p>Interpreter dan VM menjalankan seluruh bahasa. <code>--emit-llvm</code> menjawab sama dengan keduanya di 651 dari 690 program uji; sisanya ditolak dengan alasannya, tidak pernah dijawab salah diam-diam:</p>
+<ul><li><strong>bilangan bulat di atas 64 bit</strong>: hitungan yang meluap gagal dengan pesan yang menyebut hasil sebenarnya;</li><li><strong>satu jenis per tempat</strong>: variabel, elemen dan field punya satu jenis di sana, jadi program yang mengisi satu tempat dengan jenis berganti-ganti (yang diterima interpreter karena anotasi tidak ditegakkan) ditolak;</li><li><strong>fungsi bawaan pengolah larik</strong> (<code>arr::map</code> dan kawan-kawan) yang diserahkan sebagai nilai lewat parameter tanpa anotasi lalu dipanggil dengan callback;</li><li><strong>cast ke pointer</strong> (<code>x as *const int</code>);</li><li>larik literal yang mencampur <code>Some(..)</code> dan <code>None</code> belum bisa diurutkan (larik hasil fungsi ber-<code>Option</code> bisa).</li></ul>
 <p>Program kanvas yang dibungkus jadi APK memakai backend ini, jadi batasan yang sama berlaku di sana.</p>
+<h2 id="kernel-bebas"><a class="jangkar" href="#kernel-bebas">Kernel <code>--bebas</code></a></h2>
+<ul><li>Cuma x86_64, satu inti CPU; goroutine berjalan sebagai korutin, tidak paralel.</li><li>Belum ada jaringan dan kartu suara. <code>dok::</code> selain bagian numeriknya, <code>http::</code>, <code>py::</code>/<code>js::</code>/<code>php::</code>/<code>lua::</code> dan fungsi lain yang butuh sistem operasi ditolak saat menyusun dengan namanya.</li><li>Diuji di QEMU dan lewat image UEFI; mesin sungguhan baru dicoba sebagian.</li></ul>
 <h2 id="pustaka"><a class="jangkar" href="#pustaka">Pustaka</a></h2>
-<ul><li><strong>Waktu selalu UTC.</strong> <code>time::format</code> belum mengenal zona waktu.</li><li><strong>Jendela kanvas</strong> butuh build dengan <code>--features canvas</code>; bawaannya menggambar ke berkas atau ke peramban.</li><li><strong>Belum ada registri paket pusat.</strong> Dependensi diambil dari folder lokal atau repositori git.</li><li><strong>FFI Java/Kotlin belum tersedia di dalam APK.</strong></li></ul>
+<ul><li><strong>Waktu selalu UTC.</strong> <code>time::format</code> belum mengenal zona waktu.</li><li><strong>Jendela kanvas</strong> butuh build dengan <code>--features canvas</code>; bawaannya menggambar ke berkas atau ke peramban.</li><li><strong>Belum ada registri paket pusat.</strong> Dependensi diambil dari folder lokal atau repositori git.</li><li><strong>FFI Java/Kotlin belum tersedia di dalam APK.</strong></li><li><strong>Callback dari C ke fungsi JRG</strong> (fungsi sebagai argumen <code>extern &quot;C&quot;</code>) belum ada; ketiga mesin menjawabnya <code>Err</code>.</li></ul>
 <h2 id="perkakas-dan-platform"><a class="jangkar" href="#perkakas-dan-platform">Perkakas dan platform</a></h2>
-<ul><li><strong>Termux</strong>: biner <code>android-aarch64</code> ikut rilis sejak 0.2.0 dan dipasang lewat pemasang yang sama, tapi belum pernah dicoba di HP sungguhan.</li><li><strong>Windows</strong>: biner dibangun dan diuji di CI, tapi editor terminal dan penyuntingan baris REPL di Windows belum pernah dicoba di mesin sungguhan.</li><li><strong>JRG IDE di HP</strong>: mesin Native cuma ada di versi Terminal (lewat clang di Ubuntu), dan belum mendukung <code>dok::</code>, <code>crypto::</code>, <code>re::</code>, dan <code>ptr::</code> di mesin itu.</li></ul>
+<ul><li><strong>Windows</strong>: biner dibangun dan diuji di CI, tapi editor terminal dan penyuntingan baris REPL di Windows belum pernah dicoba di mesin sungguhan.</li></ul>
 <p>Kalau kamu menemukan perilaku yang salah tanpa pesan galat, itu dianggap bug serius. Laporkan di <a href="https://github.com/Kodok-Kejepit/jrg/issues">GitHub</a> beserta programnya.</p>
 </article>
 <nav class="langkah" aria-label="Halaman berurutan"><a class="ke-kiri" href="benchmark.html"><small>Sebelumnya</small><strong>Benchmark</strong></a><a class="ke-kanan" href="rilis.html"><small>Berikutnya</small><strong>Catatan rilis</strong></a></nav>
-<footer class="kaki"><span class="kaki-merek"><img class="terang-saja" src="../../aset/logo-kaki.webp?v=369d5dcefb" alt="JRG++" width="155" height="40"><img class="gelap-saja" src="../../aset/logo-kaki-gelap.webp?v=92a39b6b1f" alt="JRG++" width="155" height="40"><span>versi 0.6.1</span></span><span><a href="../web_dokumentasi/pasang.html">Pasang</a> · <a href="../web_dokumentasi/rilis.html">Catatan rilis</a> · <a href="../profil.html">Profil</a> · <a href="https://github.com/Kodok-Kejepit/jrg">Kode sumber</a> · <a href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener">Saluran WhatsApp</a></span></footer>
+<footer class="kaki"><span class="kaki-merek"><img class="terang-saja" src="../../aset/logo-kaki.webp?v=369d5dcefb" alt="JRG++" width="155" height="40"><img class="gelap-saja" src="../../aset/logo-kaki-gelap.webp?v=92a39b6b1f" alt="JRG++" width="155" height="40"><span>versi 0.6.5</span></span><span><a href="../web_dokumentasi/pasang.html">Pasang</a> · <a href="../web_dokumentasi/rilis.html">Catatan rilis</a> · <a href="../profil.html">Profil</a> · <a href="https://github.com/Kodok-Kejepit/jrg">Kode sumber</a> · <a href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener">Saluran WhatsApp</a></span></footer>
 </main>
-<nav class="di-halaman" aria-label="Di halaman ini"><p>Di halaman ini</p><ol><li><a href="#bahasa">Bahasa</a></li><li><a href="#backend-llvm">Backend LLVM</a></li><li><a href="#pustaka">Pustaka</a></li><li><a href="#perkakas-dan-platform">Perkakas dan platform</a></li></ol></nav>
+<nav class="di-halaman" aria-label="Di halaman ini"><p>Di halaman ini</p><ol><li><a href="#bahasa">Bahasa</a></li><li><a href="#backend-llvm">Backend LLVM</a></li><li><a href="#kernel-bebas">Kernel --bebas</a></li><li><a href="#pustaka">Pustaka</a></li><li><a href="#perkakas-dan-platform">Perkakas dan platform</a></li></ol></nav>
 </div>
 <div class="dialog-cari" hidden><div class="kotak-cari" role="dialog" aria-label="Cari">
   <input type="search" placeholder="Cari di dokumentasi dan kelas…" aria-label="Kata yang dicari">
   <ol class="hasil-cari"></ol>
 </div></div>
-<script defer src="../../aset/cari-id.js?v=0318d9aa49"></script>
-<script defer src="../../aset/situs.js?v=2fc59264e1"></script>
+<script defer src="../../aset/cari-id.js?v=0ac8f911ed"></script>
+<script defer src="../../aset/situs.js?v=7600b30c04"></script>
 </body>
 </html>

@@ -154,7 +154,8 @@ wok(terap(math::max, [3, 9]))
 9
 ```
 
-`x |> f` is the same as `f(x)`, useful for chaining steps from left to right. `terap(f, args)` calls `f` with the
+`x |> f` is the same as `f(x)`, and `x |> f(y)` is the same as `f(x, y)` (also with named and spread arguments);
+`x` is evaluated first. Useful for chaining steps from left to right. `terap(f, args)` calls `f` with the
 array's elements as its arguments.
 
 Two functions cannot be compared with `==`; JRG refuses, because there is no correct answer to "are these two

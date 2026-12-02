@@ -153,7 +153,8 @@ wok(terap(math::max, [3, 9]))
 9
 ```
 
-`x |> f` sama dengan `f(x)`, berguna untuk merangkai langkah dari kiri ke kanan. `terap(f, args)` memanggil `f` dengan
+`x |> f` sama dengan `f(x)`, dan `x |> f(y)` sama dengan `f(x, y)` (juga dengan argumen bernama dan sebar); `x`
+dihitung lebih dulu. Berguna untuk merangkai langkah dari kiri ke kanan. `terap(f, args)` memanggil `f` dengan
 isi array sebagai argumennya.
 
 Dua fungsi tidak bisa dibandingkan dengan `==`; JRG menolaknya karena tidak ada jawaban yang benar untuk "apakah dua

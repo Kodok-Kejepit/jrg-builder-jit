@@ -111,7 +111,8 @@ impl Codegen {
                     "`asli::konsol_layar` butuh `bool`, dapat `{}`", v.ty.nama_typeof())));
             }
             let z = self.fresh("asl.");
-            self.emit(format!("{} = zext i1 {} to i64", z, v.text));
+            // `bool` di backend ini `i8` (AGI-20261202-15: dulu `zext i1` atas `i8`, IR tidak sah).
+            self.emit(format!("{} = zext i8 {} to i64", z, v.text));
             self.ensure_extern("declare void @jrg_bebas_konsol_layar(i64)", "jrg_bebas_konsol_layar");
             self.emit(format!("call void @jrg_bebas_konsol_layar(i64 {})", z));
             return Ok(Val::unit());

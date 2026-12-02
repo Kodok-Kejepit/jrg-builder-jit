@@ -159,7 +159,7 @@ error: index [3] is out of bounds — this array holds 3 elements (valid indices
 An error message says what went wrong, where, and shows the code with a `^` under the problem (here: "index [3] is
 out of bounds — this array holds 3 elements; valid indices are 0..2, or -1..-3 counting from the end"). Above it there
 is usually a one-line greeting (dropped here with `--sopan`); how to set its tone is in [Diagnostics](diagnostik.html).
-Messages are in Indonesian today; English messages are being written.
+Messages are in English by default, and in Indonesian with `jrgm language id`.
 
 ## Next
 

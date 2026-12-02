@@ -3335,6 +3335,38 @@ pub fn main() {
     wok("salinan:", <-keluar, y)
 }
 "#),
+    // Keputusan pemilik 2026-12-02: serialisasi menghormati visibilitas — field privat tidak bocor, tidak dibuang diam.
+    ("json::stringify menolak struct berfield privat", r#"package main
+struct Akun { pub nama: string, sandi: string }
+impl Akun { fn ke_json(self) -> string { return json::stringify(dict { nama: self.nama }) } }
+struct Titik { pub x: int, pub y: int }
+fn pesan(r) { match r { Err(g) => wok("ditolak:", g.pesan), Ok(v) => wok("lolos:", v) } }
+pub fn main() {
+    let a = Akun { nama: "bayu", sandi: "rahasia" }
+    wok(json::stringify(Titik { x: 1, y: 2 }), a.ke_json())
+    pesan(tangkap(|| json::stringify(a)))
+    pesan(tangkap(|| json::pretty([a])))
+    pesan(tangkap(|| dok::json_encode(dict { isi: a })))
+}
+"#),
+    // Keputusan pemilik 2026-12-02: `Option` berurutan seperti Rust (`None` < `Some`, lalu isinya).
+    ("urutan Option", r#"package main
+fn cari(xs: []int, n: int) -> Option<int> {
+    for i, x in xs { if x == n { return Some(i) } }
+    return None
+}
+fn pesan(r) { match r { Err(g) => wok("ditolak:", g.pesan), Ok(v) => wok("ok:", v) } }
+pub fn main() {
+    let a: Option<int> = None
+    wok(Some(1) < Some(2), Some(2) <= Some(2), None < Some(0), Some(0) > a, a >= a, Some(5) > Some(3), a < a)
+    wok(Some("b") > Some("a"), Some((1, 2)) < Some((1, 3)))
+    let xs = [5, 7, 9]
+    var hasil = [cari(xs, 9), cari(xs, 1), cari(xs, 5), cari(xs, 7)]
+    wok(hasil.sort(), arr::max(hasil), arr::min(hasil))
+    wok(hasil.sort_desc())
+    pesan(tangkap(|| Some(0.0 / 0.0) < Some(1.0)))
+}
+"#),
     // AGI-20261202-03: bulat lawan pecahan TEPAT di atas 2^53 (juga jalur native JIT).
     ("bulat lawan pecahan dibandingkan tepat", r#"package main
 pub fn main() {

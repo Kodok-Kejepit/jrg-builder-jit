@@ -299,6 +299,12 @@ impl Interpreter {
                     _ => unreachable!(),
                 }
             }
+            // `Option` berurutan seperti Rust: `None` < `Some`, lalu isinya (keputusan pemilik 2026-12-02).
+            (Value::Enum { type_name: ta, variant: va, payload: pa }, Value::Enum { type_name: tb, variant: vb, payload: pb })
+                if ta == "Option" && tb == "Option" => match (pa, pb) {
+                    (Some(x), Some(y)) if va == "Some" && vb == "Some" => Self::cmp_values(x, y),
+                    _ => Some((va == "Some").cmp(&(vb == "Some"))),
+                },
             // Array dibandingkan leksikografis, elemen per elemen.
             (Value::Array(x), Value::Array(y)) => {
                 for (ex, ey) in x.iter().zip(y.iter()) {
@@ -538,6 +544,16 @@ impl Interpreter {
                 }
                 Some(hasil.unwrap_or_else(|| xs.len().cmp(&ys.len())))
             }
+            // `Option`: `None` < `Some`; dua `Some` dibandingkan lewat isinya, dengan kalimat isinya kalau tak sebanding.
+            (Value::Enum { type_name: ta, variant: va, payload: pa }, Value::Enum { type_name: tb, variant: vb, payload: pb })
+                if ta == "Option" && tb == "Option" => match (pa, pb) {
+                    // Isi yang tak sebanding (termasuk NaN) membatalkan pembandingan, seperti elemen tuple.
+                    (Some(x), Some(y)) if va == "Some" && vb == "Some" => match Self::cmp_values(x, y) {
+                        Some(o) => Some(o),
+                        None => return runtime_err!("{}", crate::interpreter::pesan_banding(&x.type_name(), &y.type_name())),
+                    },
+                    _ => Some((va == "Some").cmp(&(vb == "Some"))),
+                },
             _ => return runtime_err!("{}", crate::interpreter::pesan_banding(
                 &a.type_name(), &b.type_name())),
         };

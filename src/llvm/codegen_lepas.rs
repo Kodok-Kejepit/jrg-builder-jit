@@ -153,7 +153,10 @@ impl super::codegen::Codegen {
         // Analisisnya mencocokkan NAMA (`py::`, `str`, `wok`): kalau program membayanginya dengan modul atau fungsi
         // sendiri, nama itu tidak lagi berarti bawaan, jadi tidak ada yang dilepas (AGI-20261120-12).
         if NS_FFI.iter().any(|ns| self.unit_alias(ns).is_some())
-            || ["wok", "wok_", "str", "typeof"].iter().any(|f| self.tables.functions.contains_key(&self.k(f))) { return; }
+            // Juga `fn` bersarang, lokal, dan `var` modul bernama sama (AGI-20261202-11).
+            || ["wok", "wok_", "str", "typeof"].iter().any(|f| self.tables.functions.contains_key(&self.k(f))
+                || self.cari_fn_bersarang(f).is_some() || self.lookup_local(f).is_some()
+                || self.var_global.contains_key(&self.k(f))) { return; }
         if let Some((slot, super::types::JrgType::Any)) = self.lookup_local(&n) { lepas.push((n, slot)); }
     }
 

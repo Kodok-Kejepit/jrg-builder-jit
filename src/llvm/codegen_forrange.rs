@@ -46,9 +46,14 @@ impl Codegen {
         // Juga `var` modul yang badan bisa tulis TIDAK langsung, lewat fungsi yang dipanggilnya (AGI-20261202-04).
         let tak_langsung = matches!(iv.ty, JrgType::Slice(_)) && self.akar_var_modul(iter)
             && self.bisa_menulis_modul(&Expr::Block(body.clone()));
-        let iv = if matches!(iv.ty, JrgType::Slice(_)) && (tak_langsung
+        // Lokal yang ditangkap closure bisa ditulis lewat panggilan closure itu di badan (AGI-20261202-07).
+        let lewat_closure = Self::nama_akar(iter).is_some_and(|n| self.tangkapan.contains(n) && self.lookup_local(n).is_some())
+            && crate::interpreter::capture::ada_panggilan(&Expr::Block(body.clone()));
+        let iv = if matches!(iv.ty, JrgType::Slice(_)) && (tak_langsung || lewat_closure
             || crate::interpreter::capture::blok_menulis(body, Self::nama_akar(iter).unwrap_or("\u{0}"))) {
-            self.salin_slice(&iv)
+            // Elemen berpenyangga (`[][]int`) ikut disalin: salinan dangkal masih berbagi isi dalamnya.
+            let dalam = matches!(&iv.ty, JrgType::Slice(e) if self.butuh_salin(e));
+            if dalam { self.salin_dalam(&iv) } else { self.salin_slice(&iv) }
         } else { iv };
         self.for_atas(vars, iv, body, label, menumpang)
     }

@@ -9,6 +9,8 @@ jrgc program.jrg              # interpreter
 jrgc program.jrg --vm         # VM bytecode
 jrgc program.jrg --jit        # VM plus kode mesin untuk bagian yang panas
 jrgc program.jrg --emit-llvm  # native, lewat clang
+jrgc program.jrg --emit-wasm  # modul WebAssembly (WASI), dijalankan Node
+jrgc program.jrg --bebas      # kernel x86_64 tanpa sistem operasi, boot di QEMU
 jrgc program.jrg -- a b c     # argumen untuk programnya, dibaca lewat env::args()
 jrgc program.jrg --watch      # jalankan ulang tiap berkasnya berubah
 jrgc                          # REPL

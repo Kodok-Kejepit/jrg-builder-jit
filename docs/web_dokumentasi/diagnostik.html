@@ -123,7 +123,19 @@ code, kbd, pre { font-family: var(--mono); }
 .tombol-ikon:hover, .tombol-cari:hover, .tombol-bahasa:hover { border-color: var(--aksen); color: var(--tinta); }
 .kepala svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; }
-.tombol-menu { display: none; }
+.tombol-menu { display: none; position: relative; }
+/* Tiga garis bertingkat (panjang, pendek, sedang) yang morph jadi silang saat panel samping terbuka. */
+.tombol-menu span { position: absolute; right: 9px; height: 2px; border-radius: 2px; background: currentColor;
+  transition: transform .28s cubic-bezier(.4, 0, .2, 1), width .28s cubic-bezier(.4, 0, .2, 1), opacity .18s, top .28s; }
+.tombol-menu span:nth-child(1) { top: 11px; width: 18px; }
+.tombol-menu span:nth-child(2) { top: 17px; width: 11px; }
+.tombol-menu span:nth-child(3) { top: 23px; width: 15px; }
+.tombol-menu:hover span { width: 18px; }
+body.sisi-buka .tombol-menu { color: var(--aksen); border-color: var(--aksen); }
+body.sisi-buka .tombol-menu span:nth-child(1) { top: 17px; width: 18px; transform: rotate(45deg); }
+body.sisi-buka .tombol-menu span:nth-child(2) { opacity: 0; transform: translateX(6px); }
+body.sisi-buka .tombol-menu span:nth-child(3) { top: 17px; width: 18px; transform: rotate(-45deg); }
+@media (prefers-reduced-motion: reduce) { .tombol-menu span { transition: none; } }
 
 /* ── tata letak ─────────────────────────────────────────────────────── */
 .tata { display: grid; grid-template-columns: var(--sisi-l) minmax(0, 1fr) 220px; min-height: calc(100vh - var(--kepala-t)); }
@@ -324,9 +336,11 @@ a.kartu:hover { border-color: var(--aksen); }
 }
 @media (max-width: 860px) {
   .tombol-menu { display: inline-flex; }
+  .tombol-luar { display: none; }
   .tata, body[data-situs="mtk"] .tata { display: block; }
-  .sisi { position: fixed; z-index: 90; top: var(--kepala-t); left: 0; width: min(300px, 86vw); background: var(--kertas);
-    transform: translateX(-102%); transition: transform .2s; box-shadow: 0 0 40px rgba(0, 0, 0, .2); }
+  .sisi { position: fixed; z-index: 90; top: var(--kepala-t); right: 0; left: auto; width: min(300px, 86vw);
+    background: var(--kertas); border-right: 0; border-left: 1px solid var(--garis);
+    transform: translateX(102%); transition: transform .2s; box-shadow: 0 0 40px rgba(0, 0, 0, .2); }
   body.sisi-buka .sisi { transform: none; }
   .isi { padding: 28px 16px 24px; }
   .situs { display: none; }
@@ -469,15 +483,16 @@ body[data-situs="profil"]::before { content: ""; position: fixed; inset: var(--k
 <body data-situs="dok">
 <a class="lewati" href="#isi">Skip to content</a>
 <header class="kepala">
-  <button class="tombol-ikon tombol-menu" type="button" aria-label="Open navigation" data-aksi="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><a class="merek" href="../index.html" aria-label="JRG++ beranda"><img class="terang-saja" src="../aset/logo.webp?v=afbdbf5a27" alt="JRG++" width="131" height="34"><img class="gelap-saja" src="../aset/logo-gelap.webp?v=767f2b287e" alt="JRG++" width="131" height="34"></a>
+  <a class="merek" href="../index.html" aria-label="JRG++ beranda"><img class="terang-saja" src="../aset/logo.webp?v=afbdbf5a27" alt="JRG++" width="131" height="34"><img class="gelap-saja" src="../aset/logo-gelap.webp?v=767f2b287e" alt="JRG++" width="131" height="34"></a>
   <nav class="situs" aria-label="Site"><a class="aktif" aria-current="page" href="../web_dokumentasi/index.html">Docs</a><a href="../matematika_x_jrg/index.html">Math × JRG</a><a href="../profil.html">Profile</a></nav>
-  <span class="versi">v0.6.1</span>
+  <span class="versi">v0.6.5</span>
   <div class="kepala-kanan">
     <button class="tombol-cari" type="button" data-aksi="cari" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search</span><kbd>/</kbd></button>
     <a class="tombol-bahasa" href="../id/web_dokumentasi/diagnostik.html" hreflang="id" lang="id" aria-label="Bahasa Indonesia">ID</a>
     <button class="tombol-ikon" type="button" data-aksi="tema" aria-label="Toggle light or dark theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
-    <a class="tombol-ikon" href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener" aria-label="JRG WhatsApp channel" title="JRG WhatsApp channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5l1.2-4.3A8.5 8.5 0 1 1 8 19.4z"/><path d="M9 8.5c0 3.3 3 6.5 6.5 6.5l1-1.6-2-1-1 .9c-1-.4-2.2-1.6-2.6-2.6l.9-1-1-2z"/></svg></a>
-    <a class="tombol-ikon" href="https://github.com/Kodok-Kejepit/jrg" aria-label="Source code on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6 0C6.8 2.8 5.8 3.1 5.8 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg></a>
+    <a class="tombol-ikon tombol-luar" href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener" aria-label="JRG WhatsApp channel" title="JRG WhatsApp channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5l1.2-4.3A8.5 8.5 0 1 1 8 19.4z"/><path d="M9 8.5c0 3.3 3 6.5 6.5 6.5l1-1.6-2-1-1 .9c-1-.4-2.2-1.6-2.6-2.6l.9-1-1-2z"/></svg></a>
+    <a class="tombol-ikon tombol-luar" href="https://github.com/Kodok-Kejepit/jrg" aria-label="Source code on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6 0C6.8 2.8 5.8 3.1 5.8 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg></a>
+    <button class="tombol-ikon tombol-menu" type="button" aria-label="Open navigation" aria-expanded="false" data-aksi="menu"><span></span><span></span><span></span></button>
   </div>
 </header>
 <div class="tata">
@@ -503,7 +518,7 @@ error: the variable `totl` is not known — did you mean `total`? if not, check 
 jrgm language               <span class="k-kom"> # show the language in effect</span>
 jrgc f.jrg --bahasa en      <span class="k-kom"> # this run only</span>
 JRG_BAHASA=id jrgc f.jrg</code></pre></figure>
-<p>Only the messages change: names you wrote, values, and everything your program prints stay exactly as they are. Help text (<code>--help</code>), test reports, and <code>jrgm</code> follow the same choice. Messages printed at run time by a binary built with <code>--emit-llvm</code> are still in Indonesian.</p>
+<p>Only the messages change: names you wrote, values, and everything your program prints stay exactly as they are. Help text (<code>--help</code>), test reports, and <code>jrgm</code> follow the same choice. A binary built with <code>--emit-llvm</code> picks the language of its run-time errors by the same rule when it runs.</p>
 <p>A message names a value's <strong>type</strong>, not its contents. Misusing an array of three numbers or of three thousand gives an equally short message.</p>
 <h2 id="tone"><a class="jangkar" href="#tone">Tone</a></h2>
 <p>The first time an error appears it is always delivered seriously. When the same error comes back, the greeting changes according to the chosen tone, and at the seventh repetition a help line is added, because the same message seven times means the explanation has not landed yet.</p>
@@ -518,7 +533,7 @@ jrgc f.jrg --sopan          <span class="k-kom"> # no greeting at all</span></co
 <div class="tabel"><table><thead><tr><th>Case</th><th>In JRG</th></tr></thead><tbody><tr><td>index out of range</td><td>an error, never clamped</td></tr><tr><td><code>int</code> overflow</td><td>an error, never wraps</td></tr><tr><td><code>300 as u8</code>, <code>int(&quot;abc&quot;)</code></td><td>an error</td></tr><tr><td>searching for something that is not there</td><td><code>Option::None</code>, never <code>-1</code></td></tr><tr><td><code>x = 5</code> on a name that does not exist</td><td>an error, no new variable is created</td></tr><tr><td>a built-in called with too few or too many arguments</td><td>an error, showing its signature</td></tr><tr><td>an <code>Err</code> leaving <code>main</code></td><td>reported, exit code 1</td></tr></tbody></table></div>
 </article>
 <nav class="langkah" aria-label="Page sequence"><a class="ke-kiri" href="memori.html"><small>Previous</small><strong>Memory model</strong></a><a class="ke-kanan" href="benchmark.html"><small>Next</small><strong>Benchmark</strong></a></nav>
-<footer class="kaki"><span class="kaki-merek"><img class="terang-saja" src="../aset/logo-kaki.webp?v=369d5dcefb" alt="JRG++" width="155" height="40"><img class="gelap-saja" src="../aset/logo-kaki-gelap.webp?v=92a39b6b1f" alt="JRG++" width="155" height="40"><span>version 0.6.1</span></span><span><a href="../web_dokumentasi/pasang.html">Install</a> · <a href="../web_dokumentasi/rilis.html">Release notes</a> · <a href="../profil.html">Profile</a> · <a href="https://github.com/Kodok-Kejepit/jrg">Source code</a> · <a href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener">WhatsApp channel</a></span></footer>
+<footer class="kaki"><span class="kaki-merek"><img class="terang-saja" src="../aset/logo-kaki.webp?v=369d5dcefb" alt="JRG++" width="155" height="40"><img class="gelap-saja" src="../aset/logo-kaki-gelap.webp?v=92a39b6b1f" alt="JRG++" width="155" height="40"><span>version 0.6.5</span></span><span><a href="../web_dokumentasi/pasang.html">Install</a> · <a href="../web_dokumentasi/rilis.html">Release notes</a> · <a href="../profil.html">Profile</a> · <a href="https://github.com/Kodok-Kejepit/jrg">Source code</a> · <a href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener">WhatsApp channel</a></span></footer>
 </main>
 <nav class="di-halaman" aria-label="On this page"><p>On this page</p><ol><li><a href="#the-shape-of-a-message">The shape of a message</a></li><li><a href="#language">Language</a></li><li><a href="#tone">Tone</a></li><li><a href="#for-editors-and-ci">For editors and CI</a></li><li><a href="#no-silent-wrong-results">No silent wrong results</a></li></ol></nav>
 </div>
@@ -526,7 +541,7 @@ jrgc f.jrg --sopan          <span class="k-kom"> # no greeting at all</span></co
   <input type="search" placeholder="Search the docs and the course…" aria-label="Search term">
   <ol class="hasil-cari"></ol>
 </div></div>
-<script defer src="../aset/cari.js?v=e9324ec878"></script>
-<script defer src="../aset/situs.js?v=2fc59264e1"></script>
+<script defer src="../aset/cari.js?v=587d35e293"></script>
+<script defer src="../aset/situs.js?v=7600b30c04"></script>
 </body>
 </html>

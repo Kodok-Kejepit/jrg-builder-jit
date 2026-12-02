@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Not done yet — JRG docs</title>
-<meta name="description" content="The known shortcomings of JRG 0.6.0.">
+<meta name="description" content="The known shortcomings of JRG 0.6.5.">
 <link rel="canonical" href="https://jrg-lang.org/web_dokumentasi/batasan.html">
 <link rel="alternate" hreflang="en" href="https://jrg-lang.org/web_dokumentasi/batasan.html">
 <link rel="alternate" hreflang="id" href="https://jrg-lang.org/id/web_dokumentasi/batasan.html">
@@ -13,7 +13,7 @@
 <meta property="og:site_name" content="JawaRustGo++ (JRG)">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="Not done yet — JRG docs">
-<meta property="og:description" content="The known shortcomings of JRG 0.6.0.">
+<meta property="og:description" content="The known shortcomings of JRG 0.6.5.">
 <meta property="og:url" content="https://jrg-lang.org/web_dokumentasi/batasan.html">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" sizes="96x96" href="../aset/favicon-96.png?v=59ebaf4767">
@@ -123,7 +123,19 @@ code, kbd, pre { font-family: var(--mono); }
 .tombol-ikon:hover, .tombol-cari:hover, .tombol-bahasa:hover { border-color: var(--aksen); color: var(--tinta); }
 .kepala svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; }
-.tombol-menu { display: none; }
+.tombol-menu { display: none; position: relative; }
+/* Tiga garis bertingkat (panjang, pendek, sedang) yang morph jadi silang saat panel samping terbuka. */
+.tombol-menu span { position: absolute; right: 9px; height: 2px; border-radius: 2px; background: currentColor;
+  transition: transform .28s cubic-bezier(.4, 0, .2, 1), width .28s cubic-bezier(.4, 0, .2, 1), opacity .18s, top .28s; }
+.tombol-menu span:nth-child(1) { top: 11px; width: 18px; }
+.tombol-menu span:nth-child(2) { top: 17px; width: 11px; }
+.tombol-menu span:nth-child(3) { top: 23px; width: 15px; }
+.tombol-menu:hover span { width: 18px; }
+body.sisi-buka .tombol-menu { color: var(--aksen); border-color: var(--aksen); }
+body.sisi-buka .tombol-menu span:nth-child(1) { top: 17px; width: 18px; transform: rotate(45deg); }
+body.sisi-buka .tombol-menu span:nth-child(2) { opacity: 0; transform: translateX(6px); }
+body.sisi-buka .tombol-menu span:nth-child(3) { top: 17px; width: 18px; transform: rotate(-45deg); }
+@media (prefers-reduced-motion: reduce) { .tombol-menu span { transition: none; } }
 
 /* ── tata letak ─────────────────────────────────────────────────────── */
 .tata { display: grid; grid-template-columns: var(--sisi-l) minmax(0, 1fr) 220px; min-height: calc(100vh - var(--kepala-t)); }
@@ -324,9 +336,11 @@ a.kartu:hover { border-color: var(--aksen); }
 }
 @media (max-width: 860px) {
   .tombol-menu { display: inline-flex; }
+  .tombol-luar { display: none; }
   .tata, body[data-situs="mtk"] .tata { display: block; }
-  .sisi { position: fixed; z-index: 90; top: var(--kepala-t); left: 0; width: min(300px, 86vw); background: var(--kertas);
-    transform: translateX(-102%); transition: transform .2s; box-shadow: 0 0 40px rgba(0, 0, 0, .2); }
+  .sisi { position: fixed; z-index: 90; top: var(--kepala-t); right: 0; left: auto; width: min(300px, 86vw);
+    background: var(--kertas); border-right: 0; border-left: 1px solid var(--garis);
+    transform: translateX(102%); transition: transform .2s; box-shadow: 0 0 40px rgba(0, 0, 0, .2); }
   body.sisi-buka .sisi { transform: none; }
   .isi { padding: 28px 16px 24px; }
   .situs { display: none; }
@@ -469,15 +483,16 @@ body[data-situs="profil"]::before { content: ""; position: fixed; inset: var(--k
 <body data-situs="dok">
 <a class="lewati" href="#isi">Skip to content</a>
 <header class="kepala">
-  <button class="tombol-ikon tombol-menu" type="button" aria-label="Open navigation" data-aksi="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><a class="merek" href="../index.html" aria-label="JRG++ beranda"><img class="terang-saja" src="../aset/logo.webp?v=afbdbf5a27" alt="JRG++" width="131" height="34"><img class="gelap-saja" src="../aset/logo-gelap.webp?v=767f2b287e" alt="JRG++" width="131" height="34"></a>
+  <a class="merek" href="../index.html" aria-label="JRG++ beranda"><img class="terang-saja" src="../aset/logo.webp?v=afbdbf5a27" alt="JRG++" width="131" height="34"><img class="gelap-saja" src="../aset/logo-gelap.webp?v=767f2b287e" alt="JRG++" width="131" height="34"></a>
   <nav class="situs" aria-label="Site"><a class="aktif" aria-current="page" href="../web_dokumentasi/index.html">Docs</a><a href="../matematika_x_jrg/index.html">Math × JRG</a><a href="../profil.html">Profile</a></nav>
-  <span class="versi">v0.6.1</span>
+  <span class="versi">v0.6.5</span>
   <div class="kepala-kanan">
     <button class="tombol-cari" type="button" data-aksi="cari" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search</span><kbd>/</kbd></button>
     <a class="tombol-bahasa" href="../id/web_dokumentasi/batasan.html" hreflang="id" lang="id" aria-label="Bahasa Indonesia">ID</a>
     <button class="tombol-ikon" type="button" data-aksi="tema" aria-label="Toggle light or dark theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
-    <a class="tombol-ikon" href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener" aria-label="JRG WhatsApp channel" title="JRG WhatsApp channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5l1.2-4.3A8.5 8.5 0 1 1 8 19.4z"/><path d="M9 8.5c0 3.3 3 6.5 6.5 6.5l1-1.6-2-1-1 .9c-1-.4-2.2-1.6-2.6-2.6l.9-1-1-2z"/></svg></a>
-    <a class="tombol-ikon" href="https://github.com/Kodok-Kejepit/jrg" aria-label="Source code on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6 0C6.8 2.8 5.8 3.1 5.8 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg></a>
+    <a class="tombol-ikon tombol-luar" href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener" aria-label="JRG WhatsApp channel" title="JRG WhatsApp channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5l1.2-4.3A8.5 8.5 0 1 1 8 19.4z"/><path d="M9 8.5c0 3.3 3 6.5 6.5 6.5l1-1.6-2-1-1 .9c-1-.4-2.2-1.6-2.6-2.6l.9-1-1-2z"/></svg></a>
+    <a class="tombol-ikon tombol-luar" href="https://github.com/Kodok-Kejepit/jrg" aria-label="Source code on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6 0C6.8 2.8 5.8 3.1 5.8 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg></a>
+    <button class="tombol-ikon tombol-menu" type="button" aria-label="Open navigation" aria-expanded="false" data-aksi="menu"><span></span><span></span><span></span></button>
   </div>
 </header>
 <div class="tata">
@@ -486,29 +501,31 @@ body[data-situs="profil"]::before { content: ""; position: fixed; inset: var(--k
 <article class="artikel">
 <p class="rel">Under the hood</p>
 <h1>Not done yet</h1>
-<p class="ringkas">The known shortcomings of JRG 0.6.0.</p>
+<p class="ringkas">The known shortcomings of JRG 0.6.5.</p>
 <h2 id="language"><a class="jangkar" href="#language">Language</a></h2>
-<ul><li><strong>Enum discriminants</strong> (<code>enum E { A = 5 }</code>) do not exist yet. Map variants to numbers with a <code>match</code>.</li><li><strong>No <code>async</code>/<code>await</code>.</strong> Concurrency uses goroutines and channels; each goroutine is an OS thread, so it suits tens to hundreds of tasks, not millions.</li><li><strong>Type annotations are not enforced.</strong> The type name is checked, the type itself is not.</li><li><strong><code>for</code> with one name gives the index</strong>, ranges included. This is deliberate, but often surprising; see <a href="kendali.html#for">Control flow</a>.</li><li><strong>A closure that calls itself</strong> is never freed from memory. Use a named <code>fn</code>.</li><li><strong>Error messages are in Indonesian.</strong> English messages are on the way (<code>jrgm language en</code>).</li></ul>
+<ul><li><strong>Enum discriminants</strong> (<code>enum E { A = 5 }</code>) do not exist yet. Map variants to numbers with a <code>match</code>.</li><li><strong>No <code>async</code>/<code>await</code>.</strong> Concurrency uses goroutines and channels; each goroutine is an OS thread, so it suits tens to hundreds of tasks, not millions.</li><li><strong>Type annotations are not enforced.</strong> The type's name is checked, its contents are not.</li><li><strong><code>for</code> with one name gives the index</strong>, also over ranges. This is deliberate but often surprising; see <a href="kendali.html#for">Control flow</a>.</li><li><strong>A closure that calls itself</strong> is never freed from memory. Use a named <code>fn</code>.</li><li><strong>Number widths cannot be chosen freely yet.</strong> <code>int</code> is 128 bits on the interpreter, VM and JIT, and 64 bits on <code>--emit-llvm</code>. User-chosen <code>i32</code>/<code>i64</code>/<code>i128</code> and <code>f32</code>/<code>f64</code>/<code>f128</code> are being designed, starting from the LLVM backend.</li></ul>
 <h2 id="backend-llvm"><a class="jangkar" href="#backend-llvm">Backend LLVM</a></h2>
-<p>The interpreter and the VM run the whole language. The LLVM backend runs every conformance file, and refuses (with its reason) a few shapes:</p>
-<ul><li>spread (<code>f(...v)</code>) and named arguments (<code>f(a: 1)</code>) to a closure held in a variable or parameter (to a named function they work);</li><li>calling a function stored as a tagged value (for example inside a mixed array);</li><li>some <code>std/</code> modules written very dynamically;</li><li>integers above 64 bits.</li></ul>
-<p>Canvas programs packaged as an APK use this backend, so the same limits apply there.</p>
+<p>The interpreter and the VM run the whole language. <code>--emit-llvm</code> answers the same as both on 651 of 690 test programs; the rest are refused with the reason, never answered wrongly in silence:</p>
+<ul><li><strong>integers beyond 64 bits</strong>: an overflowing computation fails with a message naming the real result;</li><li><strong>one kind per place</strong>: variables, elements and fields hold one kind there, so a program that fills one place with changing kinds (accepted by the interpreter because annotations are not enforced) is refused;</li><li><strong>built-in array functions</strong> (<code>arr::map</code> and friends) handed over as a value through an unannotated parameter and then called with a callback;</li><li><strong>casts to pointers</strong> (<code>x as *const int</code>);</li><li>an array literal mixing <code>Some(..)</code> and <code>None</code> cannot be sorted yet (an array of <code>Option</code> results from a function can).</li></ul>
+<p>Canvas programs packaged as APKs use this backend, so the same limits apply there.</p>
+<h2 id="kernel-bebas"><a class="jangkar" href="#kernel-bebas">Kernel <code>--bebas</code></a></h2>
+<ul><li>x86_64 only, one CPU core; goroutines run as coroutines, not in parallel.</li><li>No networking or sound yet. <code>dok::</code> beyond its numeric part, <code>http::</code>, <code>py::</code>/<code>js::</code>/<code>php::</code>/<code>lua::</code> and other functions that need an operating system are refused at build time by name.</li><li>Tested in QEMU and through a UEFI image; real hardware is only partly tried.</li></ul>
 <h2 id="library"><a class="jangkar" href="#library">Library</a></h2>
-<ul><li><strong>Time is always UTC.</strong> <code>time::format</code> does not know time zones yet.</li><li><strong>Canvas windows</strong> need a build with <code>--features canvas</code>; by default it draws to a file or to the browser.</li><li><strong>No central package registry yet.</strong> Dependencies come from local folders or git repositories.</li><li><strong>Java/Kotlin FFI is not available inside an APK yet.</strong></li></ul>
+<ul><li><strong>Time is always UTC.</strong> <code>time::format</code> does not know time zones yet.</li><li><strong>The canvas window</strong> needs a build with <code>--features canvas</code>; by default it draws to a file or to the browser.</li><li><strong>No central package registry yet.</strong> Dependencies come from local folders or git repositories.</li><li><strong>Java/Kotlin FFI is not available inside an APK yet.</strong></li><li><strong>Callbacks from C into JRG functions</strong> (a function as an <code>extern &quot;C&quot;</code> argument) do not exist yet; all three engines answer <code>Err</code>.</li></ul>
 <h2 id="tools-and-platforms"><a class="jangkar" href="#tools-and-platforms">Tools and platforms</a></h2>
-<ul><li><strong>Termux</strong>: an <code>android-aarch64</code> binary has shipped since 0.2.0 and installs through the same installer, but it has not been tried on a real phone.</li><li><strong>Windows</strong>: binaries are built and tested in CI, but the terminal editor and REPL line editing on Windows have not been tried on a real machine.</li><li><strong>JRG IDE on phones</strong>: the Native engine only exists in the Terminal version (through clang in Ubuntu), and does not support <code>dok::</code>, <code>crypto::</code>, <code>re::</code>, and <code>ptr::</code> there yet.</li><li><strong>WebAssembly output</strong> (the fifth engine) is still being built and is not in a release.</li></ul>
+<ul><li><strong>Windows</strong>: binaries are built and tested in CI, but the terminal editor and REPL line editing on Windows have not been tried on a real machine.</li><li><strong>WebAssembly output</strong> (<code>--emit-wasm</code>, the fifth engine) works but is still young; figures in <a href="benchmark.html">Benchmark</a>.</li></ul>
 <p>If you find a wrong result with no error message, that counts as a serious bug. Report it on <a href="https://github.com/Kodok-Kejepit/jrg/issues">GitHub</a> with the program.</p>
 </article>
 <nav class="langkah" aria-label="Page sequence"><a class="ke-kiri" href="benchmark.html"><small>Previous</small><strong>Benchmark</strong></a><a class="ke-kanan" href="rilis.html"><small>Next</small><strong>Release notes</strong></a></nav>
-<footer class="kaki"><span class="kaki-merek"><img class="terang-saja" src="../aset/logo-kaki.webp?v=369d5dcefb" alt="JRG++" width="155" height="40"><img class="gelap-saja" src="../aset/logo-kaki-gelap.webp?v=92a39b6b1f" alt="JRG++" width="155" height="40"><span>version 0.6.1</span></span><span><a href="../web_dokumentasi/pasang.html">Install</a> · <a href="../web_dokumentasi/rilis.html">Release notes</a> · <a href="../profil.html">Profile</a> · <a href="https://github.com/Kodok-Kejepit/jrg">Source code</a> · <a href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener">WhatsApp channel</a></span></footer>
+<footer class="kaki"><span class="kaki-merek"><img class="terang-saja" src="../aset/logo-kaki.webp?v=369d5dcefb" alt="JRG++" width="155" height="40"><img class="gelap-saja" src="../aset/logo-kaki-gelap.webp?v=92a39b6b1f" alt="JRG++" width="155" height="40"><span>version 0.6.5</span></span><span><a href="../web_dokumentasi/pasang.html">Install</a> · <a href="../web_dokumentasi/rilis.html">Release notes</a> · <a href="../profil.html">Profile</a> · <a href="https://github.com/Kodok-Kejepit/jrg">Source code</a> · <a href="https://whatsapp.com/channel/0029Vb8hf0IJP218v3nO263U" rel="noopener">WhatsApp channel</a></span></footer>
 </main>
-<nav class="di-halaman" aria-label="On this page"><p>On this page</p><ol><li><a href="#language">Language</a></li><li><a href="#backend-llvm">Backend LLVM</a></li><li><a href="#library">Library</a></li><li><a href="#tools-and-platforms">Tools and platforms</a></li></ol></nav>
+<nav class="di-halaman" aria-label="On this page"><p>On this page</p><ol><li><a href="#language">Language</a></li><li><a href="#backend-llvm">Backend LLVM</a></li><li><a href="#kernel-bebas">Kernel --bebas</a></li><li><a href="#library">Library</a></li><li><a href="#tools-and-platforms">Tools and platforms</a></li></ol></nav>
 </div>
 <div class="dialog-cari" hidden><div class="kotak-cari" role="dialog" aria-label="Search">
   <input type="search" placeholder="Search the docs and the course…" aria-label="Search term">
   <ol class="hasil-cari"></ol>
 </div></div>
-<script defer src="../aset/cari.js?v=e9324ec878"></script>
-<script defer src="../aset/situs.js?v=2fc59264e1"></script>
+<script defer src="../aset/cari.js?v=587d35e293"></script>
+<script defer src="../aset/situs.js?v=7600b30c04"></script>
 </body>
 </html>
