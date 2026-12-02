@@ -78,12 +78,12 @@ pub fn cmp_vm(a: &VmValue, b: &VmValue) -> Option<std::cmp::Ordering> {
         // Angka campur int/float dibandingkan sebagai angka; NaN tidak punya
         // urutan terhadap apa pun — bukan "sama", dan bukan "terbesar".
         (VmValue::Int(_) | VmValue::Float(_), VmValue::Int(_) | VmValue::Float(_)) => {
-            let f = |v: &VmValue| match v {
-                VmValue::Int(n) => *n as f64,
-                VmValue::Float(x) => *x,
-                _ => f64::NAN,
-            };
-            f(a).partial_cmp(&f(b))
+            match (a, b) {
+                (VmValue::Int(x), VmValue::Float(y)) => crate::interpreter::banding_bulat_pecahan(*x, *y),
+                (VmValue::Float(x), VmValue::Int(y)) => crate::interpreter::banding_bulat_pecahan(*y, *x).map(|o| o.reverse()),
+                (VmValue::Float(x), VmValue::Float(y)) => x.partial_cmp(y),
+                _ => None,
+            }
         }
         // Penyimpanan yang sama tetap dibandingkan isinya: array ber-NaN tidak "sama" dengan dirinya sendiri.
         // Kunci lewat `dengan_dua` (AGI-20261119-35).

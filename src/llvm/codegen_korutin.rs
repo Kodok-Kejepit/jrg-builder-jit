@@ -11,7 +11,14 @@ impl Codegen {
     /// Channel baru ber-elemen `ety`, kapasitas dari `cap` (tanpa `cap`: 0, serah-terima langsung).
     fn chan_baru(&mut self, ety: JrgType, cap: Option<&Expr>) -> Result<Val, String> {
         let cap_v = match cap {
-            Some(e) => { let v = self.codegen_expr(e, Some(&JrgType::I64))?; self.coerce_longgar(&v, &JrgType::I64) }
+            Some(e) => {
+                let v = self.codegen_expr(e, Some(&JrgType::I64))?;
+                // Kapasitas bukan bilangan bulat gagal SAAT JALAN dengan kalimat acuan (`kapasitas_chan`), bukan saat kompilasi.
+                if !v.ty.is_int() && v.ty != JrgType::Any {
+                    self.panik_statis(&crate::interpreter::pesan_kapasitas_chan(None, &v.ty.nama_typeof()));
+                    Val { text: "0".into(), ty: JrgType::I64 }
+                } else { self.coerce_longgar(&v, &JrgType::I64) }
+            }
             None => Val { text: "0".into(), ty: JrgType::I64 },
         };
         self.ensure_extern("declare ptr @jrg_chan_new(i64, i64)", "jrg_chan_new");
@@ -61,6 +68,15 @@ impl Codegen {
     /// `<-c`.
     pub fn codegen_recv(&mut self, chan: &Expr, span: Span) -> Result<Val, String> {
         let (cv, ety) = self.chan_dari(chan, "`<-` (terima)", span)?;
+        // Channel yang tidak pernah dikirimi (`Chan(!)`): yang diterima bertipe bebas — bertag, `nil` saat ditutup
+        // (dulu `return <-ch` di closure ditolak saat kompilasi, AGI-20261120-24).
+        if ety == JrgType::Never {
+            self.ensure_extern("declare void @jrg_chan_recv(ptr, ptr, i64)", "jrg_chan_recv");
+            let slot = self.alloca_typed("recv.", &JrgType::Any);
+            self.emit(format!("store %JrgAny zeroinitializer, ptr {}", slot));
+            self.emit(format!("call void @jrg_chan_recv(ptr {}, ptr {}, i64 0)", cv.text, slot));
+            return Ok(self.load_place(&slot, &JrgType::Any));
+        }
         let slot = self.alloca_typed("recv.", &ety);
         self.ensure_extern("declare void @jrg_chan_recv(ptr, ptr, i64)", "jrg_chan_recv");
         self.emit(format!("call void @jrg_chan_recv(ptr {}, ptr {}, i64 {})", cv.text, slot, self.types.sizeof(&ety)));
@@ -73,8 +89,7 @@ impl Codegen {
         for p in s.params.iter().flatten() {
             let nama = super::codegen_access::pattern_simple_name_pub(&p.pattern).unwrap_or_default();
             if self.lookup_local(&nama).is_none() {
-                return Err(super::galat::tandai(p.span, format!(
-                    "`spawn |{}|`: `{}` belum ada di sini — daftar di antara `|..|` menyebut nilai yang DITANGKAP", nama, nama)));
+                return Err(super::galat::tandai(p.span, crate::interpreter::pesan_spawn_tangkap_tak_ada(&nama)));
             }
         }
         let mut badan = s.body.clone();
@@ -168,17 +183,6 @@ impl Codegen {
         let m = self.masa_baru_dgn(std::slice::from_ref(&fexpr), false, false, span)?;
         let JrgType::Masa(t, _) = m.ty.clone() else { return Err("tangkap: bukan tugas".to_string()) };
         let t = *t;
-        // `struct Galat` milik program yang tata letaknya bukan rekaman `tangkap` (nama DAN tipe field) dulu dipakai
-        // sebagai tempat rekaman itu: runtime menulis 48 bita ke alloca yang lebih kecil (AGI-20261120-16).
-        if let Some(l) = self.types.structs.get(crate::interpreter::tangkap::NAMA) {
-            let persis = l.fields.iter().map(|(n, t)| (n.as_str(), t.clone())).eq([("baris", JrgType::I64),
-                ("berkas", JrgType::Str), ("kolom", JrgType::I64), ("pesan", JrgType::Str)]);
-            if !persis {
-                return Err(super::galat::tandai(span, format!(
-                    "`struct {0}` milik program ini bertabrakan dengan rekaman `{0}` yang dijawab `tangkap` (baris: int, \
-                     berkas: string, kolom: int, pesan: string) — ganti nama struct-nya", crate::interpreter::tangkap::NAMA)));
-            }
-        }
         let galat = self.daftar_galat();
         let slot = self.alloca_typed("tkh.", &t);
         if t != JrgType::Unit { self.emit(format!("store {} zeroinitializer, ptr {}", t.llvm_ty(), slot)); }
@@ -199,13 +203,17 @@ impl Codegen {
         Ok(Val { text: p, ty: harap })
     }
 
-    /// Struct `Galat` milik `tangkap`, field-nya urut abjad seperti tampilannya di dua mesin lain.
-    /// Tata letak `Galat` (rekaman `tangkap`), didaftarkan sekali: dari `tangkap` atau dari anotasi `Galat`.
+    /// Label rekaman `Galat`: `Galat` polos, kecuali program mendeklarasikan struct bernama sama.
+    pub(crate) fn nama_galat(&self) -> String {
+        let n = crate::interpreter::tangkap::NAMA;
+        if self.tables.structs.contains_key(n) { format!("{}{}0", n, crate::ruang_tipe::PENANDA) } else { n.to_string() }
+    }
+
+    /// Tata letak rekaman `tangkap` (field urut abjad), didaftarkan sekali; `struct Galat` milik program tidak
+    /// dipakai (AGI-20261120-16), labelnya `nama_galat`.
     pub(crate) fn daftar_galat(&mut self) -> JrgType {
-        let nama = crate::interpreter::tangkap::NAMA.to_string();
-        let milik_tangkap = |s: &super::types::StructLayout| s.fields.iter().map(|(n, t)| (n.as_str(), t.clone())).eq([
-            ("baris", JrgType::I64), ("berkas", JrgType::Str), ("kolom", JrgType::I64), ("pesan", JrgType::Str)]);
-        if self.types.structs.get(&nama).is_some_and(milik_tangkap) { return JrgType::Struct(nama); }
+        let nama = self.nama_galat();
+        if self.types.structs.contains_key(&nama) { return JrgType::Struct(nama); }
         self.types.register_struct(super::types::StructLayout { name: nama.clone(), fields: vec![
             ("baris".to_string(), JrgType::I64), ("berkas".to_string(), JrgType::Str),
             ("kolom".to_string(), JrgType::I64), ("pesan".to_string(), JrgType::Str)] });

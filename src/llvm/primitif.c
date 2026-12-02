@@ -285,6 +285,17 @@ static int jrg_any_golongan(const JrgAny *a) {
     }
 }
 
+// Bulat lawan pecahan TEPAT (-1/0/1, 2 untuk NaN), tanpa `(double)` yang membulatkan di atas 2^53 (AGI-20261202-03).
+int32_t jrg_banding_if(int64_t i, double f) {
+    if (f != f) return 2;
+    if (f >= 9223372036854775808.0) return -1;
+    if (f < -9223372036854775808.0) return 1;
+    int64_t t = (int64_t)f;
+    if (i != t) return i < t ? -1 : 1;
+    double sisa = f - (double)t;
+    return sisa > 0 ? -1 : (sisa < 0 ? 1 : 0);
+}
+
 static int jrg_any_banding(const JrgAny *a, const JrgAny *b) {
     switch (a->tag) {
         case 1: return (a->isi.b > b->isi.b) - (a->isi.b < b->isi.b);
@@ -293,8 +304,9 @@ static int jrg_any_banding(const JrgAny *a, const JrgAny *b) {
         default: break;
     }
     if (a->tag == 2 && b->tag == 2) return (a->isi.i > b->isi.i) - (a->isi.i < b->isi.i);
-    double x = a->tag == 2 ? (double)a->isi.i : a->isi.f;
-    double y = b->tag == 2 ? (double)b->isi.i : b->isi.f;
+    if (a->tag == 2) { int32_t r = jrg_banding_if(a->isi.i, b->isi.f); return r == 2 ? 0 : r; }
+    if (b->tag == 2) { int32_t r = jrg_banding_if(b->isi.i, a->isi.f); return r == 2 ? 0 : -r; }
+    double x = a->isi.f, y = b->isi.f;
     return (x > y) - (x < y);
 }
 
@@ -577,6 +589,26 @@ static void jrg_lukis_salin(void *p0, uint32_t l0) {
 }
 
 void jrg_any_salin(JrgAny *a) { jrg_lukis_salin(a, JRG_L_ANY); }
+
+// `v[lo:hi]` atas array di dalam kotak (batasnya sudah diperiksa codegen): ukuran elemen dari lukisan tagnya.
+// 0 kalau isinya tak terlukis (ukurannya tidak diketahui di sini).
+int32_t jrg_potong_bertag(JrgAny *hasil, const JrgAny *v, int64_t lo, int64_t hi) {
+    uint32_t e = (uint32_t)v->tag >> 8;
+    const JrgSlice *s = (const JrgSlice *)&v->isi;
+    int64_t n = hi - lo;
+    JrgSlice baru = { 0, 0 };
+    if (n > 0) {
+        if ((e & 15) == 0 || (e & 15) == JRG_L_BURAM) return 0;
+        int64_t uk = jrg_lukis_ukuran(e);
+        baru.ptr = jrg_alloc(jrg_kali(n, uk), 8);
+        memcpy(baru.ptr, (const char *)s->ptr + lo * uk, (size_t)(n * uk));
+        baru.len = n;
+    }
+    memset(hasil, 0, sizeof *hasil);
+    hasil->tag = v->tag;
+    memcpy(&hasil->isi, &baru, sizeof baru);
+    return 1;
+}
 
 // 1 kalau kotak `a` memuat nilai tanpa padanan JSON native (struct, enum, tuple, handle) di kedalaman mana pun:
 // `json::stringify` atas wadah berisi nilai bertag memilih penyandi native atau cadangan jembatan SAAT JALAN.
@@ -930,6 +962,13 @@ int64_t jrg_ko_siap_lain(void);
 // Dipancarkan codegen kalau ada isi buram yang bisa sampai ke jembatan (`jrg_buram_jembatan_isi`).
 __attribute__((weak)) void jrg_buram_jembatan_isi(const JrgAny *, JrgAny *);
 
+// Untuk jembatan mini (`runtime/src/mini.rs`): isi buram jadi dict bertanda kalau kaitnya dipancarkan; 0 kalau tidak.
+int32_t jrg_buram_ke_bertanda(const JrgAny *a, JrgAny *out) {
+    if (jrg_buram_jembatan_isi == 0) return 0;
+    jrg_buram_jembatan_isi(a, out);
+    return 1;
+}
+
 __attribute__((weak)) int32_t jrg_jembatan_panggil(const char *, int64_t, const JrgAny *, int64_t, JrgAny *, const JrgKait *);
 
 __attribute__((weak)) void jrg_jembatan_lepas_titipan(const JrgAny *);
@@ -939,8 +978,14 @@ void jrg_jembatan_lepas(const JrgAny *v) {
     if (jrg_jembatan_lepas_titipan != 0) jrg_jembatan_lepas_titipan(v);
 }
 
+// Jembatan mini milik runtime (`runtime/src/mini.rs`): builtin murni berinti bersama; -100 = bukan miliknya.
+int32_t jrg_jembatan_mini(const char *, int64_t, const JrgAny *, int64_t, JrgAny *);
+
 // Hasil: 0 nilai biasa, 1 `Some`/`Ok`, 2 `None`, 3 `Err`; kegagalan builtinnya menghentikan program.
 int32_t jrg_jembatan(const char *nama, int64_t nl, const JrgAny *args, int64_t n, JrgAny *out) {
+    int32_t m = jrg_jembatan_mini(nama, nl, args, n, out);
+    if (m == -1) jrg_panic((const unsigned char *)out->isi.s.ptr, out->isi.s.len);
+    if (m != -100) return m;
     static const JrgKait kait = { jrg_alloc, jrg_dict_tempat, jrg_any_ubah, jrg_buram_jembatan_isi, jrg_ko_serah, jrg_ko_lain, jrg_ko_spawn, jrg_ko_aktor, jrg_ko_siap_lain };
     // Pustakanya tidak ditautkan: cuma kernel `--bebas` yang sampai di sini, lewat jembatan CADANGAN (mis.
     // `json::stringify` atas wadah berisi `any` yang ternyata memuat struct) — biner biasa selalu menautkannya.
@@ -1013,6 +1058,68 @@ static char *jrg_os_cstr(const char *p, int64_t n) {
 static void jrg_os_teks(JrgStr *out, const char *p, int64_t n) {
     out->ptr = n > 0 ? p : (const char *)1;
     out->len = n;
+}
+
+/* Penyaji `Canvas::` milik jembatan (`jrg_kanvas_saji_*`, jendela `"tab"`/peramban `"web"` dari `jrgc`): LEMAH,
+   karena kernel `--bebas` dan program tanpa mode tampilan tidak menautkan jembatan. -1 = penyaji tidak ada. */
+extern int32_t jrg_kanvas_saji_buka(int64_t *, const char *, int64_t, const char *, int64_t, int64_t, int64_t,
+                                    const char **, int64_t *) __attribute__((weak));
+extern int32_t jrg_kanvas_saji(int64_t, const uint32_t *, int64_t, void *) __attribute__((weak));
+extern void jrg_kanvas_saji_judul(int64_t, const char *, int64_t) __attribute__((weak));
+extern void jrg_kanvas_saji_tutup(int64_t) __attribute__((weak));
+extern int32_t jrg_kanvas_saji_layar(void) __attribute__((weak));
+
+int32_t jrg_kanvas_lemah_buka(int64_t *id, const char *mp, int64_t ml, const char *jp, int64_t jl, int64_t w, int64_t h,
+                              const char **gp, int64_t *gl) {
+    return jrg_kanvas_saji_buka ? jrg_kanvas_saji_buka(id, mp, ml, jp, jl, w, h, gp, gl) : -1;
+}
+int32_t jrg_kanvas_lemah_saji(int64_t id, const uint32_t *p, int64_t n, void *out) {
+    return jrg_kanvas_saji ? jrg_kanvas_saji(id, p, n, out) : 0;
+}
+void jrg_kanvas_lemah_judul(int64_t id, const char *p, int64_t l) { if (jrg_kanvas_saji_judul) jrg_kanvas_saji_judul(id, p, l); }
+void jrg_kanvas_lemah_tutup(int64_t id) { if (jrg_kanvas_saji_tutup) jrg_kanvas_saji_tutup(id); }
+int32_t jrg_kanvas_lemah_layar(void) { return jrg_kanvas_saji_layar ? jrg_kanvas_saji_layar() : 0; }
+
+/* Padanan `host::galat_io` untuk errno `n`: satu definisi untuk lapis (`_galat_os`) dan `Canvas::` di runtime Rust. */
+static const char *jrg_galat_os_tetap(int64_t n) {
+    switch (n) {
+        case 100000: return "isinya bukan teks UTF-8 yang sah";
+        case 100002: return "isinya lebih dari 256 MiB, batas satu bacaan utuh (berkas raksasa atau perangkat tanpa ujung seperti /dev/zero tidak dibaca ke memori)";
+        case 100001: return "teksnya memuat karakter NUL, yang tidak bisa diserahkan ke sistem operasi";
+        case ENOENT: return "berkas atau direktorinya tidak ada";
+        case EACCES: case EPERM: return "tidak diizinkan (izin aksesnya kurang)";
+        case EEXIST: return "sudah ada";
+        case EISDIR: return "itu direktori, bukan berkas";
+        case ENOTDIR: return "itu bukan direktori";
+        case ENOTEMPTY: return "direktorinya tidak kosong";
+        case EROFS: return "sistem berkasnya cuma bisa dibaca";
+        case ENOSPC: return "penyimpanannya penuh";
+        case EFBIG: return "berkasnya terlalu besar";
+        case ENAMETOOLONG: return "nama berkasnya tidak sah";
+        case EBUSY: return "sedang dipakai";
+        case EXDEV: return "asal dan tujuannya di perangkat berbeda";
+        case ENOMEM: return "memorinya habis";
+        case EPIPE: return "pipanya sudah putus";
+        default: return 0;
+    }
+}
+
+void jrg_galat_os(int64_t n, JrgStr *out) {
+    const char *s = jrg_galat_os_tetap(n);
+    if (s) { jrg_os_teks(out, s, (int64_t)strlen(s)); return; }
+    static const char awal[] = "ditolak sistem operasi (galat nomor ";
+    char digit[24];
+    int k = 0, neg = n < 0;
+    uint64_t u = neg ? (uint64_t)0 - (uint64_t)n : (uint64_t)n;
+    do { digit[k++] = (char)('0' + u % 10); u /= 10; } while (u);
+    int64_t pa = (int64_t)sizeof awal - 1, total = pa + neg + k + 1;
+    char *buf = jrg_alloc(total, 1);
+    memcpy(buf, awal, (size_t)pa);
+    int64_t j = pa;
+    if (neg) buf[j++] = '-';
+    while (k) buf[j++] = digit[--k];
+    buf[j] = ')';
+    jrg_os_teks(out, buf, total);
 }
 
 static int64_t jrg_os_tulis(const char *jalur, const char *isi, int64_t n, int bendera) {
@@ -1192,6 +1299,12 @@ int64_t jrg_os(int32_t op, const char *ap, int64_t an, const char *bp, int64_t b
             const char *s = strerror((int)i);
             jrg_os_teks(out, s, (int64_t)strlen(s));
             return 0;
+        }
+        case 32: jrg_galat_os(i, out); return 0;   // kalimat `host::galat_io` untuk errno `i`
+        case 33: {  // mikrodetik jam monoton (`host::monoton`, jam bingkai `Canvas::`)
+            struct timespec ts;
+            clock_gettime(CLOCK_MONOTONIC, &ts);
+            return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
         }
         case 17: {  // folder kerja
             char *buf = jrg_alloc(4096, 1);

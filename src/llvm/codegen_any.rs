@@ -108,10 +108,14 @@ pub fn luruh(t: &JrgType) -> JrgType {
 
 /// Untuk array/dict yang isinya bertipe buram: bentuk ber-isi nilai bertag-nya.
 pub fn isi_buram(t: &JrgType) -> Option<JrgType> {
+    // Juga yang buramnya lebih dalam (`[[Some(1)]]`): dulu terlukis tanpa nomor tipe, jadi `json::` dan
+    // kawan-kawan harus lewat jembatan, yang tidak ada di kernel `--bebas`.
+    // Isi yang deskriptornya tidak muat 24 bit (lebih dari 6 lapis, AGI-20261120-20) juga dikotak per elemen.
+    let dalam = |e: &JrgType| tag_untuk(e) == Some(TAG_BURAM) || isi_buram(e).is_some()
+        || lukis(&luruh(e)).is_some_and(|(_, n)| n > 24);
     match t {
-        JrgType::Slice(e) | JrgType::Array(e, _) if tag_untuk(e) == Some(TAG_BURAM) =>
-            Some(JrgType::Slice(Box::new(JrgType::Any))),
-        JrgType::Dict(e) if tag_untuk(e) == Some(TAG_BURAM) => Some(JrgType::Dict(Box::new(JrgType::Any))),
+        JrgType::Slice(e) | JrgType::Array(e, _) if dalam(e) => Some(JrgType::Slice(Box::new(JrgType::Any))),
+        JrgType::Dict(e) if dalam(e) => Some(JrgType::Dict(Box::new(JrgType::Any))),
         _ => None,
     }
 }
@@ -350,10 +354,15 @@ impl Codegen {
             return Ok(self.load_place(&p, tujuan));
         }
         // Array ber-isi tipe buram: dibuka sebagai array bertag, lalu tiap elemennya dibuka.
-        if let (Some(antara), JrgType::Slice(_)) = (isi_buram(tujuan), tujuan) {
+        if let (Some(antara), JrgType::Slice(e) | JrgType::Dict(e)) = (isi_buram(tujuan), tujuan) {
             let s = self.buka_any(v, &antara, span)?;
             let hasil = self.coerce(&s, tujuan);
             if hasil.ty == *tujuan { return Ok(hasil); }
+            // Buramnya lebih dalam (`[][]Option<int>`): tiap isi dibuka sendiri, sampai ke dalam.
+            let e = (**e).clone();
+            let r = if matches!(tujuan, JrgType::Slice(_)) { self.ubah_tiap_elemen(&s, &JrgType::Any, &e) }
+                else { self.ubah_tiap_nilai(&s, &JrgType::Any, &e) };
+            if let Some(r) = r { return Ok(r); }
         }
         if let Some(kata) = self.kata_kotak(tujuan) {
             return Ok(self.buka_agregat(v, tujuan, kata, None));
@@ -501,11 +510,13 @@ impl Codegen {
                 bt.push_str(&format!("b{}:\n  br label %lain\n", i + 1));
             }
             // Fungsi bernama dan closure satu tipe statis: lingkungannya (null = bernama) yang membedakan.
+            // Tanpa lingkungan: `@jrg_jenis_fn` seperti nilai fungsi langsung (`native_fn`, `enum_ctor:E::A`, `function`).
             if matches!(t, JrgType::Fn(..)) {
                 bn.push_str(&format!(
                     "b{0}:\n  %e{0} = getelementptr %JrgFn, ptr %p, i32 0, i32 1\n  %v{0} = load ptr, ptr %e{0}\n  \
-                     %n{0} = icmp eq ptr %v{0}, null\n  %s{0} = select i1 %n{0}, %JrgStr {{ ptr @.tbur.{0}, i64 {1} }}, \
-                     %JrgStr {{ ptr @.tbur.c, i64 7 }}\n  ret %JrgStr %s{0}\n", i + 1, ty.len()));
+                     %n{0} = icmp eq ptr %v{0}, null\n  br i1 %n{0}, label %bf{0}, label %bc{0}\n\
+                     bf{0}:\n  %k{0} = load ptr, ptr %p\n  %j{0} = call %JrgStr @jrg_jenis_fn(ptr %k{0})\n  ret %JrgStr %j{0}\n\
+                     bc{0}:\n  ret %JrgStr {{ ptr @.tbur.c, i64 7 }}\n", i + 1));
                 continue;
             }
             bn.push_str(&format!("b{}:\n  ret %JrgStr {{ ptr @.tbur.{}, i64 {} }}\n", i + 1, i + 1, ty.len()));

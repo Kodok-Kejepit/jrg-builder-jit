@@ -172,6 +172,10 @@ pub struct Codegen {
     pub(crate) pop_tugas_pindah: Option<(String, String)>,
     /// `var x: T` tanpa nilai nol di pernyataan ini terbukti diisi sebelum disebut (`isi_pasti`).
     pub(crate) var_isi_terbukti: bool,
+    /// `var x: T` tanpa nilai nol yang tidak terbukti diisi: tempat → (bendera i1, nama, nama tipe).
+    pub(crate) bendera_isi: HashMap<String, (String, String, String)>,
+    /// Alamat ekspresi sasaran penugasan utuh yang sedang dihitung (tidak diperiksa benderanya).
+    pub(crate) tulis_utuh: Vec<usize>,
     pub(crate) finished_blocks: Vec<(String, Vec<String>)>,
     pub(crate) terminated: bool,
     pub(crate) loop_stack: Vec<LoopCtx>,
@@ -280,6 +284,9 @@ pub struct Codegen {
     pub(crate) jemb_terpancar: usize,
     /// `json::` atas nilai buram: `@json.buram.N` yang sudah dipancarkan, dan apakah kaitnya dipakai.
     pub(crate) json_terpancar: usize,
+    /// `==` atas tuple bertag beda tipe: tuple ke larik bertag (`@tup.larik.N`), dipancarkan sebanyak ini.
+    pub(crate) pakai_tup_larik: bool,
+    pub(crate) tup_terpancar: usize,
     pub(crate) pakai_json_buram: bool,
     /// Fungsi buatan kompilator (`@json.buram.N`, `@jemb.buram.N`) membaca seluruh field, privat juga, seperti acuan.
     pub(crate) baca_semua_field: bool,
@@ -329,6 +336,8 @@ pub struct Codegen {
     pub(crate) milik_berikutnya: bool,
     /// Nama lokal yang sebagai argumen PERTAMA panggilan berikutnya dipindahkan, bukan disalin.
     pub(crate) arg_pindah: Option<String>,
+    /// Lokal sementara pengumpul `f(...v)` yang SUDAH berupa array (tidak dikemas lagi).
+    pub(crate) sudah_dikemas: std::collections::HashSet<String>,
     /// Mode `--uji`: tabel baris situs ikut dipancarkan, dan nomor badan tes berikutnya.
     pub(crate) pakai_uji: bool,
     /// Fungsi yang diturunkan kini pernah memancarkan `ret`; instans yang tidak pernah (selalu panik)
@@ -428,6 +437,8 @@ impl Codegen {
             pop_pindah: None,
             pop_tugas_pindah: None,
             var_isi_terbukti: false,
+            bendera_isi: HashMap::new(),
+            tulis_utuh: Vec::new(),
             finished_blocks: Vec::new(),
             terminated: false,
             loop_stack: Vec::new(),
@@ -463,6 +474,8 @@ impl Codegen {
             sama_terpancar: 0,
             jemb_terpancar: 0,
             json_terpancar: 0,
+            pakai_tup_larik: false,
+            tup_terpancar: 0,
             pakai_json_buram: false,
             baca_semua_field: false,
             adaptor_ada: HashMap::new(),
@@ -488,6 +501,7 @@ impl Codegen {
             tangkap_masuk: std::collections::HashSet::new(),
             milik_berikutnya: false,
             arg_pindah: None,
+            sudah_dikemas: Default::default(),
             pakai_uji: false,
             pernah_kembali: false,
             fn_tak_kembali: Default::default(),
@@ -907,6 +921,9 @@ impl Codegen {
                 self.types.register_struct(StructLayout { name: s.name.clone(), fields });
             }
         }
+        // Pegangan `ptr::` dikenal sejak awal: penyimpul tipe kembalian membacanya.
+        let _ = self.tipe_ptr_sel();
+        let _ = self.tipe_kanvas();
 
         let mut enums: Vec<EnumDecl> = self.tables.enums.values().cloned().collect();
         enums.sort_by(|a, b| a.name.cmp(&b.name));
@@ -1120,6 +1137,11 @@ impl Codegen {
                     self.json_terpancar += 1;
                     if let Err(e) = self.pancarkan_buram_json(no) { self.errors.push(e); }
                 }
+                None if self.pakai_tup_larik && self.tup_terpancar < self.tipe_buram.len() => {
+                    let no = self.tup_terpancar;
+                    self.tup_terpancar += 1;
+                    if let Err(e) = self.pancarkan_tup_larik(no) { self.errors.push(e); }
+                }
                 None if self.ada_keluarga_tertunda() => {
                     if let Err(e) = self.pancarkan_keluarga() { self.errors.push(e); }
                 }
@@ -1205,7 +1227,8 @@ impl Codegen {
             out.push_str(&super::situs::nolkan_panik_tanpa_situs(def, lapis.as_deref()));
             out.push('\n');
         }
-        if self.pakai_nama_fn {
+        // `@jrg_typeof_buram` memanggil `@jrg_jenis_fn` untuk kotak berisi fungsi.
+        if self.pakai_nama_fn || self.pakai_buram && self.tipe_buram.iter().any(|t| matches!(t, JrgType::Fn(..))) {
             out.push_str(&self.definisi_nama_fn());
         }
         if self.pakai_buram {
@@ -1222,6 +1245,9 @@ impl Codegen {
         }
         if self.pakai_json_buram {
             out.push_str(&self.definisi_buram_json());
+        }
+        if self.pakai_tup_larik {
+            out.push_str(&self.definisi_tup_larik());
         }
         out.push_str(&self.definisi_metode_dinamis());
         out.push_str(&self.definisi_keluarga());

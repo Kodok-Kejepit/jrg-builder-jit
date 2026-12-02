@@ -121,6 +121,8 @@ impl Codegen {
                     for (p, t) in elems.iter().zip(ts.iter()) {
                         self.tipe_pengikat(p, t, keluar);
                     }
+                } else if *ty == JrgType::Any {
+                    for p in elems { self.tipe_pengikat(p, &JrgType::Any, keluar); }
                 }
             }
             Pattern::Enum { variant, inner: Some(dalam), .. } => {
@@ -393,8 +395,11 @@ impl Codegen {
             self.emit(format!("{} = insertvalue %JrgSlice undef, ptr {}, 0", a, buf));
             let bb = self.fresh("apv.");
             self.emit(format!("{} = insertvalue %JrgSlice {}, i64 {}, 1", bb, a, panjang));
+            // Elemen berpenyangga (dict, slice) ikut disalin: `sisa` milik sendiri, bukan alias asalnya (AGI-20261201-25).
+            let v = Val { text: bb, ty: sty.clone() };
+            let v = if self.butuh_salin(&elem) { self.salin_dalam(&v) } else { v };
             let slot = self.alloca_local(nama, sty.clone());
-            self.emit(format!("store {} {}, ptr {}", sty.llvm_ty(), bb, slot));
+            self.emit(format!("store {} {}, ptr {}", sty.llvm_ty(), v.text, slot));
         }
         Ok(())
     }
@@ -646,14 +651,38 @@ impl Codegen {
                 self.branch_or_fail(cond, on_fail);
                 Ok(())
             }
-            Pattern::Tuple { elems, .. } => {
-                let tys = match ty {
-                    JrgType::Tuple(ts) => ts.clone(),
-                    other => return Err(format!("pola tuple tidak cocok dengan tipe `{}`", other.display_name())),
-                };
-                if tys.len() != elems.len() {
-                    return Err("jumlah elemen pola tuple tidak cocok dengan tipe".into());
+            // Tuple di dalam nilai bertag: bentuk dan isinya dibaca saat jalan (`jrg_tupel_bertag`), tiap elemen bertag.
+            Pattern::Tuple { elems, .. } if *ty == JrgType::Any => {
+                let n = elems.len();
+                let buf = self.alloca_typed("tpb.", &JrgType::Array(Box::new(JrgType::Any), n.max(1) as u64));
+                self.ensure_extern("declare i32 @jrg_tupel_bertag(ptr, i64, ptr)", "jrg_tupel_bertag");
+                self.pakai_jemb_buram = true;
+                let (rc, ok) = (self.fresh("tpb."), self.fresh("tpb."));
+                self.emit(format!("{} = call i32 @jrg_tupel_bertag(ptr {}, i64 {}, ptr {})", rc, place, n, buf));
+                self.emit(format!("{} = icmp ne i32 {}, 0", ok, rc));
+                self.branch_or_fail(ok, on_fail);
+                for (i, p) in elems.iter().enumerate() {
+                    let fp = self.fresh("tpb.");
+                    self.emit(format!("{} = getelementptr %JrgAny, ptr {}, i64 {}", fp, buf, i));
+                    self.test_pattern(p, &fp, &JrgType::Any, on_fail)?;
                 }
+                Ok(())
+            }
+            Pattern::Tuple { elems, .. } => {
+                // Bentuk lain (instans monomorf `f(7)` dari `fn f(x)` yang juga menerima tuple) tidak cocok, bukan ditolak.
+                let tys = match ty {
+                    JrgType::Tuple(ts) if ts.len() == elems.len() => ts.clone(),
+                    _ => {
+                        self.branch_or_fail("false".to_string(), on_fail);
+                        let mut nama = Vec::new();
+                        self.tipe_pengikat(pat, &JrgType::Tuple(vec![JrgType::Any; elems.len()]), &mut nama);
+                        for (n, t) in nama {
+                            let slot = self.alloca_local(&n, t.clone());
+                            self.emit(format!("store {} zeroinitializer, ptr {}", t.llvm_ty(), slot));
+                        }
+                        return Ok(());
+                    }
+                };
                 for (i, (p, fty)) in elems.iter().zip(tys.iter()).enumerate() {
                     let fp = self.fresh("tpf.");
                     self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", fp, ty.llvm_ty(), place, i));

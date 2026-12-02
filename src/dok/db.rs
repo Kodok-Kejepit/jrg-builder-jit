@@ -45,7 +45,7 @@ struct Api {
     open_v2: FnOpenV2, close: FnClose, prepare: FnPrepare, step: FnStep,
     finalize: FnFinalize, errmsg: FnErrmsg,
     col_count: FnColCount, col_name: FnColName, col_type: FnColType,
-    col_text: FnColText, col_bytes: FnColBytes, col_int64: FnColInt64,
+    col_text: FnColText, col_blob: FnColText, col_bytes: FnColBytes, col_int64: FnColInt64,
     col_double: FnColDouble,
     bind_text: FnBindText, bind_blob: FnBindBlob, bind_int64: FnBindInt64, bind_double: FnBindDouble,
     bind_null: FnBindNull, changes: FnChanges, last_id: FnLastId, param_count: FnParamCount,
@@ -103,6 +103,7 @@ fn muat_api() -> Result<Api, String> {
         col_name:  sym!("sqlite3_column_name", FnColName),
         col_type:  sym!("sqlite3_column_type", FnColType),
         col_text:  sym!("sqlite3_column_text", FnColText),
+        col_blob:  sym!("sqlite3_column_blob", FnColText),
         col_bytes: sym!("sqlite3_column_bytes", FnColBytes),
         col_int64: sym!("sqlite3_column_int64", FnColInt64),
         col_double: sym!("sqlite3_column_double", FnColDouble),
@@ -400,7 +401,8 @@ unsafe fn nilai_kolom(a: &Api, stmt: *mut c_void, i: c_int) -> Result<Value, ()>
         2 => Value::Float((a.col_double)(stmt, i)),        // FLOAT
         5 => Value::Nil,                                   // NULL
         jenis => {
-            let p = (a.col_text)(stmt, i);
+            // BLOB lewat `column_blob`: `column_text` mengubah sandi di basis data UTF-16 (AGI-20261201-12).
+            let p = if jenis == 4 { (a.col_blob)(stmt, i) } else { (a.col_text)(stmt, i) };
             let n = (a.col_bytes)(stmt, i).max(0) as usize;
             let b = if p.is_null() { Vec::new() } else { std::slice::from_raw_parts(p, n).to_vec() };
             if jenis == 4 { super::crypto::byte_ke_array(b) }

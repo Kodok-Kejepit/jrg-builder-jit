@@ -129,6 +129,13 @@ impl Codegen {
         nama_urut.sort();   // urutan tetap: IR yang sama untuk sumber yang sama
         for n in nama_urut {
             if let Some((ptr, ty)) = self.lookup_local(&n) {
+                // `var x: T` berbendera (#1309): bacaan lewat tangkapan tidak memeriksa benderanya, jadi tetap ditolak.
+                if self.bendera_isi.contains_key(&ptr) {
+                    return Err(super::galat::tandai(span, format!(
+                        "`var {}` tanpa nilai awal bertipe yang tidak punya nilai nol ditangkap closure — dua mesin \
+                         lain menolaknya saat DIBACA sebelum diisi, dan backend LLVM belum memeriksa bacaan lewat \
+                         tangkapan. Beri nilai awal, atau jalankan tanpa `--emit-llvm`", n)));
+                }
                 tangkap.push((n, ty, ptr));
             }
         }

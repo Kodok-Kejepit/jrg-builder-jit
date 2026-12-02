@@ -705,6 +705,10 @@ pub fn main() {
     wok(dok::db_query(db, "SELECT CAST(x'ff41' AS TEXT) AS rusak"))
     wok(dok::db_query(db, "SELECT CAST(CAST(x'ff41' AS TEXT) AS BLOB) AS rusak"))
     dok::db_close(db)
+    let d16 = dok::db_open(":memory:").unwrap()
+    dok::db_exec(d16, "PRAGMA encoding = 'UTF-16le'", []).unwrap()
+    wok(dok::db_query(d16, "SELECT x'41004200' AS b, 'é' AS t"))
+    dok::db_close(d16)
 }
 "#),
     // Fase SEBAR: basis bertipe lain sah selama field-nya bagian dari sasaran.
@@ -3279,6 +3283,69 @@ fn main() {
     }
     quit <- true
     wok(jumlah, <-selesai)
+}
+"#),
+    // AGI-20261201-24: `|>` satu penurunan untuk semua mesin.
+    ("pipa: argumen, urutan, bernama, sebar", r#"package main
+fn tambah(a: int, b: int) -> int { return a + b }
+fn jumlah(a: int, b: int, c: int) -> int { return a + b + c }
+var log = ""
+fn kiri() -> int {
+    log += "L"
+    return 10
+}
+pub fn main() {
+    let fs = [|x: int| x + 1]
+    let res = kiri() |> fs[{ log += "R"; 0 }]
+    wok(res, log, 10 |> tambah(5), 10 |> tambah(b: 5), 10 |> jumlah(...[2, 3]), 3 |> str)
+    let r = tangkap(|| { return 10 |> tambah(b: 5) })
+    wok(r)
+}
+"#),
+    // AGI-20261201-23: indeks yang gagal sesudah `a.pop()`/`.push()` tidak meninggalkan binding setengah diubah.
+    ("ubah di tempat: indeks gagal di tangkap", r#"package main
+var g = [1, 2, 3]
+pub fn main() {
+    var a = [1, 2, 3]
+    var b = [1, 2, 3]
+    var c = [1, 2, 3]
+    let r1 = tangkap(|| { a = a.pop()[9] })
+    let r2 = tangkap(|| { b = b.reverse()[99] })
+    let r3 = tangkap(|| { c = c.push(4)[2.0] })
+    let r4 = tangkap(|| { g = g.pop()[9] })
+    wok(a, b, c, g)
+    for _, r in [r1, r2, r3, r4] { match r { Err(e) => wok(e.baris, e.kolom), Ok(_) => wok("ok") } }
+    a = a.pop()[0]
+    wok(a)
+}
+"#),
+    // AGI-20261202-01: `spawn` menyalin variabel walau sudah dibagi dengan closure.
+    ("spawn menyalin variabel yang ditangkap closure", r#"package main
+pub fn main() {
+    var y = 1
+    let _ = || y
+    let mulai = make_chan(int)
+    let keluar = make_chan(int)
+    spawn {
+        let _ = <-mulai
+        keluar <- y
+    }
+    y = 99
+    mulai <- 1
+    wok("salinan:", <-keluar, y)
+}
+"#),
+    // AGI-20261202-03: bulat lawan pecahan TEPAT di atas 2^53 (juga jalur native JIT).
+    ("bulat lawan pecahan dibandingkan tepat", r#"package main
+pub fn main() {
+    let a = 9007199254740993
+    let b = 9007199254740992.0
+    wok(a == b, a != b, a < b, a <= b, a > b, a >= b, b < a, b >= a)
+    wok(9007199254740993 == 9007199254740992.0, 9007199254740993 > 9007199254740992.0, 1 == 1.0, 2 < 2.5, 3 >= 3.0)
+    let n = 0.0 / 0.0
+    wok(a == n, a < n, a >= n, n <= a, -5 < -4.5, -5 > -5.5, 5 <= 5.0)
+    wok([a, 1.5, b, 0, -2.5].sort())
+    wok(match a { 9007199254740992.0 => "cocok", _ => "tidak" })
 }
 "#),
 ];

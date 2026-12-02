@@ -233,6 +233,31 @@ impl Vm {
                 },
                 lain => return Err(crate::interpreter::pesan_sebar_bukan_wadah(&lain.type_name_penuh())),
             };
+            // Sebar MEMBACA tiap field basis yang tidak ditimpa literalnya: aturan bacanya sama dengan `v.f` (dict:
+            // AGI-20261119-37; struct lain: AGI-20261201-20), kecuali sasarannya memegang deklarasi privat yang sama.
+            if let VmValue::Map(b) = basis {
+                if let super::value::Label::Struct(t) = &b.label {
+                    if tipe.as_str() == "dict" && crate::interpreter::galat_index::HANDLE_PUSTAKA.contains(&t.as_ref())
+                        && super::visibilitas::field_dideklarasikan(t).is_none() {
+                        return Err(crate::interpreter::galat_index::sebar_pegangan(t));
+                    }
+                    let diri = match a.get(3) { Some(Str(d)) => Some(d.as_str()), _ => None };
+                    let tulis: Vec<String> = match a.get(4) {
+                        Some(Array(v)) => v.lock().unwrap().iter().map(|x| x.to_string()).collect(),
+                        _ => Vec::new(),
+                    };
+                    let varian = matches!(a.get(2), Some(Array(_)));
+                    let mut kunci: Vec<String> = isi.lock().unwrap().keys().map(|k| k.to_string())
+                        .filter(|k| !tulis.contains(k)).collect();
+                    kunci.sort();
+                    for k in kunci {
+                        let Some(asal) = super::visibilitas::pemilik_privat(t, &k) else { continue };
+                        if !varian && tipe.as_str() != "dict"
+                            && super::visibilitas::pemilik_privat(tipe, &k).as_deref() == Some(asal.as_str()) { continue; }
+                        super::visibilitas::periksa(t, &k, diri)?;
+                    }
+                }
+            }
             let sasaran = match a.get(2) {
                 Some(Array(v)) => Some((v.lock().unwrap().iter().map(|x| x.to_string()).collect::<Vec<String>>(),
                     format!("varian `{}`", tipe))),

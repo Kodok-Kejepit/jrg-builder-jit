@@ -933,8 +933,8 @@ impl VmValue {
             (VmValue::Rune(a),  VmValue::Rune(b))   => a == b,
             (VmValue::Ptr(a),   VmValue::Ptr(b))    => a == b,
             (VmValue::Float(a), VmValue::Float(b))  => a == b,
-            (VmValue::Int(a),   VmValue::Float(b))  => (*a as f64) == *b,
-            (VmValue::Float(a), VmValue::Int(b))    => *a == (*b as f64),
+            (VmValue::Int(a),   VmValue::Float(b))  => crate::interpreter::banding_bulat_pecahan(*a, *b) == Some(std::cmp::Ordering::Equal),
+            (VmValue::Float(a), VmValue::Int(b))    => crate::interpreter::banding_bulat_pecahan(*b, *a) == Some(std::cmp::Ordering::Equal),
             (VmValue::Str(a),   VmValue::Str(b))    => a == b,
             // Dua array numerik sama kalau ISINYA sama — sama seperti `Value::Array`,
             // dan bukan sekadar kalau kebetulan berbagi penyimpanan.
@@ -1012,8 +1012,8 @@ impl VmValue {
         let r = match (self, rhs) {
             (VmValue::Int(a),   VmValue::Int(b))   => Some(a.cmp(b)),
             (VmValue::Float(a), VmValue::Float(b)) => a.partial_cmp(b),
-            (VmValue::Int(a),   VmValue::Float(b)) => (*a as f64).partial_cmp(b),
-            (VmValue::Float(a), VmValue::Int(b))   => a.partial_cmp(&(*b as f64)),
+            (VmValue::Int(a),   VmValue::Float(b)) => crate::interpreter::banding_bulat_pecahan(*a, *b),
+            (VmValue::Float(a), VmValue::Int(b))   => crate::interpreter::banding_bulat_pecahan(*b, *a).map(|o| o.reverse()),
             (VmValue::Str(a),   VmValue::Str(b))   => Some(a.as_str().cmp(b.as_str())),
             (VmValue::Rune(a),  VmValue::Rune(b))  => Some(a.cmp(b)),
             (VmValue::Array(x), VmValue::Array(y)) => dengan_dua(x, y, larik_skalar, |xa, ya| banding_leksikografis(xa, ya))?,

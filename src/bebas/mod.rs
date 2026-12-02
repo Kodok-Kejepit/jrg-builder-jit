@@ -21,8 +21,19 @@ fn tulis_berkas_awal(akar: &Path, keluar: &Path) -> Result<(), String> {
         isi.sort();
         for p in isi {
             let rel = format!("/{}", p.strip_prefix(akar).unwrap_or(&p).to_string_lossy());
-            if p.is_dir() { daftar.push((rel, None)); jalan(&p, akar, daftar)?; }
-            else if p.is_file() { daftar.push((rel, Some(p))); }
+            // Tautan simbolik TIDAK diikuti: isinya bisa berkas mana pun di mesin pembangun (AGI-20261201-02).
+            let jenis = std::fs::symlink_metadata(&p).map_err(|e| format!("--berkas: tidak bisa membaca {} ({})",
+                p.display(), crate::host::galat_io(&e)))?.file_type();
+            if jenis.is_symlink() {
+                return Err(format!("--berkas: `{}` adalah tautan simbolik — tidak ditanam, karena bisa menunjuk \
+                                    berkas di luar folder ini; salin berkasnya ke dalam folder", rel));
+            }
+            if jenis.is_dir() { daftar.push((rel, None)); jalan(&p, akar, daftar)?; }
+            else if jenis.is_file() { daftar.push((rel, Some(p))); }
+            else {
+                return Err(format!("--berkas: `{}` bukan berkas biasa atau folder (perangkat, fifo, atau soket) — \
+                                    tidak ditanam", rel));
+            }
         }
         Ok(())
     }

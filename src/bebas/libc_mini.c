@@ -281,24 +281,48 @@ static uint64_t *tabel_anak(uint64_t *t, unsigned i) {
     if (!(t[i] & 1)) { void *b = bingkai_baru(); if (!b) return 0; t[i] = (uint64_t)(uintptr_t)b | 3; }
     return (uint64_t *)(uintptr_t)(t[i] & 0x000FFFFFFFFFF000ULL);
 }
+/* Entri halaman besar (bit PS, peta identitas 2 MiB/1 GiB) bukan tabel: dulu dibaca sebagai tabel dan PTE-nya
+   ditulis nol, menimpa memori kernel sendiri (AGI-20261201-04). */
 static uint64_t *pte_untuk(uint64_t v, int buat) {
+    if (v >= (512ULL << 30) || (pdpt[(v >> 30) & 511] & 0x80)) return 0;
     uint64_t *pd = (pdpt[(v >> 30) & 511] & 1) || buat ? tabel_anak(pdpt, (v >> 30) & 511) : 0;
-    if (!pd) return 0;
+    if (!pd || (pd[(v >> 21) & 511] & 0x80)) return 0;
     uint64_t *pt = (pd[(v >> 21) & 511] & 1) || buat ? tabel_anak(pd, (v >> 21) & 511) : 0;
     return pt ? &pt[(v >> 12) & 511] : 0;
 }
+/* Pemetaan `asli::petakan` bertanda bit 9 PTE, halaman penjaga `mprotect` bit 10 di PTE tak-hadir (bit bebas untuk
+   OS); jumlah pemetaan `asli::` per bingkai dihitung, jadi bingkai yang masih dipetakan tidak bisa dilepas. */
+#define PTE_ASLI 0x200ULL
+#define PTE_JAGA 0x400ULL
+#define ALAMAT_PTE 0x000FFFFFFFFFF000ULL
+static uint8_t terpeta[(4ULL << 30) / 4096];
+static void hitung_peta(uint64_t e, int ubah) {
+    uint64_t i = (e & ALAMAT_PTE) / 4096;
+    if (!(e & 1) || !(e & PTE_ASLI) || i >= sizeof terpeta) return;
+    terpeta[i] = (uint8_t)(terpeta[i] + ubah);
+}
+/* Bingkai pemetaan `asli::` bukan milik `mmap`: PTE-nya dicabut, bingkainya tidak masuk daftar bebas (AGI-20261201-18). */
 static void lepas_halaman(uint64_t v) {
     uint64_t *e = pte_untuk(v, 0);
-    if (!e || !(*e & 1)) return;
-    uint64_t *f = (uint64_t *)(uintptr_t)(*e & 0x000FFFFFFFFFF000ULL);
+    if (!e) return;
+    if (!(*e & 1)) { *e = 0; return; }
+    uint64_t *f = (uint64_t *)(uintptr_t)(*e & ALAMAT_PTE);
+    int asli = (*e & PTE_ASLI) != 0;
+    hitung_peta(*e, -1);
     *e = 0;
     __asm__ volatile("invlpg (%0)" :: "r"(v) : "memory");
-    *f = (uint64_t)(uintptr_t)halaman_bebas; halaman_bebas = f;
+    if (!asli) { *f = (uint64_t)(uintptr_t)halaman_bebas; halaman_bebas = f; }
 }
 void *mmap(void *a, size_t n, int prot, int fl, int fd, long off) {
     (void)a; (void)prot; (void)fl; (void)fd; (void)off;
     n = (n + 4095) & ~(size_t)4095;
     uint64_t v = wilayah_kini;
+    /* Halaman yang sudah dipetakan `asli::petakan` dilompati (dulu `petakan` menggeser `wilayah_kini` ke atasnya,
+       dan pemetaan di ujung 512 GiB membuat tiap `mmap` sesudahnya gagal). */
+    for (uint64_t p = 0; p < n + 4096 && v + n + 4096 <= (512ULL << 30); p += 4096) {
+        uint64_t *e = pte_untuk(v + p, 0);
+        if (e && (*e & (1 | PTE_JAGA))) { v = v + p + 8192; p = (uint64_t)-4096; }
+    }
     if (v + n + 4096 > (512ULL << 30)) return (void *)-1;
     for (uint64_t p = 0; p < n; p += 4096) {
         uint64_t *e = pte_untuk(v + p, 1);
@@ -306,7 +330,7 @@ void *mmap(void *a, size_t n, int prot, int fl, int fd, long off) {
         if (!b) { for (uint64_t q = 0; q < p; q += 4096) lepas_halaman(v + q); return (void *)-1; }
         *e = (uint64_t)(uintptr_t)b | 3;
     }
-    wilayah_kini += n + 4096;              /* satu halaman tak terpeta di antara dua pemetaan */
+    wilayah_kini = v + n + 4096;           /* satu halaman tak terpeta di antara dua pemetaan */
     return (void *)(uintptr_t)v;
 }
 /* Halaman penjaga stack korutin, dicatat persis: page fault di sana = stack habis, di tempat lain = galat biasa. */
@@ -323,15 +347,39 @@ int munmap(void *a, size_t n) {
 /* PROT_NONE melepas halamannya dan mencatatnya sebagai penjaga; izin lain tidak berubah. */
 int mprotect(void *a, size_t n, int p) {
     if (p != 0) return 0;
-    for (uint64_t q = 0; q < n; q += 4096) lepas_halaman((uint64_t)(uintptr_t)a + q);
+    for (uint64_t q = 0; q < n; q += 4096) {
+        lepas_halaman((uint64_t)(uintptr_t)a + q);
+        uint64_t *e = pte_untuk((uint64_t)(uintptr_t)a + q, 0);
+        if (e) *e = PTE_JAGA;
+    }
     if (penjaga_n < 4096) { penjaga_awal[penjaga_n] = (uint64_t)(uintptr_t)a; penjaga_ukuran[penjaga_n++] = n; }
     return 0;
 }
 /* `asli::` atas memori: bingkai fisik 4 KiB dan pemetaan di wilayah 4 KiB (di atas 4 GiB, di bawah 512 GiB).
    Jawaban negatif = kegagalan yang codegen ubah jadi galat berkalimat. */
-int64_t jrg_bebas_bingkai_baru(void) { void *b = bingkai_baru(); return b ? (int64_t)(uintptr_t)b : -1; }
+/* Kepemilikan dicatat (AGI-20261201-17): bingkai yang sedang dipegang JRG ditandai di bitmap (4 GiB peta identitas),
+   jadi `bingkai_lepas` menolak lepas dua kali, halaman heap `malloc` dan tabel halaman; pemetaan `asli::petakan`
+   bertanda bit 9 PTE (bit bebas untuk OS), jadi `petakan`/`lepas_peta` tidak menyentuh halaman milik `mmap`. */
+static uint8_t bingkai_asli[(4ULL << 30) / 4096 / 8];
+static int bingkai_tanda(uint64_t f, int ubah) {
+    uint64_t i = f / 4096;
+    if (i >= sizeof bingkai_asli * 8) return 0;
+    int ada = bingkai_asli[i / 8] >> (i % 8) & 1;
+    if (ubah > 0) bingkai_asli[i / 8] |= (uint8_t)(1u << (i % 8));
+    if (ubah < 0) bingkai_asli[i / 8] &= (uint8_t)~(1u << (i % 8));
+    return ada;
+}
+int64_t jrg_bebas_bingkai_baru(void) {
+    void *b = bingkai_baru();
+    if (!b) return -1;
+    bingkai_tanda((uint64_t)(uintptr_t)b, 1);
+    return (int64_t)(uintptr_t)b;
+}
 int64_t jrg_bebas_bingkai_lepas(int64_t f) {
     if (f & 4095) return -1;
+    if ((uint64_t)f < (uint64_t)(uintptr_t)__heap_awal || (uint64_t)f > (uint64_t)(uintptr_t)heap_kini - 4096) return -2;
+    if ((uint64_t)f / 4096 < sizeof terpeta && terpeta[(uint64_t)f / 4096]) return -2;
+    if (!bingkai_tanda((uint64_t)f, -1)) return -2;
     uint64_t *h = (uint64_t *)(uintptr_t)f; *h = (uint64_t)(uintptr_t)halaman_bebas; halaman_bebas = h;
     return 0;
 }
@@ -340,15 +388,21 @@ int64_t jrg_bebas_petakan(int64_t v, int64_t f, int64_t bendera) {
     if ((uint64_t)v < WILAYAH_AWAL || (uint64_t)v >= (512ULL << 30)) return -2;
     uint64_t *e = pte_untuk((uint64_t)v, 1);
     if (!e) return -3;
-    *e = ((uint64_t)f & 0x000FFFFFFFFFF000ULL) | ((uint64_t)bendera & 0x8000000000000FFFULL) | 1;
+    if (((*e & 1) && !(*e & PTE_ASLI)) || (*e & PTE_JAGA)) return -4;
+    uint64_t i = (uint64_t)f / 4096;
+    if (i < sizeof terpeta && terpeta[i] == 255) return -4;
+    hitung_peta(*e, -1);
+    *e = ((uint64_t)f & ALAMAT_PTE) | ((uint64_t)bendera & 0x8000000000000BFFULL) | PTE_ASLI | 1;
+    hitung_peta(*e, 1);
     __asm__ volatile("invlpg (%0)" :: "r"(v) : "memory");
-    if ((uint64_t)v + 4096 > wilayah_kini) wilayah_kini = (uint64_t)v + 8192;
     return 0;
 }
 int64_t jrg_bebas_lepas_peta(int64_t v) {
     if (v & 4095) return -1;
+    if ((uint64_t)v < WILAYAH_AWAL || (uint64_t)v >= (512ULL << 30)) return -2;
     uint64_t *e = pte_untuk((uint64_t)v, 0);
-    if (e) { *e = 0; __asm__ volatile("invlpg (%0)" :: "r"(v) : "memory"); }
+    if (e && (((*e & 1) && !(*e & PTE_ASLI)) || (*e & PTE_JAGA))) return -4;
+    if (e) { hitung_peta(*e, -1); *e = 0; __asm__ volatile("invlpg (%0)" :: "r"(v) : "memory"); }
     return 0;
 }
 static uint32_t mb_info_salin;
@@ -530,16 +584,31 @@ int nanosleep(const struct jrg_waktu *w, struct jrg_waktu *sisa) {
     if (sisa) { sisa->tv_sec = 0; sisa->tv_nsec = 0; }
     return 0;
 }
-int getentropy(void *b, size_t n) {
+/* Acak dari RDRAND saja: CPU tanpa RDRAND (dulu `#UD` saat boot) atau RDRAND yang terus gagal menjawab -1, jadi
+   `crypto::` memberi `Err` seperti di OS tanpa sumber acak — dulu jatuh diam-diam ke xorshift atas TSC
+   (AGI-20261201-05). Bit CPUID dibaca sekali. */
+static int rdrand_ada = -1;
+/* Tanpa `errno` (TLS): `pasang_tls` memanggilnya sebelum FS terpasang. 0, atau 38 (ENOSYS) / 5 (EIO). */
+static int acak_rdrand(void *b, size_t n) {
+    if (rdrand_ada < 0) {
+        uint32_t r[4];
+        __asm__ volatile("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(1), "c"(0));
+        rdrand_ada = (int)(r[2] >> 30 & 1);
+    }
+    if (!rdrand_ada) return 38;
     unsigned char *c = b;
-    uint64_t x = tsc() ^ 0x9E3779B97F4A7C15ULL;
     for (size_t i = 0; i < n; i++) {
-        uint64_t r;
-        unsigned char ok;
-        __asm__ volatile("rdrand %0; setc %1" : "=r"(r), "=qm"(ok));
-        if (!ok) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; r = x ^ tsc(); }
+        uint64_t r = 0;
+        unsigned char ok = 0;
+        for (int coba = 0; coba < 10 && !ok; coba++) __asm__ volatile("rdrand %0; setc %1" : "=r"(r), "=qm"(ok));
+        if (!ok) return 5;
         c[i] = (unsigned char)r;
     }
+    return 0;
+}
+int getentropy(void *b, size_t n) {
+    int e = acak_rdrand(b, n);
+    if (e) { errno = e; return -1; }
     return 0;
 }
 
@@ -738,7 +807,8 @@ static void pasang_tls(void) {
     memset(tp - blok, 0, blok + 256);
     memcpy(tp - blok, __tdata_awal, data);
     ((uint64_t *)tp)[0] = (uint64_t)(uintptr_t)tp;
-    getentropy(tp + 0x28, 8);
+    /* Canary bukan rahasia kriptografi: tanpa RDRAND cukup TSC teraduk, dan boot tidak berhenti. */
+    if (acak_rdrand(tp + 0x28, 8) != 0) { uint64_t x = tsc() * 0x9E3779B97F4A7C15ULL; x ^= x >> 29; memcpy(tp + 0x28, &x, 8); }
     __asm__ volatile("wrmsr" :: "c"(0xC0000100u), "a"((uint32_t)(uintptr_t)tp), "d"((uint32_t)((uintptr_t)tp >> 32)));
 }
 __attribute__((noreturn)) void __stack_chk_fail(void) {

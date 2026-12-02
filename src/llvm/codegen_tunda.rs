@@ -60,10 +60,17 @@ impl Codegen {
                 fungsi_beku = Some(nama);
             }
         }
+        // Argumen dibekukan per DAUN: gula `f(a: 1)`/`f(...v)` (`::terap*`) dan literal larik di dalamnya tetap
+        // berbentuk, jadi situsnya masih panggilan langsung ke `f` (AGI-20261202-02).
+        let mut args_beku = Vec::with_capacity(arg_exprs.len());
+        let fungsi_terap = match &*d.expr {
+            Expr::Call { func, .. } => matches!(&**func, Expr::PathExpr { segments, .. } if segments.len() == 2
+                && segments[0].is_empty() && matches!(segments[1].as_str(), "terap" | "terap_bernama")),
+            _ => false,
+        };
         for (i, a) in arg_exprs.iter().enumerate() {
-            let v = self.codegen_expr(a, None)?;
-            let v = self.ambil_milik(a, v)?;
-            beku.push((format!("$tunda{}.{}", id, i), v.ty.clone(), v));
+            let tetap = fungsi_terap && i == 0 && matches!(a, Expr::Ident(n, _) if self.lookup_local(n).is_none());
+            args_beku.push(if tetap { a.clone() } else { self.bekukan_daun(a, id, &mut beku, fungsi_terap)? });
         }
 
         // Satu blok heap per pendaftaran: sebuah `defer` di dalam loop mendaftar
@@ -93,13 +100,13 @@ impl Codegen {
         let panggilan = match &*d.expr {
             Expr::Call { func, span, .. } => Expr::Call {
                 func: match &fungsi_beku { Some(n) => Box::new(ganti(n)), None => func.clone() },
-                args: (0..arg_exprs.len()).map(|i| ganti(&format!("$tunda{}.{}", id, i))).collect(),
+                args: args_beku.clone(),
                 span: *span,
             },
             Expr::Method { method, span, .. } => Expr::Method {
                 obj: Box::new(ganti(&format!("$tunda{}.diri", id))),
                 method: method.clone(),
-                args: (0..arg_exprs.len()).map(|i| ganti(&format!("$tunda{}.{}", id, i))).collect(),
+                args: args_beku,
                 span: *span,
             },
             _ => unreachable!("bentuk lain sudah ditolak di atas"),
@@ -112,11 +119,39 @@ impl Codegen {
         self.tunda.as_mut().unwrap().jumlah += 1;
         let generik = self.cur_fn_generics.clone();
         if let Some(t) = self.cur_self_ty.clone() { self.ruang_simbol.insert(nama.clone(), t); }
+        // `fn` bersarang yang terlihat di sini ikut terlihat dari situsnya (AGI-20261202-02), seperti closure.
+        self.catat_sarang(&nama);
         self.antre_fn(super::codegen::KerjaFn::Tunda {
             nama, panggilan, generik,
             beku: beku.into_iter().map(|(n, t, _)| (n, t)).collect(),
         });
         Ok(())
+    }
+
+    /// Bekukan `e` jadi lokal `$tundaN.k`; di dalam gula `::terap*` larik literal dan `arr::__sebar` ditelusuri,
+    /// jadi cuma daunnya yang jadi nilai beku. Literal tidak perlu dibekukan.
+    fn bekukan_daun(&mut self, e: &Expr, id: usize, beku: &mut Vec<(String, JrgType, Val)>, struktur: bool)
+                    -> Result<Expr, String> {
+        match e {
+            Expr::Literal(..) => return Ok(e.clone()),
+            Expr::Array { elems, span } if struktur => {
+                let mut isi = Vec::with_capacity(elems.len());
+                for x in elems { isi.push(self.bekukan_daun(x, id, beku, true)?); }
+                return Ok(Expr::Array { elems: isi, span: *span });
+            }
+            Expr::Call { func, args, span } if struktur && matches!(&**func, Expr::PathExpr { segments, .. }
+                if segments.len() == 3 && segments[0].is_empty() && segments[1] == "arr" && segments[2] == "__sebar") => {
+                let mut isi = Vec::with_capacity(args.len());
+                for x in args { isi.push(self.bekukan_daun(x, id, beku, true)?); }
+                return Ok(Expr::Call { func: func.clone(), args: isi, span: *span });
+            }
+            _ => {}
+        }
+        let v = self.codegen_expr(e, None)?;
+        let v = self.ambil_milik(e, v)?;
+        let nama = format!("$tunda{}.{}", id, beku.len());
+        beku.push((nama.clone(), v.ty.clone(), v));
+        Ok(Expr::Ident(nama, e.span()))
     }
 
     /// Satu situs `defer` sebagai fungsi: buka nilai bekunya, lalu panggil.
@@ -125,6 +160,8 @@ impl Codegen {
         generik: super::sema::TypeSubst,
     ) -> Result<(), String> {
         self.mulai_fungsi_kosong(JrgType::Unit);
+        let sarang = self.sarang_fn.get(nama).cloned().unwrap_or_default();
+        let sarang_lama = std::mem::replace(&mut self.fn_bersarang, sarang);
         self.cur_self_ty = self.ruang_simbol.get(nama).cloned();
         self.cur_fn_generics = generik;
         let ditebak_lama = std::mem::replace(&mut self.ret_ditebak, false);
@@ -151,6 +188,7 @@ impl Codegen {
         self.selesai_fungsi_kosong();
         self.ret_ditebak = ditebak_lama;
         self.nama_diikat = nama_lama;
+        self.fn_bersarang = sarang_lama;
         hasil?;
         self.tambah_definisi(format!(
             "define internal void @{}(ptr %arg) local_unnamed_addr nounwind {{\n{}}}\n",

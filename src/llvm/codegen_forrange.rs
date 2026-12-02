@@ -43,8 +43,11 @@ impl Codegen {
             && !crate::interpreter::capture::blok_menulis(body, Self::nama_akar(iter).unwrap_or(""));
         if iv.ty == JrgType::Any { return self.for_bertag(vars, &iv, body, label); }
         // Badan yang menulis ke yang diiterasi melihat salinan awalnya, seperti acuan (AGI-20261120-13).
-        let iv = if matches!(iv.ty, JrgType::Slice(_))
-            && crate::interpreter::capture::blok_menulis(body, Self::nama_akar(iter).unwrap_or("\u{0}")) {
+        // Juga `var` modul yang badan bisa tulis TIDAK langsung, lewat fungsi yang dipanggilnya (AGI-20261202-04).
+        let tak_langsung = matches!(iv.ty, JrgType::Slice(_)) && self.akar_var_modul(iter)
+            && self.bisa_menulis_modul(&Expr::Block(body.clone()));
+        let iv = if matches!(iv.ty, JrgType::Slice(_)) && (tak_langsung
+            || crate::interpreter::capture::blok_menulis(body, Self::nama_akar(iter).unwrap_or("\u{0}"))) {
             self.salin_slice(&iv)
         } else { iv };
         self.for_atas(vars, iv, body, label, menumpang)

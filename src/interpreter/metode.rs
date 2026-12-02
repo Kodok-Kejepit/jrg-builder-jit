@@ -303,7 +303,7 @@ impl Interpreter {
                 if args.is_empty() {
                     return runtime_err!("{}", crate::interpreter::pesan_metode_argumen("arr", "take", args.len()));
                 }
-                let n = args.first().map(|v| cacah_untuk("arr::take", v)).transpose()?.unwrap_or(0);
+                let n = args.first().map(|v| crate::interpreter::eval_expr::jumlah_untuk("arr::take", "jumlah", v)).transpose()?.unwrap_or(0);
                 Ok(Value::Array(a.iter().take(n).cloned().collect()))
             }
             // Nama yang DITULIS diteruskan: kalimat galatnya menyebutnya.
@@ -313,7 +313,7 @@ impl Interpreter {
                 if args.is_empty() {
                     return runtime_err!("{}", crate::interpreter::pesan_metode_argumen("arr", "chunks", args.len()));
                 }
-                let size = args.first().map(|v| cacah_untuk("arr::chunks", v)).transpose()?.unwrap_or(1);
+                let size = args.first().map(|v| crate::interpreter::eval_expr::jumlah_untuk("arr::chunks", "ukuran", v)).transpose()?.unwrap_or(1);
                 // Dulu `size` 0 diam-diam dijepit jadi 1 (`.max(1)`), jadi
                 // `arr.chunks(0)` — hampir pasti salah ketik atau salah
                 // hitung — jalan terus seolah-olah `arr.chunks(1)` diminta.
@@ -326,7 +326,7 @@ impl Interpreter {
                 if args.is_empty() {
                     return runtime_err!("{}", crate::interpreter::pesan_metode_argumen("arr", "windows", args.len()));
                 }
-                let size = args.first().map(|v| cacah_untuk("arr::windows", v)).transpose()?.unwrap_or(1);
+                let size = args.first().map(|v| crate::interpreter::eval_expr::jumlah_untuk("arr::windows", "ukuran", v)).transpose()?.unwrap_or(1);
                 if size == 0 {
                     return runtime_err!("{}", crate::interpreter::pesan_ukuran_tak_masuk_akal("arr::windows", "ukuran", 0));
                 }

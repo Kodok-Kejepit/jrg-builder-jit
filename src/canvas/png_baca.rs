@@ -1,5 +1,9 @@
 // src/canvas/png_baca.rs — canvas/png_baca.rs — pembaca PNG, tanpa dependensi.
 
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
 use super::png::paeth;
 use crate::kompres::{adler32, crc32, inflate};
 
@@ -26,7 +30,8 @@ pub fn baca(data: &[u8]) -> Result<(usize, usize, Vec<u32>), String> {
         let panjang = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
         let jenis = &data[pos + 4..pos + 8];
         let awal_isi = pos + 8;
-        if awal_isi + panjang + 4 > data.len() {
+        // Tanpa penjumlahan yang bisa meluap: `usize` 32 bit di wasm membuat `16 + 0xFFFF_FFF4 + 4` jadi 4 (AGI-20261201-09).
+        if data.len() - awal_isi < 4 || panjang > data.len() - awal_isi - 4 {
             return Err(format!(
                 "potongan `{}` mengaku {} byte tapi berkasnya sudah habis",
                 String::from_utf8_lossy(jenis), panjang));
@@ -64,8 +69,8 @@ pub fn baca(data: &[u8]) -> Result<(usize, usize, Vec<u32>), String> {
                 }
                 // Angkanya datang dari berkas, jadi dibatasi SEBELUM dipakai mengalokasi, dengan batas yang sama dengan
                 // `Canvas::new` (`MAKS_ELEMEN`): dulu 4× lebih longgar, PNG berpalet 1-bit 8 KB meminta 256 MB (AGI-20261119-11).
-                if (lebar as i128).saturating_mul(tinggi as i128) > crate::interpreter::MAKS_ELEMEN {
-                    return Err(format!("PNG {}x{} terlalu besar (paling banyak {} piksel)", lebar, tinggi, crate::interpreter::MAKS_ELEMEN));
+                if (lebar as i128).saturating_mul(tinggi as i128) > super::inti::MAKS_ELEMEN {
+                    return Err(format!("PNG {}x{} terlalu besar (paling banyak {} piksel)", lebar, tinggi, super::inti::MAKS_ELEMEN));
                 }
             }
             j if j == &b"PLTE"[..] => {
@@ -228,7 +233,7 @@ pub fn baca(data: &[u8]) -> Result<(usize, usize, Vec<u32>), String> {
             };
             piksel[y * lebar + x] = warna;
         }
-        std::mem::swap(&mut baris_atas, &mut baris);
+        core::mem::swap(&mut baris_atas, &mut baris);
     }
 
     Ok((lebar, tinggi, piksel))
@@ -247,6 +252,13 @@ fn ambil_indeks(baris: &[u8], x: usize, kedalaman: u8) -> usize {
 #[cfg(test)]
 mod tes {
     use super::*;
+
+    /// AGI-20261201-09: panjang potongan raksasa ditolak, juga di target 32 bit (wasm) tempat penjumlahannya dulu meluap.
+    #[test]
+    fn panjang_potongan_raksasa_ditolak() {
+        let g = baca(b"\x89PNG\r\n\x1a\n\xff\xff\xff\xf4IHDR\x00\x00\x00\x00").unwrap_err();
+        assert!(g.contains("mengaku 4294967284 byte"), "{}", g);
+    }
 
     /// PNG minimal yang cuma memuat IHDR: pemeriksaan ukuran terjadi sebelum bagian lain dibaca.
     fn cuma_ihdr(lebar: u32, tinggi: u32) -> Vec<u8> {

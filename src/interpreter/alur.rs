@@ -337,12 +337,16 @@ impl Interpreter {
         // `thread::spawn`'s closure must be `'static` — Rust's type system simply
         // does not allow a borrowed reference into the spawning stack frame to cross …
         let mut thread_env = env.clone();
+        // `spawn` menangkap SALINAN: sel yang dibagi dengan closure di sini tidak ikut ke goroutine (AGI-20261202-01).
+        thread_env.lepas_sel();
         thread_env.push_scope();
         // `spawn |x, ch| { ...
         if let Some(params) = &sp.params {
             for p in params {
                 if let Pattern::Ident { name, .. } = &p.pattern {
-                    let captured = env.get(name).unwrap_or(Value::Nil);
+                    let Some(captured) = env.get(name) else {
+                        return runtime_err!("{}", crate::interpreter::pesan_spawn_tangkap_tak_ada(name));
+                    };
                     thread_env.define(name, captured);
                 }
             }
@@ -383,7 +387,7 @@ impl Interpreter {
                     Err(Signal::Continue(l)) => crate::host::galat_baris(
                         &format!("goroutine error: stray signal: {}", Signal::Continue(l))),
                     Err(Signal::RuntimeError(e)) =>
-                        crate::host::galat_baris(&format!("goroutine error: {}", e)),
+                        crate::host::galat_baris(&format!("goroutine error: {}", crate::terjemah::t(&e.to_string()))),
                 }
             });
         match spawn_result {

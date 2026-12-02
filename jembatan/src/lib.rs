@@ -47,12 +47,15 @@ const KATA_DICT: i32 = 7 | 1 << 8;
 const TAG_TITIPAN: i32 = 9;
 /// Nilai fungsi milik program: penunjuk ke `{ %JrgFn, adaptor }` (`llvm::codegen_jembatan`).
 const TAG_FUNGSI: i32 = 11;
+/// Dict buatan kompilator yang membawa penanda di bawah; dict bertag 7 biasa tidak pernah dibaca penandanya.
+const TAG_BERTANDA: i32 = 12;
 /// Penanda struct dan tuple milik program, sama dengan `llvm::codegen_jembatan::TANDA_*`.
 const TANDA_STRUCT: &str = "\u{1}struct";
 const TANDA_TUPLE: &str = "\u{1}tuple";
 const TANDA_ENUM: &str = "\u{1}enum";
 const TANDA_VARIAN: &str = "\u{1}varian";
 const TANDA_ISI: &str = "\u{1}isi";
+const TANDA_PRIVAT: &str = "\u{1}privat";
 const TAG_BURAM: i32 = 10;
 
 const PESAN_MILIK_PROGRAM: &str = "nilai milik program (struct, enum, tuple, atau fungsi) tidak bisa diserahkan ke builtin ini dari backend `--emit-llvm` — ini celah backend, bukan salah programmu\n  bantuan: serahkan isinya sebagai dict, array, atau teks";
@@ -80,14 +83,19 @@ const SARANG_DALAM: usize = 1000;
 
 enum Rakit { Arr(Vec<VmValue>, *const KotakAny, usize, usize), Map(Peta, *const u8, usize, usize, String) }
 #[derive(Default)]
-struct Peta { m: HashMap<String, VmValue>, nama_struct: Option<String>, nama_enum: Option<String>, varian: Option<String>, tuple: bool }
+struct Peta { m: HashMap<String, VmValue>, nama_struct: Option<String>, nama_enum: Option<String>, varian: Option<String>, tuple: bool, bertanda: bool, privat: Option<String> }
 
 impl Peta {
     fn isi(&mut self, nama: String, nilai: VmValue) {
+        // Penanda cuma sah di dict bertag 12; dict pemakai (`json::parse`) berkunci sama tetap dict (AGI-20261120-10).
+        if !self.bertanda { self.m.insert(nama, nilai); return; }
         if nama == TANDA_STRUCT {
             if let VmValue::Str(t) = &nilai { self.nama_struct = Some(t.to_string()); return; }
         }
         if nama == TANDA_TUPLE { self.tuple = true; return; }
+        if nama == TANDA_PRIVAT {
+            if let VmValue::Str(t) = &nilai { self.privat = Some(t.to_string()); return; }
+        }
         if nama == TANDA_ENUM || nama == TANDA_VARIAN {
             if let VmValue::Str(t) = &nilai {
                 if nama == TANDA_ENUM { self.nama_enum = Some(t.to_string()) } else { self.varian = Some(t.to_string()) }
@@ -107,7 +115,16 @@ impl Peta {
         // palsu atau struct program bernama sama — diberi label bernomor seperti `ruang_tipe` (AGI-20261120-10).
         let nama = |t: String| if jrgc::interpreter::galat_index::HANDLE_PUSTAKA.contains(&t.as_str()) {
             format!("{}{}0", t, jrgc::ruang_tipe::PENANDA) } else { t };
-        match self.nama_struct { Some(t) => VmValue::struktur(&nama(t), self.m), None => VmValue::map(self.m) }
+        match self.nama_struct {
+            Some(t) => {
+                let t = nama(t);
+                let privat = self.privat.map(|p| p.split(',')
+                    .map(|e| e.split_once(':').map_or(e, |(f, _)| f).to_string()).collect()).unwrap_or_default();
+                jrgc::vm::visibilitas::pasang_rata(&t, self.m.keys().cloned().collect(), privat);
+                VmValue::struktur(&t, self.m)
+            }
+            None => VmValue::map(self.m),
+        }
     }
 }
 
@@ -128,10 +145,12 @@ unsafe fn turun(a: &KotakAny, k: &Kait, tumpuk: &mut Vec<Rakit>, simpan: &mut Ve
             tumpuk.push(Rakit::Arr(Vec::with_capacity(s.b as usize), s.a as *const KotakAny, s.b as usize, 0));
             return Ok(None);
         }
-        7 => {
-            let mut s = *a;
-            if a.tag != KATA_DICT { (k.any_ubah)(a, KATA_DICT, &mut s, pola.as_ptr(), pola.len() as i64); }
-            tumpuk.push(Rakit::Map(Peta::default(), s.a as *const u8, s.b as usize, 0, String::new()));
+        7 | TAG_BERTANDA => {
+            let bertanda = a.tag & 255 == TAG_BERTANDA;
+            let asli = KotakAny { tag: (a.tag & !255) | 7, ..*a };
+            let mut s = asli;
+            if asli.tag != KATA_DICT { (k.any_ubah)(&asli, KATA_DICT, &mut s, pola.as_ptr(), pola.len() as i64); }
+            tumpuk.push(Rakit::Map(Peta { bertanda, ..Peta::default() }, s.a as *const u8, s.b as usize, 0, String::new()));
             return Ok(None);
         }
         TAG_TITIPAN => (*(a.a as *const VmValue)).clone(),
@@ -608,3 +627,106 @@ impl Drop for JagaWasi {
     fn drop(&mut self) { unsafe { jrg_wasm_di_jembatan -= 1 }; }
 }
 
+
+// ─── Penyaji `Canvas::` untuk biner LLVM ──────────────────────────────────
+// Menggambar ada di runtime (`runtime/src/canvas/`, tanpa jembatan); yang dipinjam dari `jrgc` cuma tampilannya
+// (`canvas::Penyaji`: jendela `"tab"`, peramban `"web"`), lewat simbol lemah di `primitif.c`.
+
+/// Masukan satu bingkai untuk runtime; teks dan larik hidup sampai panggilan berikutnya atas penyaji yang sama.
+#[repr(C)]
+pub struct SajiC {
+    ditekan_p: *const u8, ditekan_l: i64,
+    ditahan_p: *const u8, ditahan_l: i64,
+    ada_tetikus: i32, x: f32, y: f32,
+    ada_tombol: i32, tombol: [u8; 3],
+    ada_jari: i32, jari_p: *const f32, jari_n: i64,
+    galat_p: *const u8, galat_l: i64,
+}
+
+struct PenyajiLlvm {
+    saji: jrgc::canvas::Penyaji,
+    teks: [String; 3],
+    jari: Vec<f32>,
+}
+
+static PENYAJI: std::sync::Mutex<Vec<PenyajiLlvm>> = std::sync::Mutex::new(Vec::new());
+
+fn penyaji<T>(id: i64, f: impl FnOnce(&mut PenyajiLlvm) -> T) -> Option<T> {
+    let mut d = PENYAJI.lock().unwrap_or_else(|p| p.into_inner());
+    d.get_mut((id as usize).wrapping_sub(1)).map(f)
+}
+
+/// Buka mode `"tab"`/`"web"` di penyaji `*id` (0 = buat baru); 0 berhasil, 1 gagal dengan kalimat di `galat_*`.
+/// # Safety
+/// Penunjuk teks sah sepanjang `*_l`, `id`/`galat_*` boleh ditulis.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_kanvas_saji_buka(id: *mut i64, mp: *const u8, ml: i64, jp: *const u8, jl: i64, lebar: i64,
+                                             tinggi: i64, galat_p: *mut *const u8, galat_l: *mut i64) -> i32 {
+    let teks = |p: *const u8, l: i64| if l <= 0 { "" } else { std::str::from_utf8(std::slice::from_raw_parts(p, l as usize)).unwrap_or("") };
+    if *id == 0 {
+        let mut d = PENYAJI.lock().unwrap_or_else(|p| p.into_inner());
+        d.push(PenyajiLlvm { saji: Default::default(), teks: Default::default(), jari: Vec::new() });
+        *id = d.len() as i64;
+    }
+    let (mode, judul) = (teks(mp, ml), teks(jp, jl));
+    let r = penyaji(*id, |p| match p.saji.buka(mode, judul, lebar as usize, tinggi as usize) {
+        Ok(()) => 0,
+        Err(e) => {
+            p.teks[2] = e;
+            *galat_p = p.teks[2].as_ptr();
+            *galat_l = p.teks[2].len() as i64;
+            1
+        }
+    });
+    r.unwrap_or(1)
+}
+
+/// Satu bingkai: 0 tanpa tampilan, 1 tertutup, 2 ada masukan, 3 galat (`out.galat_*`).
+/// # Safety
+/// `piksel` sah sebanyak `n`, `out` boleh ditulis.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_kanvas_saji(id: i64, piksel: *const u32, n: i64, out: *mut SajiC) -> i32 {
+    use jrgc::canvas::layan::Sajian;
+    let px = if n <= 0 { &[][..] } else { std::slice::from_raw_parts(piksel, n as usize) };
+    let o = &mut *out;
+    penyaji(id, |p| match p.saji.sajikan(px) {
+        Ok(Sajian::Tanpa) => 0,
+        Ok(Sajian::Tertutup) => 1,
+        Ok(Sajian::Masukan(m)) => {
+            p.teks[0] = m.ditekan.join("\n");
+            p.teks[1] = m.ditahan.into_iter().collect::<Vec<_>>().join("\n");
+            (o.ditekan_p, o.ditekan_l) = (p.teks[0].as_ptr(), p.teks[0].len() as i64);
+            (o.ditahan_p, o.ditahan_l) = (p.teks[1].as_ptr(), p.teks[1].len() as i64);
+            o.ada_tetikus = m.tetikus.is_some() as i32;
+            (o.x, o.y) = m.tetikus.unwrap_or((0.0, 0.0));
+            o.ada_tombol = m.tombol.is_some() as i32;
+            o.tombol = m.tombol.unwrap_or([false; 3]).map(|b| b as u8);
+            o.ada_jari = m.jari.is_some() as i32;
+            p.jari = m.jari.unwrap_or_default().into_iter().flat_map(|(x, y)| [x, y]).collect();
+            (o.jari_p, o.jari_n) = (p.jari.as_ptr(), (p.jari.len() / 2) as i64);
+            2
+        }
+        Err(e) => {
+            p.teks[2] = e;
+            (o.galat_p, o.galat_l) = (p.teks[2].as_ptr(), p.teks[2].len() as i64);
+            3
+        }
+    }).unwrap_or(0)
+}
+
+/// # Safety
+/// Penunjuk teks sah sepanjang `l`.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_kanvas_saji_judul(id: i64, p: *const u8, l: i64) {
+    let t = if l <= 0 { "" } else { std::str::from_utf8(std::slice::from_raw_parts(p, l as usize)).unwrap_or("") };
+    penyaji(id, |s| s.saji.judul(t));
+}
+
+#[no_mangle]
+pub extern "C" fn jrg_kanvas_saji_tutup(id: i64) { penyaji(id, |s| s.saji.tutup()); }
+
+/// `canvas::punya_jendela` (bit 0) dan `canvas::layar_sentuh` (bit 1) menurut `jrgc`.
+#[no_mangle]
+pub extern "C" fn jrg_kanvas_saji_layar() -> i32 {
+    jrgc::canvas::punya_jendela() as i32 | (jrgc::canvas::layar_sentuh() as i32) << 1
+}

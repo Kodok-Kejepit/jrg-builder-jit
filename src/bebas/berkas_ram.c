@@ -23,25 +23,32 @@ static Pegangan pegangan[256];
 /* Jalur absolut ternormalkan (`/a/b`, akar `/`): `.`, `..` dan garis miring ganda diselesaikan. */
 static char *normal(const char *p) {
     size_t n = strlen(p);
-    char *o = malloc(n + 2), *seg[256];
+    char *o = malloc(n + 2), **seg = malloc((n / 2 + 2) * sizeof *seg);
     size_t m = 0;
     char *salin = malloc(n + 1);
-    if (!o || !salin) return 0;
+    if (!o || !salin || !seg) { free(o); free(salin); free(seg); return 0; }
     memcpy(salin, p, n + 1);
     for (char *t = salin, *s; (s = t) != 0;) {
         t = strchr(s, '/');
         if (t) *t++ = 0;
         if (!*s || strcmp(s, ".") == 0) continue;
         if (strcmp(s, "..") == 0) { if (m) m--; continue; }
-        if (m < 256) seg[m++] = s;
+        seg[m++] = s;
     }
     size_t k = 0;
     for (size_t i = 0; i < m; i++) { o[k++] = '/'; size_t l = strlen(seg[i]); memcpy(o + k, seg[i], l); k += l; }
     if (!k) o[k++] = '/';
     o[k] = 0;
     free(salin);
+    free(seg);
     return o;
 }
+
+static int gagal(int e);
+/* Jalur di atas `PATH_MAX` ditolak (`ENAMETOOLONG`) seperti OS biasa. `normal` dulu membuang komponen ke-257 dst.
+   diam-diam, jadi `<255 folder>/berkas/ekstra` menimpa `<255 folder>/berkas` (AGI-20261201-03). */
+static int kepanjangan(const char *p) { return strlen(p) >= 4096; }
+#define JAGA_JALUR(p) do { if (kepanjangan(p)) return gagal(ENAMETOOLONG); } while (0)
 
 static Simpul *buat(const char *p, int dir);
 static Simpul *cari(const char *p) {
@@ -58,6 +65,7 @@ static Simpul *cari(const char *p) {
     return h;
 }
 
+/* 1 kalau induk `j` folder yang ada; 0 dengan `errno` ENOENT (tidak ada) atau ENOTDIR (berkas), seperti OS biasa. */
 static int induk_ada(const char *j) {
     const char *t = strrchr(j, '/');
     if (t == j) return 1;
@@ -65,6 +73,7 @@ static int induk_ada(const char *j) {
     memcpy(ind, j, (size_t)(t - j)); ind[t - j] = 0;
     Simpul *s = cari(ind);
     free(ind);
+    errno = s ? ENOTDIR : ENOENT;
     return s && s->dir;
 }
 
@@ -100,6 +109,7 @@ static void pasang(void) {
 
 static int gagal(int e) { errno = e; return -1; }
 
+
 static void isi_stat(const Simpul *s, struct stat *st) {
     memset(st, 0, sizeof *st);
     st->st_mode = s->dir ? (S_IFDIR | 0755) : (S_IFREG | 0644);
@@ -110,6 +120,7 @@ static void isi_stat(const Simpul *s, struct stat *st) {
 
 int stat(const char *p, struct stat *st) {
     pasang();
+    JAGA_JALUR(p);
     Simpul *s = cari(p);
     if (!s) return gagal(ENOENT);
     isi_stat(s, st);
@@ -126,13 +137,14 @@ int open(const char *p, int f, ...) {
         pegangan[fd] = (Pegangan){ 0, 0, 1, 0, 1 };
         return fd;
     }
+    JAGA_JALUR(p);
     Simpul *s = cari(p);
     if (!s) {
         if (!(f & O_CREAT)) return gagal(ENOENT);
         char *j = normal(p);
-        int ok = j && induk_ada(j);
+        int ok = j && induk_ada(j), e = j ? errno : ENOMEM;
         free(j);
-        if (!ok) return gagal(ENOENT);
+        if (!ok) return gagal(e);
         s = buat(p, 0);
         if (!s) return gagal(ENOMEM);
     } else if ((f & O_CREAT) && (f & O_EXCL)) return gagal(EEXIST);
@@ -149,7 +161,7 @@ int close(int fd) {
 long jrg_ram_baca(int fd, void *b, size_t n) {
     if (fd < 3 || fd >= 256 || !pegangan[fd].buka) return gagal(EBADF);
     Pegangan *h = &pegangan[fd];
-    if (h->acak) { getentropy(b, n); return (long)n; }
+    if (h->acak) return getentropy(b, n) == 0 ? (long)n : gagal(EIO);
     if (h->s->dir) return gagal(EISDIR);
     size_t sisa = h->pos < h->s->n ? h->s->n - h->pos : 0;
     if (n > sisa) n = sisa;
@@ -183,11 +195,12 @@ int fstat(int fd, struct stat *st) {
 int mkdir(const char *p, mode_t m) {
     (void)m;
     pasang();
+    JAGA_JALUR(p);
     if (cari(p)) return gagal(EEXIST);
     char *j = normal(p);
-    int ok = j && induk_ada(j);
+    int ok = j && induk_ada(j), e = j ? errno : ENOMEM;
     free(j);
-    if (!ok) return gagal(ENOENT);
+    if (!ok) return gagal(e);
     return buat(p, 1) ? 0 : gagal(ENOMEM);
 }
 static int punya_anak(const Simpul *d) {
@@ -200,15 +213,18 @@ static int punya_anak(const Simpul *d) {
 }
 int rmdir(const char *p) {
     pasang();
+    JAGA_JALUR(p);
     Simpul *s = cari(p);
     if (!s) return gagal(ENOENT);
     if (!s->dir) return gagal(ENOTDIR);
+    if (strcmp(s->jalur, "/") == 0) return gagal(EBUSY);
     if (punya_anak(s)) return gagal(ENOTEMPTY);
     s->ada = 0;
     return 0;
 }
 int unlink(const char *p) {
     pasang();
+    JAGA_JALUR(p);
     Simpul *s = cari(p);
     if (!s) return gagal(ENOENT);
     if (s->dir) return gagal(EISDIR);
@@ -217,24 +233,45 @@ int unlink(const char *p) {
 }
 int rename(const char *a, const char *b) {
     pasang();
-    /* Tujuan dicari dulu: `cari` bisa membuat `/tmp` dan memindahkan larik simpul. */
+    JAGA_JALUR(a);
+    JAGA_JALUR(b);
+    /* `cari`/`induk_ada` bisa membuat `/tmp` dan memindahkan larik simpul: sumber dipegang lewat indeks, bukan
+       penunjuk (dulu penunjuk basi ditulis sesudah `realloc`, AGI-20261201-03). Induk tujuan harus ada. */
+    char *jb = normal(b), *ja = normal(a);
+    if (!jb || !ja) { free(jb); free(ja); return gagal(ENOMEM); }
+    int induk = induk_ada(jb);
+    size_t la = strlen(ja);
+    int ke_dalam = strncmp(jb, ja, la) == 0 && jb[la] == '/';
+    int akar = strcmp(ja, "/") == 0 || strcmp(jb, "/") == 0;
+    free(ja);
+    if (akar) { free(jb); return gagal(EBUSY); }
+    if (!induk) { int e = errno; free(jb); return gagal(e); }
+    Simpul *s0 = cari(a);
+    if (!s0) { free(jb); return gagal(ENOENT); }
+    size_t is = (size_t)(s0 - simpul);
     Simpul *t = cari(b);
-    Simpul *s = cari(a);
-    if (!s) return gagal(ENOENT);
-    if (s->dir && punya_anak(s)) return gagal(EXDEV);
-    if (t && t != s) t->ada = 0;
+    Simpul *s = &simpul[is];
+    if (s->dir && ke_dalam) { free(jb); return gagal(EINVAL); }
+    if (s->dir && punya_anak(s)) { free(jb); return gagal(EXDEV); }
+    if (t && t != s) {
+        if (s->dir && !t->dir) { free(jb); return gagal(ENOTDIR); }
+        if (!s->dir && t->dir) { free(jb); return gagal(EISDIR); }
+        if (t->dir && punya_anak(t)) { free(jb); return gagal(ENOTEMPTY); }
+        t->ada = 0;
+    }
     free(s->jalur);
-    s->jalur = normal(b);
+    s->jalur = jb;
     return 0;
 }
-int chmod(const char *p, mode_t m) { (void)m; pasang(); return cari(p) ? 0 : gagal(ENOENT); }
-ssize_t readlink(const char *p, char *b, size_t n) { (void)b; (void)n; pasang(); return gagal(cari(p) ? EINVAL : ENOENT); }
+int chmod(const char *p, mode_t m) { (void)m; pasang(); JAGA_JALUR(p); return cari(p) ? 0 : gagal(ENOENT); }
+ssize_t readlink(const char *p, char *b, size_t n) { (void)b; (void)n; pasang(); JAGA_JALUR(p); return gagal(cari(p) ? EINVAL : ENOENT); }
 char *getcwd(char *b, size_t n) { if (!b || n < 2) { errno = ERANGE; return 0; } b[0] = '/'; b[1] = 0; return b; }
 
 /* Direktori: daftar nama anak langsung, dibuat saat `opendir`. */
 struct __dirstream { struct dirent *isi; size_t n, i; };
 DIR *opendir(const char *p) {
     pasang();
+    if (kepanjangan(p)) { errno = ENAMETOOLONG; return 0; }
     Simpul *d = cari(p);
     if (!d) { errno = ENOENT; return 0; }
     if (!d->dir) { errno = ENOTDIR; return 0; }

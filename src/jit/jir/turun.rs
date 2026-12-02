@@ -1448,6 +1448,7 @@ impl Penurun<'_, '_> {
             }
             Biner::ICmp(c) => { let h = self.b.ins().icmp(Self::banding_i(c), x, y); self.b.ins().uextend(types::I64, h) }
             Biner::FCmp(c) => { let h = self.b.ins().fcmp(Self::banding_f(c), x, y); self.b.ins().uextend(types::I64, h) }
+            Biner::BFCmp(c) => { let h = crate::jit::turun::banding_bulat_pecahan(&mut self.b, x, y, Self::banding_f(c)); self.b.ins().uextend(types::I64, h) }
             Biner::FTambah => self.b.ins().fadd(x, y),
             Biner::FKurang => self.b.ins().fsub(x, y),
             Biner::FKali => self.b.ins().fmul(x, y),

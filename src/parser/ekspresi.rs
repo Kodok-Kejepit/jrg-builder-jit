@@ -179,8 +179,8 @@ impl Parser {
 
                     // Pipe: lhs |> rhs_call
                     if matches!(&self.tokens[self.pos - 1].kind, TokenKind::Pipe) {
-                        let rhs = Box::new(self.parse_expr_with_bp(r_bp)?);
-                        lhs = Expr::Pipe { lhs: Box::new(lhs), rhs, span: self.merge_span(lo) };
+                        let rhs = self.parse_expr_with_bp(r_bp)?;
+                        lhs = self.turunkan_pipa(lhs, rhs, self.merge_span(lo));
                         continue;
                     }
 
@@ -674,6 +674,28 @@ impl Parser {
                 }
             }
         }
+        // `make(chan int, 1)` (Go).
+        if matches!(self.current().kind, TokenKind::KwChan) && matches!(kb(1), Some(TokenKind::LParen))
+            && matches!(kb(2), Some(TokenKind::Ident(n)) if n == "make") {
+            return Some("`make(chan T, n)` gaya Go bukan bentuk JRG — channel dibuat `Chan::new(n)` (`n` = kapasitas, \
+                         0 tanpa penyangga)".to_string());
+        }
+        // `(a, b) => a + b` (JavaScript): kurung sudah dibaca sebagai ekspresi, `=>` tak punya tempat.
+        if matches!(self.current().kind, TokenKind::FatArrow) && matches!(kb(1), Some(TokenKind::RParen | TokenKind::Ident(_))) {
+            return Some("fungsi tanpa nama di JRG ditulis `|a, b| a + b` (atau `|a| { .. }`), bukan `(a, b) => ..`".to_string());
+        }
+        // `lambda a: a + 1` (Python): `lambda a` dibaca dua nama, `:` tak punya tempat.
+        if matches!(self.current().kind, TokenKind::Colon) {
+            let mut i = self.pos;
+            while let Some(j) = i.checked_sub(1) {
+                match &self.tokens[j].kind {
+                    TokenKind::Ident(n) if n == "lambda" =>
+                        return Some("`lambda a: ..` (Python) bukan bentuk JRG — fungsi tanpa nama ditulis `|a| a + 1`".to_string()),
+                    TokenKind::Ident(_) | TokenKind::Comma => i = j,
+                    _ => break,
+                }
+            }
+        }
         // `i++`: `+` pertama sudah dimakan operator biner.
         if matches!(self.current().kind, TokenKind::Plus)
             && matches!(kb(1), Some(TokenKind::Plus))
@@ -908,6 +930,39 @@ impl Parser {
             ],
             span,
         }
+    }
+
+    /// `a |> f(x)` jadi `{ let $pipa = a; f($pipa, x) }`, dan `a |> g` jadi `{ let $pipa = a; g($pipa) }`: kiri
+    /// dievaluasi dulu, satu aturan untuk semua mesin; argumen bernama/sebar (sudah jadi `::terap*`) ikut menerima
+    /// `a` sebagai argumen pertama (AGI-20261201-24).
+    fn turunkan_pipa(&mut self, lhs: Expr, rhs: Expr, span: Span) -> Expr {
+        let nama = format!("$pipa{}", self.pos);
+        let p = Expr::Ident(nama.clone(), span);
+        let terap = |e: &Expr, n: &str| matches!(e, Expr::PathExpr { segments, .. }
+            if segments.len() == 2 && segments[0].is_empty() && segments[1] == n);
+        let depan = |pos: Expr| match pos {
+            Expr::Array { mut elems, span } => { elems.insert(0, p.clone()); Expr::Array { elems, span } }
+            lain => Expr::Call { func: Box::new(jalur_bawaan(&["arr", "__sebar"], span)),
+                args: vec![Expr::Array { elems: vec![p.clone()], span }, lain], span },
+        };
+        let panggil = match rhs {
+            Expr::Call { func, mut args, span: cs } if terap(&func, "terap") && args.len() == 2 => {
+                let pos = args.remove(1);
+                args.insert(1, depan(pos));
+                Expr::Call { func, args, span: cs }
+            }
+            Expr::Call { func, mut args, span: cs } if terap(&func, "terap_bernama") && args.len() == 4 => {
+                let pos = args.remove(1);
+                args.insert(1, depan(pos));
+                Expr::Call { func, args, span: cs }
+            }
+            Expr::Call { func, mut args, span: cs } => { args.insert(0, p.clone()); Expr::Call { func, args, span: cs } }
+            lain => Expr::Call { func: Box::new(lain), args: vec![p.clone()], span },
+        };
+        let ikat = Stmt::Let(LetStmt { is_mut: false, ownership: None,
+            pattern: Pattern::Ident { name: nama, is_mut: false, span }, ty: None, init: Box::new(lhs),
+            lifetime: None, span });
+        Expr::Block(Block { stmts: vec![ikat], tail: Some(Box::new(panggil)), span })
     }
 
     pub(crate) fn bangun_panggilan(

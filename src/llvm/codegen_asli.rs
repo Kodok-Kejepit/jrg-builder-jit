@@ -273,10 +273,13 @@ impl Codegen {
             "bingkai_baru" | "bingkai_lepas" | "petakan" | "lepas_peta" => {
                 let (sig, pesan) = match item {
                     "bingkai_baru" => ("()", "`asli::bingkai_baru`: memori fisik habis"),
-                    "bingkai_lepas" => ("(i64)", "`asli::bingkai_lepas`: alamat bingkai harus kelipatan 4096"),
+                    "bingkai_lepas" => ("(i64)", "`asli::bingkai_lepas`: alamat bingkai harus kelipatan 4096 dan \
+                        bingkai dari `asli::bingkai_baru` yang belum dilepas dan tidak sedang dipetakan `asli::petakan`"),
                     "petakan" => ("(i64, i64, i64)", "`asli::petakan`: alamat virtual dan fisik harus kelipatan 4096, \
-                        dan alamat virtualnya di wilayah halaman 4 KiB (0x100000000 sampai 512 GiB)"),
-                    _ => ("(i64)", "`asli::lepas_peta`: alamat virtual harus kelipatan 4096"),
+                        alamat virtualnya di wilayah halaman 4 KiB (0x100000000 sampai 512 GiB), dan bukan halaman \
+                        yang sedang dipakai kernel (`mmap`)"),
+                    _ => ("(i64)", "`asli::lepas_peta`: alamat virtual harus kelipatan 4096, di wilayah halaman 4 KiB \
+                        (0x100000000 sampai 512 GiB), dan halaman yang dipetakan `asli::petakan`"),
                 };
                 let nama = format!("jrg_bebas_{}", item);
                 let tipe_arg: Vec<String> = a.iter().map(|v| format!("i64 {}", v.text)).collect();

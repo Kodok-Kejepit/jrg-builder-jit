@@ -256,7 +256,9 @@ impl<'a> Urai<'a> {
     }
 }
 
-struct Kompil { prog: Vec<Inst> }
+/// `kunjungan` membatasi KERJA kompilasi, bukan cuma ukuran program: `()` dan `a{0}` tidak menghasilkan instruksi,
+/// jadi `((((){1000}){1000}){1000}){1000}` dulu berputar 10^12 kali tanpa menyentuh `MAKS_PROGRAM` (AGI-20261201-15).
+struct Kompil { prog: Vec<Inst>, kunjungan: usize }
 
 impl Kompil {
     fn tambah(&mut self, i: Inst) -> Result<usize, String> {
@@ -268,6 +270,10 @@ impl Kompil {
     }
 
     fn node(&mut self, n: &Node) -> Result<(), String> {
+        self.kunjungan += 1;
+        if self.kunjungan > 4 * MAKS_PROGRAM {
+            return Err(format!("polanya terlalu besar sesudah pengulangannya dibuka (lebih dari {} langkah)", MAKS_PROGRAM));
+        }
         match n {
             Node::Literal(c) => { self.tambah(Inst::Char(*c))?; }
             Node::AnyChar => { self.tambah(Inst::Any)?; }
@@ -331,7 +337,7 @@ impl Regex {
         if u.p < c.len() {
             return Err(format!("ada `{}` di posisi {} yang tidak punya pembuka", c[u.p], u.p));
         }
-        let mut k = Kompil { prog: Vec::new() };
+        let mut k = Kompil { prog: Vec::new(), kunjungan: 0 };
         k.node(&n)?;
         k.tambah(Inst::Match)?;
         Ok(Regex { prog: k.prog })
@@ -439,6 +445,15 @@ mod uji {
         Regex::baru(p).unwrap().semua(&c)
     }
     fn cocok(p: &str, t: &str) -> bool { !semua(p, t).is_empty() }
+
+    /// AGI-20261201-15: pengulangan bersarang atas yang kosong ditolak segera, bukan berputar 10^12 kali.
+    #[test]
+    fn pengulangan_kosong_bersarang_ditolak() {
+        for p in ["((((){1000}){1000}){1000}){1000}", "(((a{0}){1000}){1000}){1000}"] {
+            assert!(Regex::baru(p).err().unwrap_or_default().contains("terlalu besar"), "{}", p);
+        }
+        assert!(cocok("((){1000}){100}a", "a"));
+    }
 
     #[test]
     fn mundur_ke_dalam_pengulangan_dan_alternatif() {

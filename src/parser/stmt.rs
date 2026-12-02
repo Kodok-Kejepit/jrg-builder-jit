@@ -108,13 +108,35 @@ impl Parser {
                 "di dalam `select`. Untuk memilih berdasarkan nilai pakai `match`: ",
                 "`match x { 1 => ..., _ => ... }`").to_string()),
             TokenKind::Ident(n)
-                if n == "try" && matches!(self.peek_kind(1), Some(TokenKind::LBrace)) =>
+                if n == "try" && matches!(self.peek_kind(1), Some(TokenKind::LBrace)) => {
+                // `catch`/`except`/`finally` sesudahnya ikut dilompati: satu salah tulis, satu galat.
+                self.lompati_bentuk_berblok();
+                while matches!(&self.current().kind, TokenKind::Ident(c) if matches!(c.as_str(), "catch" | "except" | "finally")) {
+                    self.advance();
+                    self.lompati_bentuk_berblok();
+                }
                 Some(concat!(
                     "JRG tidak punya `try`/`catch`, dan itu keputusan: kegagalan ",
                     "diwakili nilai (`Result`), bukan aliran kendali yang tak terlihat ",
                     "di tanda tangan. Pakai `?` untuk meneruskan kegagalan, `match` ",
                     "untuk menanganinya, atau `tangkap(|| ..)` untuk menangkap galat saat ",
-                    "jalan sebagai `Result`").to_string()),
+                    "jalan sebagai `Result`").to_string())
+            }
+            // `for x of daftar` (JavaScript).
+            TokenKind::KwFor if matches!(self.peek_kind(1), Some(TokenKind::Ident(_)))
+                && matches!(self.peek_kind(2), Some(TokenKind::Ident(o)) if o == "of") => {
+                self.lompati_bentuk_berblok();
+                Some("`for x of daftar` bukan bentuk JRG — tulis `for _, x in daftar { .. }` (indeks dan isi; `for i in daftar` \
+                      cuma indeksnya)".to_string())
+            }
+            // `var y int = 5` (Go): tipe ditulis sesudah nama tanpa titik dua.
+            TokenKind::KwVar if matches!(self.peek_kind(1), Some(TokenKind::Ident(_)))
+                && matches!(self.peek_kind(2), Some(TokenKind::Ident(_) | TokenKind::LBracket | TokenKind::KwChan))
+                && !matches!(self.peek_kind(3), Some(TokenKind::LParen | TokenKind::Dot | TokenKind::ColonColon)) => {
+                let nama = match self.peek_kind(1) { Some(TokenKind::Ident(n)) => n.clone(), _ => String::new() };
+                while !matches!(self.current().kind, TokenKind::Semi | TokenKind::RBrace | TokenKind::Eof) { self.advance(); }
+                Some(format!("anotasi tipe di JRG memakai titik dua sesudah nama: `var {}: T = ..`, bukan `var {} T`", nama, nama))
+            }
             TokenKind::Ident(n)
                 if matches!(n.as_str(), "elif" | "elsif" | "elseif")
                     && !matches!(self.peek_kind(1), Some(TokenKind::Eq | TokenKind::LParen | TokenKind::Dot)) => {
@@ -140,11 +162,13 @@ impl Parser {
             }
             TokenKind::Ident(n)
                 if n == "switch" && matches!(self.peek_kind(1),
-                    Some(TokenKind::IntLit(_)) | Some(TokenKind::Ident(_))) =>
+                    Some(TokenKind::IntLit(_)) | Some(TokenKind::Ident(_)) | Some(TokenKind::LParen)) => {
+                self.lompati_bentuk_berblok();
                 Some(concat!(
                     "`switch` bukan bentuk JRG — pakai `match`, yang juga menerima pola ",
                     "dan penjaga: `match x { 1 | 2 => ..., n if n > 9 => ..., _ => ... }`")
-                    .to_string()),
+                    .to_string())
+            }
             // `class Foo { .. }`, `class Foo: Induk { .. }`, `class Foo(Induk):` — Java/Python/JS/C++.
             TokenKind::Ident(n)
                 if matches!(n.as_str(), "class" | "interface" | "abstract")

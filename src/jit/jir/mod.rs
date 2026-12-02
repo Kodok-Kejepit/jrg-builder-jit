@@ -49,6 +49,8 @@ pub enum Biner {
     ICmp(Banding),
     FTambah, FKurang, FKali, FBagi,
     FCmp(Banding),
+    /// Bulat (kiri) lawan pecahan (kanan), tepat di atas 2^53 (`interpreter::banding_bulat_pecahan`).
+    BFCmp(Banding),
 }
 
 /// Operasi satu operand.

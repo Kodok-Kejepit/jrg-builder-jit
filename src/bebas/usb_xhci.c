@@ -1,5 +1,5 @@
 
-// ── papan ketik USB: pengandar xHCI minimal (tanpa interupsi, tanpa hub) ───────────────────────────────────
+// ── papan ketik USB: pengandar xHCI minimal (tanpa interupsi; hub USB 2 sampai 5 tingkat) ───────────────────
 // Rancangan di dokumentasi/src/bebas/mod.md "Papan ketik USB". Disambung di belakang libc_mini.c.
 static inline uint32_t masuk32(uint16_t p) { uint32_t v; __asm__ volatile("inl %1, %0" : "=a"(v) : "Nd"(p)); return v; }
 static uint32_t pci_baca(int b, int d, int f, int o) {
@@ -21,7 +21,12 @@ static uint32_t ctx_uk;                          /* 32 atau 64 byte per konteks 
 static volatile uint64_t *dcbaa;
 static Cincin perintah, kejadian;
 static int usb_slot, usb_dci, usb_siap, usb_lambat;
-static Cincin cincin_ep0, cincin_int;
+static Cincin cincin_int;
+/* Satu perangkat yang sudah diberi alamat: slot dan cincin EP0-nya; `kini` dipakai `kendali`. */
+typedef struct { int slot; Cincin ep0; } Perangkat;
+#define PERANGKAT_MAKS 32
+static Perangkat perangkat[PERANGKAT_MAKS], *kini;
+static int perangkat_n;
 static volatile uint8_t *laporan;                /* 8 byte laporan boot HID */
 static uint8_t tekan_lalu[6];
 
@@ -80,11 +85,11 @@ static volatile uint8_t *ctx(volatile uint8_t *dasar, int i) { return dasar + (s
 static int kendali(uint8_t bm, uint8_t req, uint16_t val, uint16_t idx, uint16_t n, volatile void *buf) {
     uint64_t setup = bm | (uint64_t)req << 8 | (uint64_t)val << 16 | (uint64_t)idx << 32 | (uint64_t)n << 48;
     uint32_t trt = n == 0 ? 0 : (bm & 0x80) ? 3 : 2;
-    cincin_taruh(&cincin_ep0, setup, 8, (2u << 10) | (1u << 6) | (trt << 16));
-    if (n) cincin_taruh(&cincin_ep0, (uint64_t)(uintptr_t)buf, n, (3u << 10) | ((bm & 0x80) ? 1u << 16 : 0));
+    cincin_taruh(&kini->ep0, setup, 8, (2u << 10) | (1u << 6) | (trt << 16));
+    if (n) cincin_taruh(&kini->ep0, (uint64_t)(uintptr_t)buf, n, (3u << 10) | ((bm & 0x80) ? 1u << 16 : 0));
     uint32_t arah_status = (n && (bm & 0x80)) ? 0 : 1u << 16;
-    cincin_taruh(&cincin_ep0, 0, 0, (4u << 10) | (1u << 5) | arah_status);
-    xdb[usb_slot] = 1;
+    cincin_taruh(&kini->ep0, 0, 0, (4u << 10) | (1u << 5) | arah_status);
+    xdb[kini->slot] = 1;
     return tunggu(32, 0, 500000);
 }
 
@@ -120,36 +125,88 @@ static void usb_poll(void) {
     }
 }
 
-/* Satu port akar yang tersambung: alamat, deskriptor, konfigurasi, endpoint interupsi. 1 kalau papan ketik. */
-static int usb_pasang_port(int port, uint32_t maks_slot) {
-    volatile uint32_t *sc = (volatile uint32_t *)(xo + 0x400 + 0x10 * (port - 1));
-    if (!(*sc & 1)) return 0;
-    *sc = (*sc & 0x0E00C3E0u) | (1u << 4);                 /* reset port, bit RW1C tidak disentuh */
-    for (int i = 0; i < 100 && !(*sc & (1u << 21)); i++) tunda_us(1000);
-    *sc = (*sc & 0x0E00C3E0u) | (1u << 21);                /* bersihkan PRC */
-    if (!(*sc & 2)) return 0;
-    uint32_t laju = (*sc >> 10) & 15;
+/* Tempat perangkat di pohon USB: port akar, route string (4 bit per tingkat hub), laju, dan hub HS yang jadi
+ * Transaction Translator-nya untuk perangkat LS/FS di belakang hub HS. */
+typedef struct { uint32_t akar, rute, laju, tt_slot, tt_port, dalam; } Letak;
+
+/* Tiga dword pertama konteks slot untuk `l`; `entri` = Context Entries. */
+static void konteks_slot(volatile uint8_t *masuk, const Letak *l, uint32_t entri, uint32_t hub_port) {
+    volatile uint8_t *sl = ctx(masuk, 1);
+    R32(sl, 0) = (entri << 27) | (hub_port ? 1u << 26 : 0) | (l->laju << 20) | (l->rute & 0xFFFFF);
+    R32(sl, 4) = (hub_port << 24) | (l->akar << 16);
+    R32(sl, 8) = l->tt_slot | (l->tt_port << 8);
+}
+
+static int usb_pasang(const Letak *l, uint32_t maks_slot);
+
+/* Hub USB 2: tiap port dinyalakan, yang tersambung di-reset lalu perangkatnya dipasang. 1 kalau papan ketik. */
+static int usb_hub(const Letak *l, volatile uint8_t *masuk, volatile uint8_t *buf, uint32_t maks_slot) {
+    Perangkat *hub = kini;
+    if (l->laju == 4 || l->dalam >= 5) return 0;                   /* hub USB 3: deskriptornya lain */
+    int r = kendali(0xA0, 6, 0x2900, 0, 16, buf);                  /* deskriptor hub */
+    if ((r != 1 && r != 13) || buf[1] != 0x29) return 0;
+    uint32_t n = buf[2], nyala_ms = (uint32_t)buf[5] * 2;
+    if (n > 15) n = 15;                                            /* route string: 4 bit per tingkat */
+    for (int i = 0; i < 33 * (int)ctx_uk / 4; i++) ((volatile uint32_t *)masuk)[i] = 0;
+    R32(ctx(masuk, 0), 4) = 1;                                     /* konteks slot: Hub, jumlah port */
+    konteks_slot(masuk, l, 1, n);
+    if (perintah_kirim((uint64_t)(uintptr_t)masuk, (12u << 10) | (uint32_t)hub->slot << 24, 0) != 1) return 0;
+    for (uint32_t p = 1; p <= n; p++) kendali(0x23, 3, 8, (uint16_t)p, 0, 0);        /* PORT_POWER */
+    tunda_us((nyala_ms < 100 ? 100 : nyala_ms) * 1000);
+    for (uint32_t p = 1; p <= n; p++) {
+        kini = hub;
+        if (kendali(0xA3, 0, 0, (uint16_t)p, 4, buf) != 1 || !(buf[0] & 1)) continue;   /* tersambung? */
+        kendali(0x23, 3, 4, (uint16_t)p, 0, 0);                                     /* PORT_RESET */
+        int siap = 0;
+        for (int i = 0; i < 100 && !siap; i++) {
+            tunda_us(1000);
+            if (kendali(0xA3, 0, 0, (uint16_t)p, 4, buf) == 1 && (buf[2] & 0x10)) siap = 1;   /* C_PORT_RESET */
+        }
+        kendali(0x23, 1, 20, (uint16_t)p, 0, 0);                                    /* bersihkan C_PORT_RESET */
+        kendali(0x23, 1, 16, (uint16_t)p, 0, 0);                                    /* bersihkan C_PORT_CONNECTION */
+        if (!siap || !(buf[0] & 2)) continue;                                      /* port tidak aktif */
+        tunda_us(10000);
+        uint32_t st = (uint32_t)buf[0] | (uint32_t)buf[1] << 8;
+        Letak a = *l;
+        a.laju = (st & (1u << 9)) ? 2 : (st & (1u << 10)) ? 3 : 1;
+        a.rute = l->rute | p << (4 * l->dalam);
+        a.dalam = l->dalam + 1;
+        if (l->laju == 3 && a.laju < 3) { a.tt_slot = (uint32_t)hub->slot; a.tt_port = p; }
+        if (usb_pasang(&a, maks_slot)) return 1;
+    }
+    return 0;
+}
+
+/* Satu perangkat di `l`: alamat, deskriptor, lalu hub (diturunkan) atau papan ketik boot. 1 kalau papan ketik. */
+static int usb_pasang(const Letak *l, uint32_t maks_slot) {
+    if (perangkat_n >= PERANGKAT_MAKS) return 0;
     Trb e;
     if (perintah_kirim(0, 9u << 10, &e) != 1) return 0;   /* Enable Slot */
-    usb_slot = (int)(e.c >> 24);
-    if (usb_slot < 1 || (uint32_t)usb_slot > maks_slot) return 0;
+    Perangkat *pr = &perangkat[perangkat_n++];
+    pr->slot = (int)(e.c >> 24);
+    if (pr->slot < 1 || (uint32_t)pr->slot > maks_slot) return 0;
+    kini = pr;
     volatile uint8_t *keluar = dma_baru(), *masuk = dma_baru();
-    dcbaa[usb_slot] = (uint64_t)(uintptr_t)keluar;
-    cincin_buat(&cincin_ep0);
-    uint32_t mps = laju == 4 ? 512 : laju == 3 ? 64 : 8;
+    dcbaa[pr->slot] = (uint64_t)(uintptr_t)keluar;
+    cincin_buat(&pr->ep0);
+    uint32_t laju = l->laju, mps = laju == 4 ? 512 : laju == 3 ? 64 : 8;
     R32(ctx(masuk, 0), 4) = 3;                                       /* tambah slot + EP0 */
-    R32(ctx(masuk, 1), 0) = (1u << 27) | (laju << 20);
-    R32(ctx(masuk, 1), 4) = (uint32_t)port << 16;
+    konteks_slot(masuk, l, 1, 0);
     R32(ctx(masuk, 2), 4) = (3u << 1) | (4u << 3) | (mps << 16);    /* CErr 3, kendali */
-    R64(ctx(masuk, 2), 8) = (uint64_t)(uintptr_t)cincin_ep0.t | 1;
+    R64(ctx(masuk, 2), 8) = (uint64_t)(uintptr_t)pr->ep0.t | 1;
     R32(ctx(masuk, 2), 16) = 8;
-    if (perintah_kirim((uint64_t)(uintptr_t)masuk, (11u << 10) | (uint32_t)usb_slot << 24, 0) != 1) return 0;
+    if (perintah_kirim((uint64_t)(uintptr_t)masuk, (11u << 10) | (uint32_t)pr->slot << 24, 0) != 1) return 0;
     volatile uint8_t *buf = dma_baru();
     int r = kendali(0x80, 6, 0x0100, 0, 18, buf);                   /* deskriptor perangkat */
     if (r != 1 && r != 13) return 0;
+    int kelas = buf[4];
     r = kendali(0x80, 6, 0x0200, 0, 255, buf);                      /* deskriptor konfigurasi utuh */
     if (r != 1 && r != 13) return 0;
     int total = buf[2] | buf[3] << 8, konf = buf[5], antarmuka = -1, cocok = 0, ep = 0, mps_ep = 8, jeda = 10;
+    if (kelas == 9) {
+        if (kendali(0x00, 9, (uint16_t)konf, 0, 0, 0) != 1) return 0;           /* SET_CONFIGURATION */
+        return usb_hub(l, masuk, buf, maks_slot);
+    }
     if (total > 255) total = 255;
     /* Antarmuka HID kelas boot papan ketik (3/1/1) dan endpoint interupsi masuk pertamanya. */
     for (int i = 0; i + 1 < total && buf[i] >= 2 && !ep; i += buf[i]) {
@@ -166,8 +223,7 @@ static int usb_pasang_port(int port, uint32_t maks_slot) {
     cincin_buat(&cincin_int);
     for (int i = 0; i < 33 * (int)ctx_uk / 4; i++) ((volatile uint32_t *)masuk)[i] = 0;
     R32(ctx(masuk, 0), 4) = 1u | (1u << usb_dci);
-    R32(ctx(masuk, 1), 0) = ((uint32_t)usb_dci << 27) | (laju << 20);
-    R32(ctx(masuk, 1), 4) = (uint32_t)port << 16;
+    konteks_slot(masuk, l, (uint32_t)usb_dci, 0);
     uint32_t iv = 0;
     if (laju >= 3) iv = jeda > 0 ? (uint32_t)jeda - 1 : 0;
     else { uint32_t ms = jeda ? (uint32_t)jeda : 1; iv = 3; while ((1u << (iv - 3)) < ms && iv < 10) iv++; }
@@ -176,17 +232,31 @@ static int usb_pasang_port(int port, uint32_t maks_slot) {
     R32(epc, 4) = (3u << 1) | (7u << 3) | ((uint32_t)mps_ep << 16);  /* interupsi masuk */
     R64(epc, 8) = (uint64_t)(uintptr_t)cincin_int.t | 1;
     R32(epc, 16) = 8 | ((uint32_t)mps_ep << 16);
-    if (perintah_kirim((uint64_t)(uintptr_t)masuk, (12u << 10) | (uint32_t)usb_slot << 24, 0) != 1) return 0;
+    if (perintah_kirim((uint64_t)(uintptr_t)masuk, (12u << 10) | (uint32_t)pr->slot << 24, 0) != 1) return 0;
     if (kendali(0x00, 9, (uint16_t)konf, 0, 0, 0) != 1) return 0;           /* SET_CONFIGURATION */
     kendali(0x21, 0x0B, 0, (uint16_t)antarmuka, 0, 0);                      /* SET_PROTOCOL boot */
     kendali(0x21, 0x0A, 0, (uint16_t)antarmuka, 0, 0);                      /* SET_IDLE */
     laporan = dma_baru();
-    usb_lambat = laju;
+    usb_slot = pr->slot;
+    usb_lambat = (int)laju;
     laporan_minta();
     return 1;
 }
 
-/* Pengendali xHCI pertama di PCI (kelas 0C/03/30) disiapkan; papan ketik boot di port akarnya dipakai. */
+/* Satu port akar yang tersambung: di-reset, lalu perangkatnya dipasang. */
+static int usb_pasang_port(int port, uint32_t maks_slot) {
+    volatile uint32_t *sc = (volatile uint32_t *)(xo + 0x400 + 0x10 * (port - 1));
+    if (!(*sc & 1)) return 0;
+    *sc = (*sc & 0x0E00C3E0u) | (1u << 4);                 /* reset port, bit RW1C tidak disentuh */
+    for (int i = 0; i < 100 && !(*sc & (1u << 21)); i++) tunda_us(1000);
+    *sc = (*sc & 0x0E00C3E0u) | (1u << 21);                /* bersihkan PRC */
+    if (!(*sc & 2)) return 0;
+    Letak l = { (uint32_t)port, 0, (*sc >> 10) & 15, 0, 0, 0 };
+    return usb_pasang(&l, maks_slot);
+}
+
+/* Pengendali xHCI pertama di PCI (kelas 0C/03/30) disiapkan; papan ketik boot pertama (port akar atau di balik
+ * hub) dipakai. */
 static void usb_mulai(void) {
     for (int b = 0; b < 256; b++) for (int d = 0; d < 32; d++) for (int f = 0; f < 8; f++) {
         uint32_t id = pci_baca(b, d, f, 0);

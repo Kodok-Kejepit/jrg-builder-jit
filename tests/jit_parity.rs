@@ -5530,3 +5530,58 @@ fn konstanta_teks_maya_sama_dengan_vm() {
     }
     sama_dengan_interpreter(TEKS_KONST_KIRI);
 }
+
+/// AGI-20261202-03 di kode native: `fcvt` lalu `fcmp` membulatkan bulat di atas 2^53; tepi 2^63, MIN, NaN.
+const BANDING_BULAT_PECAHAN: &str = r#"package main
+fn bandingkan(i: int, f: float) -> int {
+    var k = 0
+    if i == f { k = k + 1 }
+    if i != f { k = k + 2 }
+    if i < f { k = k + 4 }
+    if i <= f { k = k + 8 }
+    if i > f { k = k + 16 }
+    if i >= f { k = k + 32 }
+    if f < i { k = k + 64 }
+    if f <= i { k = k + 128 }
+    if f > i { k = k + 256 }
+    if f >= i { k = k + 512 }
+    if f == i { k = k + 1024 }
+    if f != i { k = k + 2048 }
+    return k
+}
+pub fn main() {
+    let a = 9007199254740993
+    let b = 9007199254740992.0
+    wok(a == b, a != b, a < b, a <= b, a > b, a >= b, b < a, b >= a)
+    wok(9007199254740993 == 9007199254740992.0, 9007199254740993 > 9007199254740992.0, 1 == 1.0, 2 < 2.5, 3 >= 3.0)
+    let n = 0.0 / 0.0
+    wok(a == n, a < n, a >= n, n <= a, -5 < -4.5, -5 > -5.5, 5 <= 5.0)
+    wok([a, 1.5, b, 0, -2.5].sort())
+    wok(match a { 9007199254740992.0 => "cocok", _ => "tidak" })
+    let mx = 9223372036854775807
+    let mn = -9223372036854775807 - 1
+    let is = [a, a - 1, a + 1, mx, mn, 0, -1, 5, -5, 3, mx - 1, mn + 1]
+    let fs = [b, b + 2.0, 9223372036854775808.0, -9223372036854775808.0, n, 0.5, -0.5, 5.0, -4.5, -5.5, 1.0e300, -1.0e300, 0.0, 3.0000000000000004, 9223372036854774784.0]
+    var jumlah = 0
+    for r in 0..200 {
+        for _, i in is {
+            for _, f in fs {
+                jumlah = jumlah + bandingkan(i, f) * (r % 3 + 1)
+            }
+        }
+    }
+    wok(jumlah)
+    for _, i in is { var baris = "" ; for _, f in fs { baris = baris + str(bandingkan(i, f)) + " " } ; wok(baris) }
+}
+"#;
+
+#[test]
+fn bulat_lawan_pecahan_tepat_di_kode_native() {
+    let v = jalankan(BANDING_BULAT_PECAHAN, &["--vm"], &[]);
+    assert!(v.sukses, "{}{}", v.stdout, v.stderr);
+    for env in [&[JIR][..], &[JIR, STRES][..], &[JIR, STRES, ACAK][..], &[][..], &[("JRG_JIT_JIR", "mati")][..]] {
+        let j = jalankan(BANDING_BULAT_PECAHAN, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    sama_dengan_interpreter(BANDING_BULAT_PECAHAN);
+}

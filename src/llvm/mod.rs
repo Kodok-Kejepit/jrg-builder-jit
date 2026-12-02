@@ -46,6 +46,8 @@ pub mod codegen_hof;
 
 /// `jawa::`/`jawir::` — alokasi manual di atas registri berid.
 pub mod codegen_jawa;
+pub mod codegen_ptr;
+pub mod codegen_kanvas;
 pub mod codegen_konversi;
 
 /// Menyimpulkan tipe return fungsi yang tidak beranotasi.
@@ -526,13 +528,19 @@ pub fn ensure_runtime(verbose: bool, target: Option<&str>) -> Result<PathBuf, St
         true
     } else {
         let lib_mtime = std::fs::metadata(&lib).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
-        [
-            manifest.clone(),
-            dir.join("Cargo.lock"),
-            dir.join("src").join("lib.rs"),
-        ]
-        .iter()
-        .any(|input| {
+        // SELURUH `src/` (modul `mini.rs`, `canvas/`, `*_inti.rs`), bukan cuma `lib.rs`: dulu suntingan di modul lain
+        // meninggalkan pustaka basi dan biner `--emit-llvm`/`--emit-wasm` diam-diam memakai kode lama.
+        fn terbaru(d: &Path, kini: &mut SystemTime) {
+            let Ok(isi) = std::fs::read_dir(d) else { return };
+            for e in isi.flatten() {
+                let p = e.path();
+                if p.is_dir() { terbaru(&p, kini); continue; }
+                if let Ok(t) = e.metadata().and_then(|m| m.modified()) { if t > *kini { *kini = t; } }
+            }
+        }
+        let mut kini = SystemTime::UNIX_EPOCH;
+        terbaru(&dir.join("src"), &mut kini);
+        kini > lib_mtime || [manifest.clone(), dir.join("Cargo.lock")].iter().any(|input| {
             std::fs::metadata(input)
                 .and_then(|m| m.modified())
                 .unwrap_or(SystemTime::now())

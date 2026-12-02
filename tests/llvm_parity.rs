@@ -865,6 +865,14 @@ include!("bersama/paritas_llvm.rs");
 // ───────────────────────────────────────────
 
 const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
+    // #1304: tipe field tetap — dict bernilai teks tidak bisa mengisi field `int` (acuan menyimpan `"x"`).
+    ("sebar dict berjenis lain ke field struct",
+     "package main\nstruct P { pub a: int, pub b: int = 2 }\npub fn main() { let d = {\"a\": \"x\"}\n wok(P { ...d }) }",
+     "field `a` dari basis sebar bertipe `string`"),
+    // #1300: fungsi di parameter tanpa anotasi dipanggil — dulu "nilai bertipe `<any: ...>` bukan fungsi".
+    ("bawaan HOF lewat parameter tanpa anotasi",
+     "package main\nfn pakai(h, xs) { return h(xs, |x| x * 10) }\nfn m(xs, f) { return arr::map(xs, f) }\npub fn main() { wok(pakai(m, [1, 2])) }",
+     "beri parameternya anotasi `fn(..) -> ..`"),
     // AGI-20261120-14 (#1113): indeks `u64` di luar 64 bit bertanda — ditolak di luar batas (dulu membaca `a[-1]`),
     // tapi kalimatnya menyebut `i64::MAX`, bukan angka aslinya.
     ("indeks u64 raksasa", "package main\npub fn main() {\n let a = [10, 20, 30]\n let b = (9223372036854775807 as u64) * 2 + 1\n wok(a[b])\n}",
@@ -882,17 +890,9 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
     // AGI-20261120-21 (#1089): method warisan atas field yang dibayangi anak dengan tipe lain — celah, disebut sebabnya.
     ("method warisan atas field induk yang dibayangi tipe lain", "package main\nstruct Induk { pub x: int }\nimpl Induk { pub fn baca(self) -> int { self.x + 1 } }\nstruct Anak : Induk { pub x: string }\npub fn main() { wok(Anak { x: \"halo\" }.baca()) }",
      "membayangi field induknya dengan tipe lain"),
-    // AGI-20261120-16 (#1085): `struct Galat` milik program dulu dipakai sebagai tempat rekaman `tangkap` (stack overflow).
-    ("struct Galat milik program bertabrakan dengan rekaman tangkap", "package main\nstruct Galat { kode: int }\npub fn main() {\n let r = tangkap(|| { panik(\"x\") })\n wok(r)\n}",
-     "bertabrakan dengan rekaman `Galat` yang dijawab `tangkap`"),
     // AGI-20261120-06 (#1083): `?` dulu menulis bit `Err` bertipe lain ke tempat `Err` kembalian (SIGSEGV).
     ("? meneruskan Err berjenis lain", "package main\nfn a() -> Result<int, int> { return Err(42) }\nfn b() -> Result<int, string> { let v = a()?\n return Ok(v) }\npub fn main() { wok(b()) }",
      "meneruskan `Err` bertipe `int`, sedangkan fungsi ini mengembalikan `Err` bertipe `string`"),
-    // Larik nilai fungsi berbeda tipe hasil: dulu ditolak tanpa lokasi dengan "string sebagai int" (pembungkus
-    // bawaan dipaksa ke hasil elemen pertama); sekarang di situs pemakai, menyebut tipe fungsinya.
-    ("larik fungsi bawaan berbeda tipe hasil",
-     "package main\npub fn main() {\n let hs = [len, typeof]\n wok(hs[0](\"abc\"))\n}",
-     "`fn(nilai bertag) -> string` sebagai `fn(nilai bertag) -> int`"),
     // `json::merge` struct+dict yang tidak muat di tata letak struct-nya (acuan: struct berfield tambahan/berjenis lain).
     ("json::merge membawa kunci yang bukan field",
      "package main\nstruct P { pub x: int, pub y: int }\npub fn main() { wok(json::merge(dict { z: 2 }, P { x: 1, y: 0 })) }",
@@ -900,10 +900,6 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
     ("json::merge mengganti jenis field",
      "package main\nstruct P { pub x: int, pub y: int }\npub fn main() { wok(json::merge(P { x: 1, y: 0 }, dict { y: \"t\" })) }",
      "kunci `y` di dict bernilai `string`, sedangkan field `P.y` bertipe `int`"),
-    // Fase POTONG-BERTAG (#848): tipe elemennya tidak diketahui dari tag; dulu ditolak saat kompilasi.
-    ("potong: array di dalam nilai bertag",
-     "package main\npub fn main() { let v = len(env::args()) > 99 $ 5 : [1, 2, 3]\n wok(v[0:2]) }",
-     "di dalam nilai bertag belum didukung backend LLVM"),
     // Fase SEBAR-TIPE: dua mesin lain menyimpan `2` di field `string`; di LLVM tipe field tetap.
     ("sebar membawa field berjenis lain dari sasarannya",
      "package main\nstruct A { pub x: int, pub y: string }\nstruct B { pub x: int, pub y: int }\npub fn main() { let b = B { x: 1, y: 2 }\n let a = A { x: 5, ...b }\n wok(a.y) }",
@@ -924,11 +920,6 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
     ("jawa::set: rune disimpan sebagai bilangan",
      "package main\npub fn main() { let p = jawa::alloc(1)\n jawa::set(p, 'a')\n wok(jawa::get(p)) }",
      "cuma menyimpan bilangan bulat, diberi `rune`"),
-    // Dua kotak berisi tuple sama panjang tapi beda tipe elemen: acuan membandingkan per elemen
-    // (`true`); LLVM dulu menjawab `false`, sekarang menolak saat jalan.
-    ("nilai bertag: == dua tuple beda tipe elemen",
-     "package main\npub fn main() { var u = nil\n var v = nil\n u = (1, 2)\n v = (1.0, 2.0)\n wok(u == v) }",
-     "membandingkan dua tuple yang tipe elemennya berbeda di tempat campur tipe belum didukung backend"),
     // Fase UMUM: struct di dalam nilai bertag dibuka sebagai struct LAIN — gagal saat jalan,
     // menyebut kedua tipenya (acuan mengganti tipe variabelnya).
     ("nilai bertag: struct dibuka sebagai struct lain",
@@ -975,21 +966,13 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "tidak muat di `int` backend LLVM"),
     ("literal tidak muat di anotasinya", "package main\npub fn main() { let x: u8 = 300\n wok(x) }",
      "tidak muat di `u8`"),
-    // "var struct/Option/enum tanpa nilai awal, diisi lalu dibaca" dulu di sini — sejak #1153 LLVM menerimanya
-    // kalau terbukti diisi sebelum disebut (`isi_pasti`), kasusnya di `PARITAS_LLVM`. Yang tidak terbukti:
-    ("var tanpa nilai awal, diisi di satu cabang saja", "package main\nstruct D { pub x: int }\npub fn main() { var a: D\n if len(\"ab\") < 5 { a = D { x: 1 } }\n wok(a.x) }",
-     "tidak punya nilai nol"),
+    // "var struct/Option/enum tanpa nilai awal" dulu di sini: diterima LLVM sejak #1153/#1309 (`PARITAS_LLVM`).
     // "extern C: fungsi sebagai argumen" (sampai Fase FUNGSI-JEMBATAN) dan
     // "urutan pada array" (sampai Fase UMUM) dulu di sini.
 
     // "variabel berganti tipe" DULU di sini, dan ia satu-satunya entri di tabel
     // ini yang tidak selalu menolak: `var x = 1; x = 2.5` dikompilasi dan …
 
-        ("channel", r#"package main
-pub fn main() {
-    var c: chan int = make(chan int, 1)
-    wok(1)
-}"#, "chan"),
 
     // "goroutine spawn" dulu di sini; sejak Fase KORUTIN `spawn` jalan sebagai korutin.
 
@@ -1017,6 +1000,20 @@ pub fn main() {
 
 /// `(nama, program, kata-kunci-interpreter, kata-kunci-llvm)`
 const DITOLAK_INTERP_DAN_LLVM: &[(&str, &str, &str, &str)] = &[
+    // AGI-20261202-01: `spawn |x|` atas nama yang belum ada (interpreter dulu menjalankannya dengan `nil`).
+    ("spawn menangkap nama yang belum ada", "package main\npub fn main() {\n    spawn |hantu| { wok(hantu) }\n}\n",
+     "`hantu` belum ada di sini", "`hantu` belum ada di sini"),
+    // AGI-20261201-21: pemeriksa mutabilitas menelusuri `select ... default`, kapasitas `make_chan`, default field.
+    ("let ditugasi di select default", "package main\npub fn main() {\n    let x = 1\n    let ch = make_chan(int)\n    select {\n        case _ := <-ch: {}\n        default: { x = 2 }\n    }\n    wok(x)\n}\n",
+     "tidak bisa ditugasi ulang", "tidak bisa ditugasi ulang"),
+    ("let ditugasi di kapasitas make_chan", "package main\npub fn main() {\n    let x = 1\n    let _ = make_chan(int, { x = 2; 1 })\n    wok(x)\n}\n",
+     "tidak bisa ditugasi ulang", "tidak bisa ditugasi ulang"),
+    ("let modul ditugasi di default field", "package main\nlet Y = 1\nstruct S { pub a: int = { Y = 2; 3 } }\npub fn main() {\n    wok(S {}, Y)\n}\n",
+     "tidak bisa ditugasi ulang", "tidak bisa ditugasi ulang"),
+    // Dulu di `BELUM_DIDUKUNG_LLVM`, padahal ditolak PARSER untuk semua mesin: `make(chan T, n)` bukan JRG
+    // (`Chan::new(n)`), jadi bukan celah backend (#1192).
+    ("make(chan T, n) gaya Go", "package main\npub fn main() {\n    var c: chan int = make(chan int, 1)\n    wok(1)\n}",
+     "`Chan::new(n)`", "`Chan::new(n)`"),
     ("kebuntuan: Future membaca pointer di tengah ptr::update yang menunggunya (AGI-20261120-17)", "fn main() {\n    let p = ptr::new(1)\n    ptr::update(p, |x| { let f = Future::new(|| ptr::get(p)); x + future::await(f) })\n    wok(\"tidak sampai\")\n}\n",
      "kebuntuan: semua goroutine sedang menunggu channel", "kebuntuan: semua goroutine sedang menunggu channel"),
     ("kebuntuan: dua kunci AB-BA (AGI-20261119-44)", "fn main() {\n    let m1 = Mutex::new()\n    let m2 = Mutex::new()\n    let siap = Chan::new(0)\n    m1.lock()\n    spawn { m2.lock(); siap <- true; m1.lock() }\n    <-siap\n    m2.lock()\n    wok(\"tidak sampai\")\n}\n",
@@ -1882,6 +1879,29 @@ fn salinan_json_inti_di_runtime_identik() {
         "runtime/src/kripto_inti.rs berbeda dari src/kripto_inti.rs — salin ulang: cp src/kripto_inti.rs runtime/src/");
     assert!(include_str!("../src/stdlib/regex_inti.rs") == include_str!("../runtime/src/regex_inti.rs"),
         "runtime/src/regex_inti.rs berbeda dari src/stdlib/regex_inti.rs — salin ulang: cp src/stdlib/regex_inti.rs runtime/src/");
+    // `Canvas::` tanpa jembatan: gambar dan kalimat galatnya satu definisi untuk empat mesin.
+    for (asli, salinan, isi_asli, isi_salinan) in [
+        ("src/kompres.rs", "runtime/src/kompres.rs", include_str!("../src/kompres.rs"), include_str!("../runtime/src/kompres.rs")),
+        ("src/saran_inti.rs", "runtime/src/saran_inti.rs", include_str!("../src/saran_inti.rs"), include_str!("../runtime/src/saran_inti.rs")),
+        ("src/canvas/inti.rs", "runtime/src/canvas/inti.rs", include_str!("../src/canvas/inti.rs"), include_str!("../runtime/src/canvas/inti.rs")),
+        ("src/canvas/layan.rs", "runtime/src/canvas/layan.rs", include_str!("../src/canvas/layan.rs"), include_str!("../runtime/src/canvas/layan.rs")),
+        ("src/canvas/lanjut.rs", "runtime/src/canvas/lanjut.rs", include_str!("../src/canvas/lanjut.rs"), include_str!("../runtime/src/canvas/lanjut.rs")),
+        ("src/canvas/pena.rs", "runtime/src/canvas/pena.rs", include_str!("../src/canvas/pena.rs"), include_str!("../runtime/src/canvas/pena.rs")),
+        ("src/canvas/png.rs", "runtime/src/canvas/png.rs", include_str!("../src/canvas/png.rs"), include_str!("../runtime/src/canvas/png.rs")),
+        ("src/canvas/png_baca.rs", "runtime/src/canvas/png_baca.rs", include_str!("../src/canvas/png_baca.rs"), include_str!("../runtime/src/canvas/png_baca.rs")),
+        ("src/nilai_k.rs", "runtime/src/nilai_k.rs", include_str!("../src/nilai_k.rs"), include_str!("../runtime/src/nilai_k.rs")),
+        ("src/kalimat_inti.rs", "runtime/src/kalimat_inti.rs", include_str!("../src/kalimat_inti.rs"), include_str!("../runtime/src/kalimat_inti.rs")),
+        ("src/numerik_inti.rs", "runtime/src/numerik_inti.rs", include_str!("../src/numerik_inti.rs"), include_str!("../runtime/src/numerik_inti.rs")),
+        ("src/teks_inti.rs", "runtime/src/teks_inti.rs", include_str!("../src/teks_inti.rs"), include_str!("../runtime/src/teks_inti.rs")),
+        ("src/gzip_inti.rs", "runtime/src/gzip_inti.rs", include_str!("../src/gzip_inti.rs"), include_str!("../runtime/src/gzip_inti.rs")),
+        ("src/xml_inti.rs", "runtime/src/xml_inti.rs", include_str!("../src/xml_inti.rs"), include_str!("../runtime/src/xml_inti.rs")),
+        ("src/url_inti.rs", "runtime/src/url_inti.rs", include_str!("../src/url_inti.rs"), include_str!("../runtime/src/url_inti.rs")),
+        ("src/toml_inti.rs", "runtime/src/toml_inti.rs", include_str!("../src/toml_inti.rs"), include_str!("../runtime/src/toml_inti.rs")),
+        ("src/form_inti.rs", "runtime/src/form_inti.rs", include_str!("../src/form_inti.rs"), include_str!("../runtime/src/form_inti.rs")),
+        ("src/semver_inti.rs", "runtime/src/semver_inti.rs", include_str!("../src/semver_inti.rs"), include_str!("../runtime/src/semver_inti.rs")),
+    ] {
+        assert!(isi_asli == isi_salinan, "{} berbeda dari {} — salin ulang: cp {} {}", salinan, asli, asli, salinan);
+    }
 }
 
 #[test]
@@ -2322,4 +2342,26 @@ fn arena_dipulihkan_tiap_putaran() {
         "tanpa pemulihan arena program ini seharusnya melewati 64 MiB (puncaknya ±95 MB) — instrumennya tidak membuktikan apa-apa:\n{}",
         String::from_utf8_lossy(&mati.stderr));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// AGI-20261202-03 (#1347): bulat lawan pecahan dibandingkan TEPAT di atas 2^53. Di luar tabel bersama sampai jalur
+/// native JIT ikut (surat Agus 20261202-1300); jawabannya dipatok, bukan cuma disamakan antarmesin.
+const BANDING_BULAT_PECAHAN: &str = r#"package main
+pub fn main() {
+    let a = 9007199254740993
+    let b = 9007199254740992.0
+    wok(a == b, a != b, a < b, a <= b, a > b, a >= b, b < a, b >= a)
+    wok(9007199254740993 == 9007199254740992.0, 9007199254740993 > 9007199254740992.0, 1 == 1.0, 2 < 2.5, 3 >= 3.0)
+    let n = 0.0 / 0.0
+    wok(a == n, a < n, a >= n, n <= a, -5 < -4.5, -5 > -5.5, 5 <= 5.0)
+    wok([a, 1.5, b, 0, -2.5].sort())
+    wok(match a { 9007199254740992.0 => "cocok", _ => "tidak" })
+}
+"#;
+const BANDING_BULAT_PECAHAN_HARAP: &str = "false true false false true true true false\nfalse true true true true\nfalse false false false true true true\n[-2.5, 0, 1.5, 9007199254740992.0, 9007199254740993]\ntidak";
+
+#[test]
+fn bulat_lawan_pecahan_dibandingkan_tepat_di_llvm() {
+    let h = jalankan_llvm(BANDING_BULAT_PECAHAN);
+    assert!(h.sukses && h.keluaran == BANDING_BULAT_PECAHAN_HARAP, "{}\n{}", h.keluaran, h.galat);
 }

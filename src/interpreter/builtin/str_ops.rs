@@ -2,7 +2,7 @@
 // Dispatch untuk namespace `str::` (format/pad/case/split/join/slice,
 
 use crate::interpreter::{Value, Signal, RuntimeError, EvalResult, Interpreter};
-use crate::interpreter::eval_expr::{bulat_untuk, cacah_untuk};
+use crate::interpreter::eval_expr::{bulat_untuk, cacah_untuk, jumlah_untuk};
 use crate::runtime_err;
 use super::NativeFnKind;
 
@@ -178,7 +178,7 @@ impl Interpreter {
                         "str::pad_left butuh (s, lebar[, isi]) — mau dilebarkan sampai berapa?");
                 }
                 let s  = format!("{}", args[0]);
-                let w  = if args.len() > 1 { cacah_untuk("str::pad_left", &args[1])? } else { 0 };
+                let w  = if args.len() > 1 { jumlah_untuk("str::pad_left", "lebar", &args[1])? } else { 0 };
                 let pc = Self::isi_pad("str::pad_left", args)?;
                 let n  = s.chars().count();
                 if n >= w { return Ok(Value::Str(std::sync::Arc::new(s))); }
@@ -196,7 +196,7 @@ impl Interpreter {
                         "str::pad_right butuh (s, lebar[, isi]) — mau dilebarkan sampai berapa?");
                 }
                 let s  = format!("{}", args[0]);
-                let w  = if args.len() > 1 { cacah_untuk("str::pad_right", &args[1])? } else { 0 };
+                let w  = if args.len() > 1 { jumlah_untuk("str::pad_right", "lebar", &args[1])? } else { 0 };
                 let pc = Self::isi_pad("str::pad_right", args)?;
                 let n  = s.chars().count();
                 if n >= w { return Ok(Value::Str(std::sync::Arc::new(s))); }
@@ -214,7 +214,7 @@ impl Interpreter {
                         "str::center butuh (s, lebar[, isi]) — mau dilebarkan sampai berapa?");
                 }
                 let s  = format!("{}", args[0]);
-                let w  = if args.len() > 1 { cacah_untuk("str::center", &args[1])? } else { 0 };
+                let w  = if args.len() > 1 { jumlah_untuk("str::center", "lebar", &args[1])? } else { 0 };
                 let pc = Self::isi_pad("str::center", args)?;
                 let n  = s.chars().count();
                 if n >= w { return Ok(Value::Str(std::sync::Arc::new(s))); }
@@ -467,7 +467,7 @@ impl Interpreter {
                 // Argumen ketiga adalah PANJANG, bukan indeks akhir. Itu beda
                 // dari `str::slice`, dan bedanya disengaja — keduanya memang
                 // dua fungsi, bukan dua nama untuk satu fungsi.
-                let len = if args.len() > 2 { cacah_untuk("str::substr", &args[2])? } else { n - start };
+                let len = if args.len() > 2 { jumlah_untuk("str::substr", "panjang", &args[2])? } else { n - start };
                 let end = start.saturating_add(len).min(n);
                 Ok(Value::teks(crate::interpreter::potong_karakter(&t, n, start, end)))
             }

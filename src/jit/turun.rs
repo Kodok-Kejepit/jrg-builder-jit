@@ -923,6 +923,43 @@ fn ke_f64(b: &mut FunctionBuilder, v: Value, j: Jenis) -> Value {
     else { b.ins().fcvt_from_sint(types::F64, v) }
 }
 
+/// `i op f` TEPAT (`interpreter::banding_bulat_pecahan`): `i as f64` membulatkan tapi monoton, jadi cuma hasil
+/// sama yang diputuskan ulang sebagai bulat (2^63 tidak muat `i64`, selalu lebih besar). NaN: cuma `!=` benar.
+pub(crate) fn banding_bulat_pecahan(b: &mut FunctionBuilder, i: Value, f: Value, cc: FloatCC) -> Value {
+    let fi = b.ins().fcvt_from_sint(types::F64, i);
+    let (lt, gt, eq) = (b.ins().fcmp(FloatCC::LessThan, fi, f), b.ins().fcmp(FloatCC::GreaterThan, fi, f), b.ins().fcmp(FloatCC::Equal, fi, f));
+    let k = b.ins().fcvt_to_sint_sat(types::I64, f);
+    let batas = b.ins().f64const(9223372036854775808.0);
+    let besar = b.ins().fcmp(FloatCC::GreaterThanOrEqual, f, batas);
+    let ilt = b.ins().icmp(IntCC::SignedLessThan, i, k);
+    let ilt = b.ins().bor(ilt, besar);
+    let igt = b.ins().icmp(IntCC::SignedGreaterThan, i, k);
+    let kecil = b.ins().bxor_imm_u(besar, 1);
+    let igt = b.ins().band(igt, kecil);
+    let (a, c) = (b.ins().band(eq, ilt), b.ins().band(eq, igt));
+    let (kurang, lebih) = (b.ins().bor(lt, a), b.ins().bor(gt, c));
+    let beda = b.ins().bor(ilt, igt);
+    let beda = b.ins().bxor_imm_u(beda, 1);
+    let sama = b.ins().band(eq, beda);
+    match cc {
+        FloatCC::LessThan => kurang,
+        FloatCC::LessThanOrEqual => b.ins().bor(kurang, sama),
+        FloatCC::GreaterThan => lebih,
+        FloatCC::GreaterThanOrEqual => b.ins().bor(lebih, sama),
+        FloatCC::Equal => sama,
+        _ => b.ins().bxor_imm_u(sama, 1),
+    }
+}
+
+/// `x op y` jadi `y op' x`.
+pub(crate) fn balik_banding(cc: FloatCC) -> FloatCC {
+    match cc {
+        FloatCC::LessThan => FloatCC::GreaterThan, FloatCC::LessThanOrEqual => FloatCC::GreaterThanOrEqual,
+        FloatCC::GreaterThan => FloatCC::LessThan, FloatCC::GreaterThanOrEqual => FloatCC::LessThanOrEqual,
+        c => c,
+    }
+}
+
 fn dari_f64(b: &mut FunctionBuilder, f: Value) -> Value {
     b.ins().bitcast(types::I64, MemFlagsData::new(), f)
 }
@@ -2110,11 +2147,12 @@ pub fn turunkan(
                     OpCode::Eq => FloatCC::Equal,
                     _ => FloatCC::NotEqual,
                 };
-                let x = atas(&mut b, 2);
-                let x = ke_f64(&mut b, x, s[t - 2]);
-                let y = atas(&mut b, 1);
-                let y = ke_f64(&mut b, y, s[t - 1]);
-                let c = b.ins().fcmp(cc, x, y);
+                let (x, y) = (atas(&mut b, 2), atas(&mut b, 1));
+                let c = match (s[t - 2] == Jenis::Pecahan, s[t - 1] == Jenis::Pecahan) {
+                    (true, true) => { let (x, y) = (ke_f64(&mut b, x, Jenis::Pecahan), ke_f64(&mut b, y, Jenis::Pecahan)); b.ins().fcmp(cc, x, y) }
+                    (false, _) => { let y = ke_f64(&mut b, y, Jenis::Pecahan); banding_bulat_pecahan(&mut b, x, y, cc) }
+                    (true, false) => { let x = ke_f64(&mut b, x, Jenis::Pecahan); banding_bulat_pecahan(&mut b, y, x, balik_banding(cc)) }
+                };
                 let v = b.ins().uextend(types::I64, c);
                 b.def_var(var[t - 2], v);
             }

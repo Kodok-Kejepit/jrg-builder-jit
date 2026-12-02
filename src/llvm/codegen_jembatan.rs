@@ -9,6 +9,11 @@ use super::types::*;
 
 /// Kunci penanda di dict yang membawa struct milik program menyeberang (tidak bisa ditulis di JRG).
 pub const TANDA_STRUCT: &str = "\u{1}struct";
+/// Field privat sebuah struct (dipisah koma): registri privasi jembatan kosong, jadi `dok::render` dkk. dulu
+/// membaca field privat dari biner `--emit-llvm` (AGI-20261119-40, #1193).
+pub const TANDA_PRIVAT: &str = "\u{1}privat";
+/// Tag kotak dict bertanda (lihat `tandai_dict`), sama dengan `TAG_BERTANDA` di `jembatan/src/lib.rs`.
+pub const TAG_DICT_BERTANDA: i32 = 12;
 /// Penanda tuple milik program yang menyeberang sebagai dict berkunci `0`, `1`, ….
 pub const TANDA_TUPLE: &str = "\u{1}tuple";
 /// Penanda enum milik program: nama tipe, nama varian, dan muatannya (bentuk muatan VM).
@@ -37,7 +42,7 @@ pub(crate) fn mengandung_buram(t: &JrgType) -> bool {
 /// Namespace yang dilayani jembatan. `fs` di sini cuma mengisi celah: penurun aslinya (lewat C)
 /// dicoba lebih dulu. `jawa::`/`jawir::` TIDAK: registry-nya milik runtime biner ini, bukan `jrgc`.
 const NS_JEMBATAN: &[&str] = &["dok", "crypto", "re", "regex", "http", "ptr", "proses", "term", "wokwok", "suara",
-    "canvas", "Canvas", "fs", "py", "js", "php", "lua", "zip", "xml", "jwt", "gzip", "tar", "url", "toml", "semver"];
+    "fs", "py", "js", "php", "lua", "zip", "xml", "jwt", "gzip", "tar", "url", "toml", "semver"];
 
 /// Apakah builtin namespace `ns` dilayani jembatan (hasilnya nilai bertag)?
 pub(crate) fn ns_jembatan(ns: &str) -> bool { NS_JEMBATAN.contains(&ns) }
@@ -89,7 +94,15 @@ impl Codegen {
 
     pub(crate) fn panggil_jembatan(&mut self, nama: &str, awalan: Option<(&str, &str)>, bentuk: Option<String>,
                         args: &[Expr], span: Span) -> Result<Val, String> {
-        if self.jembatan_cadangan { super::JEMBATAN_CADANGAN.store(true, std::sync::atomic::Ordering::Relaxed); }
+        // Yang dilayani jembatan mini runtime (`runtime/src/mini.rs`) cuma butuh pustaka jembatan sebagai cadangan, jadi
+        // kernel `--bebas` menerimanya; hasil berbentuk struct (`stat_linreg`) selalu diserahkan ke jembatan. `::field`
+        // atas dict berkunci itu juga dijawabnya; yang lain (titipan, tuple, kunci hilang) gagal keras saat jalan di kernel.
+        let mini = (crate::numerik_inti::NAMA.contains(&nama) && nama != "dok::stat_linreg")
+            || crate::teks_inti::NAMA.contains(&nama) || crate::semver_inti::NAMA.contains(&nama)
+            || crate::gzip_inti::NAMA.contains(&nama) || crate::xml_inti::NAMA.contains(&nama)
+            || crate::url_inti::NAMA.contains(&nama)
+            || crate::toml_inti::NAMA.contains(&nama) || crate::form_inti::NAMA.contains(&nama) || nama == "dok::json_decode" || nama == "::field";
+        if self.jembatan_cadangan || mini { super::JEMBATAN_CADANGAN.store(true, std::sync::atomic::Ordering::Relaxed); }
         else { super::PAKAI_JEMBATAN.store(true, std::sync::atomic::Ordering::Relaxed); }
         if std::env::var_os("JRGC_LOG_JEMBATAN").is_some() { eprintln!("[jembatan] {}", nama); }
         let geser = usize::from(awalan.is_some());
@@ -115,7 +128,13 @@ impl Codegen {
                 let tempat = self.spill_to_place(&v);
                 let e = self.lokal_sementara(tempat, v.ty.clone(), span);
                 let ex = self.struct_ke_dict(&e, &v.ty, span);
-                self.codegen_expr(&ex, None)?
+                // Struct di field-nya menyeberang sebagai kotak buram, dirakit lewat kait `@jemb.buram.N`.
+                self.pakai_jemb_buram = true;
+                // Seluruh field menyeberang; yang privat disembunyikan builtin-nya lewat `TANDA_PRIVAT`.
+                let ruang = std::mem::replace(&mut self.baca_semua_field, true);
+                let d = self.codegen_expr(&ex, None);
+                self.baca_semua_field = ruang;
+                self.tandai_dict(&d?, span)?
             } else { v };
             let v = super::codegen_any::samakan_dict(&v);
             // Nilai fungsi: menyeberang sebagai kotak fungsi (handler `dok::serve` dititipkan jembatan ke thread biner).
@@ -354,13 +373,42 @@ impl Codegen {
         let Some(layout) = self.types.structs.get(nama) else { return e.clone() };
         let teks = |t: &str| Expr::Literal(LitKind::Str(t.to_string()), span);
         let pasang = |k: Expr, v: Expr| Expr::Array { elems: vec![k, v], span };
-        let mut isi = vec![pasang(teks(TANDA_STRUCT), teks(super::generik::dasar(nama)))];
+        let mut isi = vec![pasang(teks(TANDA_STRUCT), teks(&crate::ruang_tipe::bersih(super::generik::dasar(nama))))];
+        // `field:Pemilik` — pemiliknya struct yang mendeklarasikannya (bisa leluhur), untuk kalimat jembatan mini.
+        let privat: Vec<String> = layout.fields.iter().filter_map(|(f, _)|
+            crate::vm::visibilitas::pemilik_privat(super::generik::dasar(nama), f)
+                .map(|pm| format!("{}:{}", f, crate::ruang_tipe::bersih(&pm)))).collect();
+        if !privat.is_empty() { isi.push(pasang(teks(TANDA_PRIVAT), teks(&privat.join(",")))); }
         for (f, ft) in &layout.fields {
+            let _ = ft;
             let akses = Expr::Field { obj: Box::new(e.clone()), field: f.clone(), span };
-            isi.push(pasang(teks(f), self.struct_ke_dict(&akses, ft, span)));
+            isi.push(pasang(teks(f), akses));
         }
         Expr::Call { func: Box::new(Expr::PathExpr { segments: vec![String::new(), "dict".into(), "from_pairs".into()], span }),
                      args: vec![Expr::Array { elems: isi, span }], span }
+    }
+
+    /// Dict buatan kompilator yang membawa penanda (`TANDA_*`) dikotak bertag 12: jembatan cuma membaca penanda di
+    /// kotak bertag itu, jadi dict pemakai berkunci `"\u{1}struct"` tetap dict (AGI-20261120-10).
+    pub(crate) fn tandai_dict(&mut self, d: &Val, span: Span) -> Result<Val, String> {
+        let d = super::codegen_any::samakan_dict(d);
+        let k = self.kotak_any(&d, span)?;
+        let slot = self.spill_to_place(&k);
+        let (tp, w, a, b) = (self.fresh("jbt."), self.fresh("jbt."), self.fresh("jbt."), self.fresh("jbt."));
+        self.emit(format!("{} = getelementptr %JrgAny, ptr {}, i32 0, i32 0", tp, slot));
+        self.emit(format!("{} = load i32, ptr {}", w, tp));
+        self.emit(format!("{} = and i32 {}, -256", a, w));
+        self.emit(format!("{} = or i32 {}, {}", b, a, TAG_DICT_BERTANDA));
+        self.emit(format!("store i32 {}, ptr {}", b, tp));
+        Ok(self.load_place(&slot, &JrgType::Any))
+    }
+
+    /// `tandai_dict` atas literal dict, sebagai ekspresi yang bisa disisipkan di literal lain.
+    fn dict_bertanda(&mut self, ex: Expr, span: Span) -> Result<Expr, String> {
+        let d = self.codegen_expr(&ex, None)?;
+        let k = self.tandai_dict(&d, span)?;
+        let tempat = self.spill_to_place(&k);
+        Ok(self.lokal_sementara(tempat, JrgType::Any, span))
     }
 
     /// Badan `@jemb.buram.N(ptr) -> %JrgAny`: struct buram ke-N sebagai dict bertanda.
@@ -388,10 +436,13 @@ impl Codegen {
                 _ => self.struct_ke_dict(&e, &t, nol),
             };
             let d = self.codegen_expr(&ex, None)?;
-            let d = super::codegen_any::samakan_dict(&d);
-            self.kotak_any(&d, nol)?
+            self.tandai_dict(&d, nol)?
         } else if let JrgType::Enum(en) = &t {
             self.enum_ke_jembatan(en, &t, nol)?
+        } else if matches!(t, JrgType::Fn(..)) {
+            // Fungsi di dalam nilai bertag (`let g = dok::num_solve; g(|x| ..)`): kotak fungsi seperti argumen langsung.
+            let f = self.load_place("%p", &t);
+            self.kotak_fungsi_jembatan(&f)
         } else {
             // Selain struct: kotaknya dikembalikan apa adanya, jembatan yang menolaknya.
             let kata = super::codegen_any::TAG_BURAM | ((no as i32 + 1) << 8);
@@ -445,18 +496,17 @@ impl Codegen {
                 EnumPayload::Tuple(_) => {
                     let mut d = vec![pasang(teks(TANDA_TUPLE), teks(""))];
                     for (i, x) in nilai.into_iter().enumerate() { d.push(pasang(teks(&i.to_string()), x)); }
-                    Some(dari_pasangan(d))
+                    Some(self.dict_bertanda(dari_pasangan(d), nol)?)
                 }
                 EnumPayload::Struct(fs) => {
                     let mut d = vec![pasang(teks(TANDA_STRUCT), teks(&v.name))];
                     for ((f, _), x) in fs.iter().zip(nilai) { d.push(pasang(teks(f), x)); }
-                    Some(dari_pasangan(d))
+                    Some(self.dict_bertanda(dari_pasangan(d), nol)?)
                 }
             };
             if let Some(m) = muatan { isi.push(pasang(teks(TANDA_ISI), m)); }
             let d = self.codegen_expr(&dari_pasangan(isi), None)?;
-            let d = super::codegen_any::samakan_dict(&d);
-            let k = self.kotak_any(&d, nol)?;
+            let k = self.tandai_dict(&d, nol)?;
             self.emit(format!("store %JrgAny {}, ptr {}", k.text, hasil));
             if !self.is_terminated() { self.terminate(format!("br label %{}", usai)); }
         }
@@ -477,7 +527,20 @@ impl Codegen {
             segments: vec![String::new(), "dict".into(), "from_pairs".into()], span: nol }),
             args: vec![Expr::Array { elems: isi, span: nol }], span: nol };
         let ruang = std::mem::replace(&mut self.baca_semua_field, true);
+        // Pegangan `ptr::`/`jawa::` ditolak seperti acuan, bukan ditulis `{"id":1}`.
+        let pegangan = match &t {
+            JrgType::Struct(n) => n == super::codegen_ptr::LABEL_PTR
+                || (n == "Ptr" && self.types.structs.get("Ptr").and_then(|l| l.field_index("kind")) == Some(1)),
+            _ => false,
+        };
         let k = match &t {
+            _ if pegangan => {
+                self.panik(&crate::interpreter::galat_index::tidak_bisa_jadi_json("Ptr",
+                    "kirim nilai yang ditunjuknya (`ptr::get(p)`), bukan pointernya"));
+                let l = self.fresh_label("json.ptr.");
+                self.start_block(l);
+                Val { text: "zeroinitializer".into(), ty: JrgType::Any }
+            }
             JrgType::Struct(_) | JrgType::Tuple(_) if !matches!(&t, JrgType::Struct(n) if !self.types.structs.contains_key(n)) => {
                 let v = self.load_place("%p", &t);
                 let tempat = self.spill_to_place(&v);
@@ -538,6 +601,8 @@ impl Codegen {
             let mut nilai = Vec::new();
             for (i, ft) in v.payload.field_types().iter().enumerate() {
                 let x = self.get_payload_field("%p", t, &ps, i, ft);
+                // `nil` tak terlukis di dict: dikotakkan, jadi `{"Some":null}` seperti acuan (dulu "tak punya padanan JSON").
+                let x = if matches!(x.ty, JrgType::Nil | JrgType::Unit) { self.kotak_any(&x, nol)? } else { x };
                 let tempat = self.spill_to_place(&x);
                 nilai.push(self.lokal_sementara(tempat, x.ty.clone(), nol));
             }
@@ -593,7 +658,22 @@ impl Codegen {
         let a = self.lokal_sementara(tempat, JrgType::Any, span);
         let pt = self.spill_to_place(&t);
         let b = self.lokal_sementara(pt, JrgType::Str, span);
-        self.panggil_jembatan("::field", None, None, &[a, b], span)
+        // Kalimat acuan kunci hilang kalau isinya dict, dipotong di tempat daftar kuncinya: jembatan mini (kernel
+        // `--bebas`) memakainya, jembatan `jrgc` membaca dua argumen pertama saja.
+        let calon = crate::interpreter::calon_method("dict");
+        let saran = crate::diag::saran_nama_terdekat(field, calon.iter().map(|s| s.as_str()));
+        let utuh = crate::interpreter::pesan_method_tak_ada("dict", field, "\u{0}", saran.as_deref());
+        let (depan, belakang) = utuh.split_once('\u{0}').expect("penanda kunci");
+        // Kelima: struct yang field privatnya boleh dibaca dari method tempat situs ini (AGI-20261201-01).
+        let izin = self.cur_self_ty.as_deref().map(|t| crate::vm::visibilitas::terkait(super::generik::dasar(t))
+            .iter().map(|n| crate::ruang_tipe::bersih(n)).collect::<Vec<_>>().join(",")).unwrap_or_default();
+        let mut semua = vec![a, b];
+        for teks in [depan, belakang, izin.as_str()] {
+            let v = self.intern_string(teks);
+            let pv = self.spill_to_place(&v);
+            semua.push(self.lokal_sementara(pv, JrgType::Str, span));
+        }
+        self.panggil_jembatan("::field", None, None, &semua, span)
     }
 
     /// `x.f = v` atas nilai bertag: aturan `set_field` milik VM atas SALINANnya, lalu ditulis balik.

@@ -1159,9 +1159,15 @@ impl Pembangun<'_> {
                     OpCode::Ge => Banding::Ge, OpCode::Eq => Banding::Eq, _ => Banding::Ne,
                 };
                 let (x, y) = (Self::ambil(isi, t - 2)?, Self::ambil(isi, t - 1)?);
+                let (fx, fy) = (self.j.tipe(x) == Tipe::F, self.j.tipe(y) == Tipe::F);
                 let h = if pecahan(1) || pecahan(2) {
-                    let (x, y) = (self.ke_f(b, x), self.ke_f(b, y));
-                    self.biner(b, Biner::FCmp(c), x, y, None)
+                    // Bulat lawan pecahan dibanding tepat, bukan lewat `KeF` yang membulatkan di atas 2^53.
+                    let balik = |c| match c { Banding::Lt => Banding::Gt, Banding::Le => Banding::Ge, Banding::Gt => Banding::Lt, Banding::Ge => Banding::Le, c => c };
+                    match (fx, fy) {
+                        (false, true) => self.biner(b, Biner::BFCmp(c), x, y, None),
+                        (true, false) => self.biner(b, Biner::BFCmp(balik(c)), y, x, None),
+                        _ => { let (x, y) = (self.ke_f(b, x), self.ke_f(b, y)); self.biner(b, Biner::FCmp(c), x, y, None) }
+                    }
                 } else { self.biner(b, Biner::ICmp(c), x, y, None) };
                 isi.truncate(t - 2);
                 isi.push(Some(h));

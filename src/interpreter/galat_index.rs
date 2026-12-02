@@ -231,6 +231,11 @@ pub fn sebar_field_liar(sasaran: &str, field: &str) -> String {
              dimaksud satu per satu (`nama: sumber.nama`)", field, sasaran)
 }
 
+/// `dict { ...p }` atas pegangan pustaka (`Ptr`, `DokDb`, …): isinya id milik pustaka, bukan data (AGI-20261119-37).
+pub fn sebar_pegangan(tipe: &str) -> String {
+    format!("`dict {{ ...x }}`: `{}` adalah pegangan pustaka, bukan data — sebarkan datanya, bukan handle-nya", tipe)
+}
+
 /// Field pertama (urut abjad) milik basis sebar yang tidak ada di `boleh`.
 pub fn field_sebar_liar<'a>(ada: impl Iterator<Item = &'a String>, boleh: &[String]) -> Option<&'a String> {
     ada.filter(|k| !boleh.contains(k)).min()

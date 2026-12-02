@@ -124,7 +124,7 @@ pub fn periksa(f: &Fungsi) -> Result<(), String> {
                         _ => (Tipe::I, Tipe::I),
                     };
                     tipe(*a, masuk)?;
-                    tipe(*y, masuk)?;
+                    tipe(*y, if matches!(op, Biner::BFCmp(_)) { Tipe::F } else { masuk })?;
                     definisi(*hasil, &mut ada)?;
                     tipe(*hasil, keluar)?;
                 }

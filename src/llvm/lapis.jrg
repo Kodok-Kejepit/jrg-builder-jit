@@ -168,6 +168,22 @@ pub fn arr_fill<T>(v: T, n: int) -> []T {
     return keluar
 }
 
+// Bentuk METHOD tiga nama ini beda urutan dengan namespace-nya: `a.fill(v)` mengganti tiap elemen `a` dengan `v`.
+fn arr_metode__fill<T, U>(a: []T, v: U) -> []U { return arr_fill(v, len(a)) }
+
+fn arr_metode__starts_with<T, U>(a: []T, b: []U) -> bool {
+    if len(b) > len(a) { return false }
+    for i, y in b { if a[i] != y { return false } }
+    return true
+}
+
+fn arr_metode__ends_with<T, U>(a: []T, b: []U) -> bool {
+    if len(b) > len(a) { return false }
+    let m = len(a) - len(b)
+    for i, y in b { if a[m + i] != y { return false } }
+    return true
+}
+
 pub fn arr_rotate<T>(a: []T, n: int) -> []T {
     let p = len(a)
     if p == 0 { return a }
@@ -179,12 +195,12 @@ pub fn arr_rotate<T>(a: []T, n: int) -> []T {
 
 // Jumlah negatif ditolak seperti acuan; dulu diam-diam memutar ke arah lain (AGI-20261119-43).
 pub fn arr_rotate_left<T>(a: []T, n: int = 1) -> []T {
-    if n < 0 { panik("index tidak boleh negatif: " + str(n)) }
+    if n < 0 { panik("arr::rotate_left: jumlah tidak boleh negatif, dapat " + str(n)) }
     return arr_rotate(a, n)
 }
 
 pub fn arr_rotate_right<T>(a: []T, n: int = 1) -> []T {
-    if n < 0 { panik("index tidak boleh negatif: " + str(n)) }
+    if n < 0 { panik("arr::rotate_right: jumlah tidak boleh negatif, dapat " + str(n)) }
     return arr_rotate(a, 0 - n)
 }
 
@@ -412,14 +428,14 @@ fn _isi_pad<I>(nama: string, isi: I) -> string {
     return t
 }
 
-fn _lebar_pad(lebar: int) -> int {
-    if lebar < 0 { panik("index tidak boleh negatif: " + str(lebar)) }
+fn _lebar_pad(nama: string, lebar: int) -> int {
+    if lebar < 0 { panik(nama + ": lebar tidak boleh negatif, dapat " + str(lebar)) }
     return lebar
 }
 
 pub fn str_pad_left<T, I>(v: T, lebar: int, isi: I = " ") -> string {
     let s = str(v)
-    let w = _lebar_pad(lebar)
+    let w = _lebar_pad("str::pad_left", lebar)
     let c = _isi_pad("str::pad_left", isi)
     if len(s) >= w { return s }
     return str::repeat(c, w - len(s)) + s
@@ -427,7 +443,7 @@ pub fn str_pad_left<T, I>(v: T, lebar: int, isi: I = " ") -> string {
 
 pub fn str_pad_right<T, I>(v: T, lebar: int, isi: I = " ") -> string {
     let s = str(v)
-    let w = _lebar_pad(lebar)
+    let w = _lebar_pad("str::pad_right", lebar)
     let c = _isi_pad("str::pad_right", isi)
     if len(s) >= w { return s }
     return s + str::repeat(c, w - len(s))
@@ -435,7 +451,7 @@ pub fn str_pad_right<T, I>(v: T, lebar: int, isi: I = " ") -> string {
 
 pub fn str_center<T, I>(v: T, lebar: int, isi: I = " ") -> string {
     let s = str(v)
-    let w = _lebar_pad(lebar)
+    let w = _lebar_pad("str::center", lebar)
     let c = _isi_pad("str::center", isi)
     if len(s) >= w { return s }
     let total = w - len(s)
@@ -466,7 +482,7 @@ pub fn math_is_finite<A>(x: A) -> bool {
 
 pub fn str_ljust<T, I>(v: T, lebar: int, isi: I = " ") -> string {
     let s = str(v)
-    let w = _lebar_pad(lebar)
+    let w = _lebar_pad("str::pad_right", lebar)
     let c = _isi_pad("str::ljust", isi)
     if len(s) >= w { return s }
     return s + str::repeat(c, w - len(s))
@@ -474,7 +490,7 @@ pub fn str_ljust<T, I>(v: T, lebar: int, isi: I = " ") -> string {
 
 pub fn str_rjust<T, I>(v: T, lebar: int, isi: I = " ") -> string {
     let s = str(v)
-    let w = _lebar_pad(lebar)
+    let w = _lebar_pad("str::pad_left", lebar)
     let c = _isi_pad("str::rjust", isi)
     if len(s) >= w { return s }
     return str::repeat(c, w - len(s)) + s
@@ -518,7 +534,7 @@ pub fn rand_shuffle<T>(a: []T) -> []T {
 }
 
 pub fn rand_sample<T>(a: []T, n: int) -> []T {
-    if n < 0 { panik("index tidak boleh negatif: " + str(n)) }
+    if n < 0 { panik("rand::sample: jumlah tidak boleh negatif, dapat " + str(n)) }
     let acak = rand_shuffle(a)
     if n >= len(acak) { return acak }
     return acak[0:n]
@@ -533,7 +549,7 @@ pub fn str_substr(s: string, mulai: int, panjang: int = 9223372036854775807) -> 
     let tulis = mulai
     if mulai < 0 { mulai = p + mulai }
     if mulai < 0 || mulai > p { panik("str::substr: posisi awal " + str(tulis) + " di luar jangkauan — string ini cuma " + str(p) + " karakter") }
-    if panjang < 0 { panik("index tidak boleh negatif: " + str(panjang)) }
+    if panjang < 0 { panik("str::substr: panjang tidak boleh negatif, dapat " + str(panjang)) }
     if panjang >= p - mulai { return s[mulai:] }
     return s[mulai:mulai + panjang]
 }
@@ -627,27 +643,9 @@ pub fn time_format(ms: int = time_now_ms(), pola: string = "%Y-%m-%d %H:%M:%S") 
 }
 
 
-// Padanan `host::galat_io` untuk nomor errno Linux; kalimatnya harus sama persis.
+// Padanan `host::galat_io` untuk nomor errno Linux; tabelnya `jrg_galat_os` di `primitif.c` (juga dipakai `Canvas::`).
 fn _galat_os(kode: int) -> string {
-    let n = 0 - kode
-    if n == 100000 { return "isinya bukan teks UTF-8 yang sah" }
-    if n == 100002 { return "isinya lebih dari 256 MiB, batas satu bacaan utuh (berkas raksasa atau perangkat tanpa ujung seperti /dev/zero tidak dibaca ke memori)" }
-    if n == 100001 { return "teksnya memuat karakter NUL, yang tidak bisa diserahkan ke sistem operasi" }
-    if n == 2 { return "berkas atau direktorinya tidak ada" }
-    if n == 13 || n == 1 { return "tidak diizinkan (izin aksesnya kurang)" }
-    if n == 17 { return "sudah ada" }
-    if n == 21 { return "itu direktori, bukan berkas" }
-    if n == 20 { return "itu bukan direktori" }
-    if n == 39 { return "direktorinya tidak kosong" }
-    if n == 30 { return "sistem berkasnya cuma bisa dibaca" }
-    if n == 28 { return "penyimpanannya penuh" }
-    if n == 27 { return "berkasnya terlalu besar" }
-    if n == 36 { return "nama berkasnya tidak sah" }
-    if n == 16 { return "sedang dipakai" }
-    if n == 18 { return "asal dan tujuannya di perangkat berbeda" }
-    if n == 12 { return "memorinya habis" }
-    if n == 32 { return "pipanya sudah putus" }
-    return "ditolak sistem operasi (galat nomor " + str(n) + ")"
+    return lapis::os(32, "", "", 0 - kode).1
 }
 
 // Durasi seperti `{}` milik Rust menulisnya: pecahan bulat tanpa `.0`.
@@ -878,11 +876,13 @@ pub fn file_list_dir(path: string) -> Result<[]string, string> {
 // Struct dibaca lewat field-nya seperti acuan: `dict { ...objek }`; cabang `typeof` dilipat saat kompilasi.
 pub fn json_get(objek, kunci: string) {
     if typeof(objek) == "dict" { return dict::get(objek, kunci) }
+    lapis::tolak_privat(objek, kunci)
     return dict::get(dict { ...objek }, kunci)
 }
 
 pub fn json_has(objek, kunci: string) -> bool {
     if typeof(objek) == "dict" { return dict::has(objek, kunci) }
+    lapis::tolak_privat(objek, kunci)
     return dict::has(dict { ...objek }, kunci)
 }
 
@@ -1170,7 +1170,7 @@ pub fn crypto_random_hex<V>(n: V) -> string {
             panik("crypto::random_hex: minta " + str(k) + " elemen sekaligus, batasnya 16777216 — permintaan sebesar itu mematikan prosesnya sebelum sempat menjawab. Cek lagi angkanya")
         }
         let r = lapis::os(28, "", "", k)
-        if r.0 < 0 { panik("crypto::random_hex: sumber acak yang aman tidak bisa dibaca: " + _galat_os(r.0) + " — angka dari jam bisa ditebak, jadi tidak dipakai untuk kripto") }
+        if r.0 < 0 { panik("crypto::random_hex: sumber acak yang aman (`/dev/urandom`) tidak bisa dibaca: " + _galat_os(r.0) + " — angka dari jam bisa ditebak, jadi tidak dipakai untuk kripto") }
         return r.1
     }
     panik("argumen tidak cocok untuk `crypto::random_hex` — dapat (" + typeof(n) + "), bentuk yang diterima: crypto::random_hex(n)")
@@ -1349,7 +1349,7 @@ fn _digit16(k: int) -> int { if k <= 57 { return k - 48 } k - 87 }
 
 fn _acak_kunci(n: int, siapa: string) -> string {
     let r = lapis::os(28, "", "", n)
-    if r.0 < 0 { panik(siapa + ": sumber acak yang aman tidak bisa dibaca: " + _galat_os(r.0) + " — angka dari jam bisa ditebak, jadi tidak dipakai untuk kripto") }
+    if r.0 < 0 { panik(siapa + ": sumber acak yang aman (`/dev/urandom`) tidak bisa dibaca: " + _galat_os(r.0) + " — angka dari jam bisa ditebak, jadi tidak dipakai untuk kripto") }
     r.1
 }
 
