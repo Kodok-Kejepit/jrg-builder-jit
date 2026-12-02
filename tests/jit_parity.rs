@@ -5483,7 +5483,7 @@ fn argumen_teks_dipindah_sama_dengan_vm() {
     sama_dengan_interpreter(ARG_TEKS_PINDAH);
 }
 
-const TEKS_KONST_KIRI: &str = r#"package main
+const TEKS_KONST_KIRI: &str = r##"package main
 
 fn nama(i: int) -> str {
     if i % 2 == 0 { return "genap" }
@@ -5518,7 +5518,7 @@ pub fn main() {
     wok(acc)
     wok(sep + "akhir")
 }
-"#;
+"##;
 
 #[test]
 fn konstanta_teks_maya_sama_dengan_vm() {
