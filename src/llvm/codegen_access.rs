@@ -425,7 +425,10 @@ impl Codegen {
             return Ok(Val { text: "0".into(), ty: JrgType::lebar_mesin() });
         }
         // Dijenuhkan, bukan dipotong: `a[2^64]` dulu membaca `a[0]`, `a[u64::MAX]` membaca `a[-1]` (AGI-20261120-14).
-        Ok(self.jenuh_i64(&iv))
+        let asli = matches!(iv.ty, JrgType::U64 | JrgType::I128 | JrgType::U128).then(|| self.coerce_longgar(&iv, &JrgType::I128));
+        let s = self.jenuh_i64(&iv);
+        if let Some(w) = asli { self.indeks_lebar = Some((s.text.clone(), w.text)); }
+        Ok(s)
     }
 
     // ── places (lvalues) ────────────────────────────────────────────────
@@ -904,13 +907,28 @@ impl Codegen {
         self.terminate_unlikely_true(&bad, &badlbl, &oklbl);
         self.start_block(badlbl);
         let (jp, jl, sp, sl) = self.teks_jenis(jenis);
-        self.ensure_extern(
-            "declare void @jrg_panic_index_oob_jenis(i64, i64, ptr, i64, ptr, i64) cold nounwind noreturn",
-            "jrg_panic_index_oob_jenis",
-        );
-        self.emit(format!(
-            "call void @jrg_panic_index_oob_jenis(i64 {}, i64 {}, ptr {}, i64 {}, ptr {}, i64 {})",
-            iv.text, lenv.text, jp, jl, sp, sl));
+        let lebar = self.indeks_lebar.clone().filter(|(t, _)| *t == iv.text).map(|(_, w)| w);
+        if let Some(w) = lebar {
+            let (lo, hs, hi) = (self.fresh("ixw."), self.fresh("ixw."), self.fresh("ixw."));
+            self.emit(format!("{} = trunc i128 {} to i64", lo, w));
+            self.emit(format!("{} = lshr i128 {}, 64", hs, w));
+            self.emit(format!("{} = trunc i128 {} to i64", hi, hs));
+            self.ensure_extern(
+                "declare void @jrg_panic_index_oob_lebar(i64, i64, i64, ptr, i64, ptr, i64) cold nounwind noreturn",
+                "jrg_panic_index_oob_lebar",
+            );
+            self.emit(format!(
+                "call void @jrg_panic_index_oob_lebar(i64 {}, i64 {}, i64 {}, ptr {}, i64 {}, ptr {}, i64 {})",
+                lo, hi, lenv.text, jp, jl, sp, sl));
+        } else {
+            self.ensure_extern(
+                "declare void @jrg_panic_index_oob_jenis(i64, i64, ptr, i64, ptr, i64) cold nounwind noreturn",
+                "jrg_panic_index_oob_jenis",
+            );
+            self.emit(format!(
+                "call void @jrg_panic_index_oob_jenis(i64 {}, i64 {}, ptr {}, i64 {}, ptr {}, i64 {})",
+                iv.text, lenv.text, jp, jl, sp, sl));
+        }
         self.terminate("unreachable".to_string());
         self.start_block(oklbl);
         return Val { text: ix_norm, ty: JrgType::lebar_mesin() };

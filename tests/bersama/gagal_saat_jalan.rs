@@ -285,6 +285,11 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
      "sebelum", "range: argumen ke-2 butuh bilangan bulat, dapat pecahan `2.5`"),
     ("future::timeout dengan batas pecahan", "package main\npub fn main() { let f = Future::new(|| 1)\n wok(\"sebelum\")\n wok(future::timeout(f, 2.5)) }",
      "sebelum", "future::timeout: argumen 2 harus int >= 0 (milidetik), dapat `float`"),
+    // AGI-20261120-14 lanjutan (fase 6b): kalimat luar batas LLVM dulu menyebut `i64::MAX`, bukan angka yang ditulis.
+    ("indeks u64 di luar 64 bit bertanda", "package main\npub fn main() {\n let a = [10, 20, 30]\n let b: u64 = 18446744073709551615\n wok(\"sebelum\")\n wok(a[b])\n}",
+     "sebelum", "index [18446744073709551615] di luar batas"),
+    ("indeks i128 di bawah 64 bit bertanda", "package main\npub fn main() {\n let s = \"abc\"\n let b: i128 = -18446744073709551617\n wok(\"sebelum\")\n wok(s[b])\n}",
+     "sebelum", "index [-18446744073709551617] di luar batas"),
     // AGI-20261203-12: LLVM dulu tanpa batas elemen, dan kapasitas `u64`/`i128` dipotong ke 64 bit bawahnya (jadi `1`).
     ("Chan::new di atas batas elemen", "package main\npub fn main() { let n = 20000000\n wok(\"sebelum\")\n let c = Chan::new(n)\n wok(c.cap()) }",
      "sebelum", "Chan::new: minta 20000000 elemen sekaligus, batasnya 16777216"),

@@ -235,6 +235,9 @@ pub struct Codegen {
     pub(crate) catatan_bayang: Option<String>,
     /// Menyala selama `coerce_longgar`: jenis boleh berganti.
     pub(crate) koersi_longgar: bool,
+    /// Indeks lebar (`u64`/`i128`) yang dijenuhkan `indeks_bulat`: (register jenuh, nilai asli `i128`) untuk kalimat
+    /// luar batasnya — dulu kalimatnya menyebut `i64::MAX`, bukan angka yang ditulis.
+    pub(crate) indeks_lebar: Option<(String, String)>,
     /// `var` tingkat modul yang dideklarasikan `[]` dan tipe elemennya TIDAK bisa
     /// disimpulkan dari program.
     pub(crate) var_kosong_tak_tersimpulkan: Vec<String>,
@@ -425,6 +428,7 @@ impl Codegen {
             catatan_koersi: None,
             catatan_bayang: None,
             koersi_longgar: false,
+            indeks_lebar: None,
             var_kosong_tak_tersimpulkan: Vec::new(),
             fn_bersarang: Vec::new(),
             fn_bersarang_ke: 0,

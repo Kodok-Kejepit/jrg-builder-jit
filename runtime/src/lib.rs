@@ -1534,6 +1534,32 @@ pub extern "C" fn jrg_panic_index_oob_jenis(
     mati()
 }
 
+/// Indeks `u64`/`i128` di luar 64 bit bertanda: kalimat `jrg_panic_index_oob_jenis` dengan angka yang ditulis, bukan
+/// hasil penjenuhannya (`lo`/`hi` = 64 bit bawah dan atas nilai `i128`-nya).
+#[no_mangle]
+pub extern "C" fn jrg_panic_index_oob_lebar(
+    lo: i64, hi: i64, len: i64,
+    jenis_ptr: *const u8, jenis_len: i64,
+    satuan_ptr: *const u8, satuan_len: i64,
+) -> ! {
+    let idx = ((hi as i128) << 64) | (lo as u64 as i128);
+    let jenis = unsafe { borrow_str(jenis_ptr, jenis_len) };
+    let satuan = unsafe { borrow_str(satuan_ptr, satuan_len) };
+    flush_stdout();
+    if len == 0 {
+        eprint_line(format_args!(
+            "index [{}] di luar batas — {} ini kosong (0 {}), jadi belum ada index yang valid",
+            idx, jenis, satuan
+        ));
+    } else {
+        eprint_line(format_args!(
+            "index [{}] di luar batas — {} ini isinya {} {} (index valid: 0..{}, atau -1..-{} kalau mau hitung dari belakang)",
+            idx, jenis, len, satuan, len - 1, len
+        ));
+    }
+    mati()
+}
+
 #[no_mangle]
 pub extern "C" fn jrg_panic_slice_oob(lo: i64, hi: i64, len: i64) -> ! {
     flush_stdout();
