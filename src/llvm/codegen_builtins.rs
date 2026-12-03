@@ -1195,6 +1195,9 @@ impl Codegen {
             self.emit(format!("{} = select i1 {}, %JrgAny {}, %JrgAny {}", r, cmp, ka.text, kb.text));
             return Ok(Val { text: r, ty: JrgType::Any });
         }
+        // Dua bulat berbeda tipe (`uint` lawan `int`): dibanding di tipe yang memuat keduanya, seperti operator biner;
+        // dulu `b` dipaksa ke tipe `a`, jadi `math::min(u64::MAX, -1)` membaca `-1` sebagai `u64`.
+        let a = match Self::int_bersama(&a.ty, &b.ty) { Some(t) => self.coerce(&a, &t), None => a };
         let b = self.coerce(&b, &a.ty);
         if a.ty.is_float() {
             let pred = if want_min { "olt" } else { "ogt" };

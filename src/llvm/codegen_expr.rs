@@ -342,7 +342,11 @@ impl Codegen {
         let angka_ke_non = matches!(op, BinaryOp::Eq | BinaryOp::Ne)
             && tipe_bawaan_ekspresi(e).is_some()
             && matches!(lawan, JrgType::Bool | JrgType::Rune);
-        if is_malleable_literal(e) && punya_hint && !angka_ke_non
+        // Literal negatif tidak ikut lawan tak bertanda (`a > -1` atas `uint`): koersi longgar membaca `-1` sebagai
+        // 18446744073709551615; sebagai `int` ia dibanding di lebar bersama dan jawabannya tepat.
+        let negatif_ke_tak_bertanda = matches!(e, Expr::Unary { op: UnaryOp::Neg, .. })
+            && lawan.is_int() && !lawan.is_signed_int();
+        if is_malleable_literal(e) && punya_hint && !angka_ke_non && !negatif_ke_tak_bertanda
             && skalar(&v.ty) && skalar(lawan) && boleh_ikut(&v.ty, lawan)
         {
             self.coerce_longgar(&v, lawan)

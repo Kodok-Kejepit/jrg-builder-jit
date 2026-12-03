@@ -5367,6 +5367,8 @@ pub fn main() {
     let a: uint = 5
     let b: uint = 18446744073709551615
     wok(a > -1, a == -1, -1 < a, b > -9223372036854775808, b != -1)
+    let n = -1
+    wok(math::min(b, n), math::max(n, b), math::min(a, 7), b == n, b > n)
 }
 "#),
     ("future::timeout bertenggat raksasa tidak membungkus (AGI-20261203-11)", r#"
