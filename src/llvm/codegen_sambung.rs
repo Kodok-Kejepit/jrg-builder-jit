@@ -1,4 +1,4 @@
-// src/llvm/codegen_sambung.rs — `a + b + c + ..` atas teks dalam satu alokasi (`jrg_str_concat_n`).
+// src/llvm/codegen_sambung.rs — `a + b + c + ..` atas teks dalam satu alokasi, ditulis langsung di IR.
 // Dulu tiap `+` menyalin hasil sementaranya, dan `str(x)` di tengah rantai membuat teks sementara lagi;
 // operandnya tetap dievaluasi kiri ke kanan, sama dengan bentuk berpasangan.
 
@@ -61,40 +61,92 @@ impl Codegen {
     }
 
     fn sambung_teks(&mut self, bagian: &[Bagian], _span: Span) -> Result<Val, String> {
-        let n = bagian.len();
-        let tabel = self.alloca_raw("sbn.", &format!("[{} x {{ i64, ptr, i64 }}]", n), Some(8));
-        for (i, b) in bagian.iter().enumerate() {
-            let (jenis, p, x) = match b {
+        // Operand dievaluasi kiri ke kanan dulu; tiap bagian jadi (bulat?, ptr, panjang-atau-nilai).
+        let mut isi: Vec<(bool, String, String)> = Vec::with_capacity(bagian.len());
+        for b in bagian {
+            isi.push(match b {
                 Bagian::Teks(e) => {
                     let v = self.codegen_expr(e, Some(&JrgType::Str))?;
                     if v.ty != JrgType::Str { return Err(format!("sambung teks: operand bertipe `{}`", v.ty.display_name())); }
                     let (p, l) = self.split_str(&v);
-                    (0, p, l)
+                    (false, p, l)
                 }
                 Bagian::IsiStr(e) => {
                     let v = self.codegen_expr(e, None)?;
-                    if v.ty == JrgType::int_bawaan() { (1, "null".to_string(), v.text) } else {
+                    if v.ty == JrgType::int_bawaan() { (true, String::new(), v.text) } else {
                         let t = self.do_cast(&v, &JrgType::Str, e.span())?;
                         let (p, l) = self.split_str(&t);
-                        (0, p, l)
+                        (false, p, l)
                     }
                 }
                 Bagian::Bulat(e) => {
                     let v = self.codegen_expr(e, Some(&JrgType::int_bawaan()))?;
                     if v.ty != JrgType::int_bawaan() { return Err(format!("sambung teks: operand bertipe `{}`", v.ty.display_name())); }
-                    (1, "null".to_string(), v.text)
+                    (true, String::new(), v.text)
                 }
-            };
-            for (k, (t, isi)) in [("i64", jenis.to_string()), ("ptr", p), ("i64", x)].into_iter().enumerate() {
-                let g = self.fresh("sbg.");
-                self.emit(format!("{} = getelementptr [{} x {{ i64, ptr, i64 }}], ptr {}, i64 0, i64 {}, i32 {}", g, n, tabel, i, k));
-                self.emit(format!("store {} {}, ptr {}", t, isi, g));
-            }
+            });
         }
-        self.ensure_extern("declare void @jrg_str_concat_n(ptr, i64, ptr, ptr)", "jrg_str_concat_n");
+        self.pastikan_tulis_bulat();
+        self.ensure_extern("declare ptr @jrg_alloc(i64, i64)", "jrg_alloc");
+        self.ensure_extern("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)", "llvm.memcpy.p0.p0.i64");
+        self.ensure_extern("declare i1 @jrg_arena_perpanjang(ptr, i64, i64)", "jrg_arena_perpanjang");
+        let mut panjang = Vec::with_capacity(isi.len());
+        let mut total = "0".to_string();
+        for (bulat, _, x) in &isi {
+            let l = if *bulat {
+                let l = self.fresh("sbw.");
+                self.emit(format!("{} = call i64 @jrg.lebar_bulat(i64 {})", l, x));
+                l
+            } else { x.clone() };
+            let t = self.fresh("sbt.");
+            self.emit(format!("{} = add i64 {}, {}", t, total, l));
+            total = t;
+            panjang.push(l);
+        }
+        // Teks pertama yang berakhir di kursor arena diperpanjang di tempat (rantai `s = s + ..`); selain itu satu alokasi.
+        let (dasar, mulai) = if !isi[0].0 {
+            let tambah = self.fresh("sbx.");
+            self.emit(format!("{} = sub i64 {}, {}", tambah, total, panjang[0]));
+            let ok = self.fresh("sbo.");
+            self.emit(format!("{} = call i1 @jrg_arena_perpanjang(ptr {}, i64 {}, i64 {})", ok, isi[0].1, panjang[0], tambah));
+            let (ya, baru, usai) = (self.fresh_label("sb.tempat."), self.fresh_label("sb.baru."), self.fresh_label("sb.tulis."));
+            self.terminate(format!("br i1 {}, label %{}, label %{}", ok, ya, baru));
+            self.start_block(ya.clone());
+            self.terminate(format!("br label %{}", usai));
+            self.start_block(baru.clone());
+            let o = self.fresh("sba.");
+            self.emit(format!("{} = call ptr @jrg_alloc(i64 {}, i64 1)", o, total));
+            self.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {}, ptr {}, i64 {}, i1 false)", o, isi[0].1, panjang[0]));
+            self.terminate(format!("br label %{}", usai));
+            self.start_block(usai);
+            let d = self.fresh("sbd.");
+            self.emit(format!("{} = phi ptr [ {}, %{} ], [ {}, %{} ]", d, isi[0].1, ya, o, baru));
+            (d, 1)
+        } else {
+            let o = self.fresh("sba.");
+            self.emit(format!("{} = call ptr @jrg_alloc(i64 {}, i64 1)", o, total));
+            (o, 0)
+        };
+        let mut off = if mulai == 1 { panjang[0].clone() } else { "0".to_string() };
+        for i in mulai..isi.len() {
+            let (bulat, p, x) = isi[i].clone();
+            let ke = self.fresh("sbk.");
+            self.emit(format!("{} = getelementptr i8, ptr {}, i64 {}", ke, dasar, off));
+            if bulat {
+                let ujung = self.fresh("sbu.");
+                self.emit(format!("{} = getelementptr i8, ptr {}, i64 {}", ujung, ke, panjang[i]));
+                self.emit(format!("call void @jrg.tulis_bulat(i64 {}, ptr {})", x, ujung));
+            } else {
+                self.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {}, ptr {}, i64 {}, i1 false)", ke, p, x));
+            }
+            let o2 = self.fresh("sbf.");
+            self.emit(format!("{} = add i64 {}, {}", o2, off, panjang[i]));
+            off = o2;
+        }
         let outp = self.alloca_raw("sbp.", "ptr", None);
         let outl = self.alloca_raw("sbl.", "i64", None);
-        self.emit(format!("call void @jrg_str_concat_n(ptr {}, i64 {}, ptr {}, ptr {})", tabel, n, outp, outl));
+        self.emit(format!("store ptr {}, ptr {}", dasar, outp));
+        self.emit(format!("store i64 {}, ptr {}", total, outl));
         self.join_str(&outp, &outl)
     }
 }

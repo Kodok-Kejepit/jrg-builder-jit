@@ -288,6 +288,12 @@ unsafe fn arena_perpanjang(ptr: *const u8, len: usize, tambahan: usize) -> bool 
     true
 }
 
+/// `arena_perpanjang` untuk IR (sambungan teks `codegen_sambung`): 1 kalau `ptr..ptr+len` diperpanjang di tempat.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_arena_perpanjang(ptr: *const u8, len: i64, tambahan: i64) -> bool {
+    len > 0 && tambahan >= 0 && arena_perpanjang(ptr, len as usize, tambahan as usize)
+}
+
 struct BumpAllocator;
 
 impl BumpAllocator {

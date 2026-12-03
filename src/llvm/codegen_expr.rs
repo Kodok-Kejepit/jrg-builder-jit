@@ -1974,11 +1974,42 @@ runtime:\n  %r = call i64 @jrg_ipow_i64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
         Err(format!("cast dari `{}` ke `{}` tidak didukung", v.ty.display_name(), target.display_name()))
     }
 
+    /// `@jrg.lebar_bulat(v)`: jumlah karakter `str(v)` (tanda ikut) lewat perbandingan pangkat sepuluh, tanpa bagi;
+    /// `@jrg.tulis_bulat(v, ujung)`: tulis `str(v)` mundur dari `ujung`, dua digit sekali dari tabel "00".."99".
+    pub(crate) fn pastikan_tulis_bulat(&mut self) {
+        if !self.declared_externs.insert("jrg.tulis_bulat".to_string()) { return; }
+        self.tambah_definisi(format!("@jrg.tulis_bulat.dg = private unnamed_addr constant [200 x i8] c\"{}\", align 2\n\
+define internal i64 @jrg.lebar_bulat(i64 %v) nounwind readnone {{\n\
+entry:\n  %neg = icmp slt i64 %v, 0\n  %nv = sub i64 0, %v\n  %u = select i1 %neg, i64 %nv, i64 %v\n  br label %k\n\
+k:\n  %n = phi i64 [1, %entry], [%n1, %lanjut]\n  %p = phi i64 [10, %entry], [%p1, %lanjut]\n\
+  %lebih = icmp uge i64 %u, %p\n  %muat = icmp ult i64 %n, 19\n  %terus = and i1 %lebih, %muat\n\
+  br i1 %terus, label %lanjut, label %selesai\n\
+lanjut:\n  %n1 = add i64 %n, 1\n  %p1 = mul i64 %p, 10\n  br label %k\n\
+selesai:\n  %t = zext i1 %neg to i64\n  %r = add i64 %n, %t\n  ret i64 %r\n}}\n\
+define internal void @jrg.tulis_bulat(i64 %v, ptr %ujung) nounwind {{\n\
+entry:\n  %neg = icmp slt i64 %v, 0\n  %nv = sub i64 0, %v\n  %u = select i1 %neg, i64 %nv, i64 %v\n\
+  %besar0 = icmp uge i64 %u, 100\n  br i1 %besar0, label %dua, label %sisa\n\
+dua:\n  %x = phi i64 [%u, %entry], [%q, %dua]\n  %i = phi ptr [%ujung, %entry], [%i1, %dua]\n\
+  %q = udiv i64 %x, 100\n  %m = mul i64 %q, 100\n  %r = sub i64 %x, %m\n  %r2 = shl i64 %r, 1\n\
+  %ts = getelementptr inbounds i8, ptr @jrg.tulis_bulat.dg, i64 %r2\n  %pasang = load i16, ptr %ts, align 1\n\
+  %i1 = getelementptr i8, ptr %i, i64 -2\n  store i16 %pasang, ptr %i1, align 1\n\
+  %lagi = icmp uge i64 %q, 100\n  br i1 %lagi, label %dua, label %sisa\n\
+sisa:\n  %y = phi i64 [%u, %entry], [%q, %dua]\n  %j = phi ptr [%ujung, %entry], [%i1, %dua]\n\
+  %dua_digit = icmp uge i64 %y, 10\n  br i1 %dua_digit, label %akhir2, label %akhir1\n\
+akhir2:\n  %y2 = shl i64 %y, 1\n  %ts2 = getelementptr inbounds i8, ptr @jrg.tulis_bulat.dg, i64 %y2\n\
+  %ps2 = load i16, ptr %ts2, align 1\n  %j2 = getelementptr i8, ptr %j, i64 -2\n  store i16 %ps2, ptr %j2, align 1\n\
+  br label %tanda\n\
+akhir1:\n  %y8 = trunc i64 %y to i8\n  %c = add i8 %y8, 48\n  %j1 = getelementptr i8, ptr %j, i64 -1\n\
+  store i8 %c, ptr %j1\n  br label %tanda\n\
+tanda:\n  %k = phi ptr [%j2, %akhir2], [%j1, %akhir1]\n  br i1 %neg, label %minus, label %usai\n\
+minus:\n  %k2 = getelementptr i8, ptr %k, i64 -1\n  store i8 45, ptr %k2\n  br label %usai\n\
+usai:\n  ret void\n}}\n", TABEL_DIGIT));
+    }
+
     /// `@jrg_i64_teks`: bulat bertanda ke teks desimal di IR — digit ditulis dari belakang ke penyangga 20 byte di stack,
     /// lalu satu `jrg_alloc` seukuran hasil (padanan `jrg_i64_to_str` tanpa mesin `fmt`). Nama `jrg_` membuat `emit`
     /// tetap memasang situs sebelum panggilannya, seperti dulu.
     fn pastikan_i64_teks(&mut self) {
-        const TABEL_DIGIT: &str = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
         if !self.declared_externs.insert("jrg_i64_teks".to_string()) { return; }
         self.ensure_extern("declare ptr @jrg_alloc(i64, i64)", "jrg_alloc");
         self.ensure_extern("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)", "llvm.memcpy.p0.p0.i64");
@@ -2182,3 +2213,6 @@ impl Codegen {
         self.start_block(l_ok);
     }
 }
+
+/// Tabel "00".."99" untuk penulis bulat di IR (`@jrg_i64_teks`, `@jrg.tulis_bulat`).
+const TABEL_DIGIT: &str = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";

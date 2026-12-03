@@ -6683,4 +6683,30 @@ pub fn main() {
     wok(len(b), b.replace("aaaa", "x"))
 }
 "#),
+    // Langkah 5f int bawaan: rantai sambungan teks di IR (lebar bulat tanpa bagi, arena diperpanjang di tempat).
+    ("sambungan teks di IR, bulat tepi dan rantai berulang", r#"package main
+pub fn main() {
+    let angka = [0, 1, -1, 9, 10, -10, 99, 100, -100, 999, 1000, 123456789, -987654321, 999999999999999999, 1000000000000000000, -1000000000000000000, 9223372036854775807, -9223372036854775807 - 1]
+    for _, a in angka {
+        let t = "[" + str(a) + "|" + str(a / 7) + "]"
+        wok(t, len(t))
+    }
+    var p = 1
+    for i in 0..19 {
+        wok("p" + str(p) + ":" + str(p - 1) + ":" + str(0 - p))
+        if i < 18 { p = p * 10 }
+    }
+    var s = ""
+    for i in 0..40 { s = s + "é" + str(i - 20) + "," }
+    wok(s, len(s))
+    let kosong = ""
+    wok(kosong + "" + str(5) + kosong + "漢字" + "")
+    wok(str(42) + "a" + str(-7))
+    let n = 77
+    wok(str(n % 10) + str(n) + "x" + n)
+    var u = "awal"
+    for i in 0..5 { u = u + "-" + str(i * 1111) + "+" + u }
+    wok(len(u), u.substr(0, 40))
+}
+"#),
 ];
