@@ -1219,10 +1219,9 @@ impl Codegen {
         n
     }
 
-    /// `@jrg.hitung_karakter(s, l)`: jumlah karakter teks UTF-8 sah = bita dikurangi bita lanjutan (`10xxxxxx`),
-    /// delapan bita sekali (`x & ~(x << 1) & 0x80..80`, dijumlah lewat kali `0x0101..01` — `ctpop` tanpa POPCNT mahal; sisa < 8 lewat satu muatan yang bertumpang dengan
-    /// blok terakhir), lalu mengisi memo global seperti `jrg_str_char_count`. `noinline`: disisipkan, ia menggemukkan loop
-    /// pemanggil (`mixed_report` +5%).
+    /// `@jrg.hitung_karakter(s, l)`: bita dikurangi bita lanjutan (`10xxxxxx`), delapan sekali lewat `x & ~(x << 1) &
+    /// 0x80..80` dijumlah dengan kali `0x0101..01` (tanpa POPCNT); sisa lewat muatan bertumpang; mengisi memo global.
+    /// `noinline`: disisipkan, ia menggemukkan loop pemanggil (`mixed_report` +5%).
     fn pastikan_hitung_karakter(&mut self) {
         if !self.declared_externs.insert("jrg.hitung_karakter".to_string()) { return; }
         self.tambah_definisi("define internal i64 @jrg.hitung_karakter(ptr %s, i64 %l) nounwind noinline {\n\
