@@ -5361,6 +5361,15 @@ pub fn main() {
     coba(|| (if true { Some(5) } else { None }).is_some(1))
 }
 "#),
+    ("future::timeout bertenggat raksasa tidak membungkus (AGI-20261203-11)", r#"
+package main
+pub fn main() {
+    let f = Future::new(|| 7)
+    wok(future::timeout(f, 9223372036854776))
+    let g = Future::new(|| { time::sleep_ms(20); return 8 })
+    wok(future::timeout(g, 9223372036854775807))
+}
+"#),
     ("for atas batas bertipe beda, slice yang ditulis badannya, indeks var modul bertag (AGI-20261120-13)", r#"
 package main
 var g = 0

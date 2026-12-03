@@ -3413,6 +3413,8 @@ pub(crate) static TABEL: &[(&str, &str)] = &[
      "a cast from `{}` to `{}` is not supported"),
     ("literal `{}` tidak muat di bilangan bulat 64 bit bertanda backend LLVM ({} sampai {}; dua mesin lain menyimpan `int` 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float",
      "the literal `{}` does not fit in the 64-bit signed integer of the LLVM backend ({} to {}; the other two engines keep 128-bit `int`s) — run without `--emit-llvm`, or use a float"),
+    ("nilai {} tidak muat di `{}` ({} sampai {}) — backend LLVM menyimpan nilai selebar anotasinya, dua mesin lain menyimpannya utuh. Pakai tipe yang lebih lebar, atau jalankan tanpa `--emit-llvm`",
+     "the value {} does not fit in `{}` ({} to {}) — the LLVM backend stores a value as wide as its annotation, the other two engines keep it whole. Use a wider type, or run without `--emit-llvm`"),
     ("literal `{}` tidak muat di `{}` ({} sampai {}) — backend LLVM menyimpan nilai selebar anotasinya. Pakai tipe yang lebih lebar, atau jalankan tanpa `--emit-llvm`",
      "the literal `{}` does not fit in `{}` ({} to {}) — the LLVM backend stores values as wide as their annotation. Use a wider type, or run without `--emit-llvm`"),
     ("bukan sesuatu yang bisa dipanggil",

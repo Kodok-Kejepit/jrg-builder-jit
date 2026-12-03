@@ -51,6 +51,48 @@ impl Codegen {
         Ok(self.ke_i64_terperiksa(v, if siapa.is_empty() { "argumen bulat" } else { siapa }))
     }
 
+    /// Bulat yang mengalir ke tempat bertipe bulat lain (anotasi, parameter, kembalian, field, elemen) harus muat di
+    /// sana: dulu dipotong atau dibaca ulang tandanya diam-diam (`-1` di `uint` jadi 18446744073709551615, `300` di
+    /// `u8` jadi 44). Konversi tertulis (`as`, `int()`) lewat `coerce_longgar` dan aturan konversinya sendiri.
+    fn periksa_muat_bulat(&mut self, v: &Val, target: &JrgType) {
+        let (fb, tb) = (v.ty.int_bits().unwrap_or(64), target.int_bits().unwrap_or(64));
+        let (fs, ts) = (v.ty.is_signed_int(), target.is_signed_int());
+        if (fs == ts && tb >= fb) || (!fs && ts && tb > fb) { return; }
+        let (lo, hi) = super::codegen_konversi::jangkauan(target);
+        if let Ok(n) = v.text.parse::<i128>() {
+            if n >= lo && (n <= hi || *target == JrgType::U128) { return; }
+        }
+        let t = v.ty.llvm_ty();
+        let mut syarat: Vec<String> = Vec::new();
+        if fs && !ts {
+            let c = self.fresh("muat.");
+            self.emit(format!("{} = icmp slt {} {}, 0", c, t, v.text));
+            syarat.push(c);
+        }
+        if tb < fb || (!fs && ts && tb == fb) {
+            let c = self.fresh("muat.");
+            self.emit(format!("{} = icmp {} {} {}, {}", c, if fs { "sgt" } else { "ugt" }, t, v.text, hi));
+            syarat.push(c);
+            if fs && ts {
+                let c = self.fresh("muat.");
+                self.emit(format!("{} = icmp slt {} {}, {}", c, t, v.text, lo));
+                syarat.push(c);
+            }
+        }
+        let mut gagal = syarat[0].clone();
+        for c in &syarat[1..] {
+            let o = self.fresh("muat.");
+            self.emit(format!("{} = or i1 {}, {}", o, gagal, c));
+            gagal = o;
+        }
+        let pesan = format!("nilai {} tidak muat di `{}` ({} sampai {}) — backend LLVM menyimpan nilai selebar \
+            anotasinya, dua mesin lain menyimpannya utuh. Pakai tipe yang lebih lebar, atau jalankan tanpa `--emit-llvm`",
+            super::codegen_konversi::PENANDA, target.display_name(), lo,
+            if *target == JrgType::U128 { u128::MAX.to_string() } else { hi.to_string() });
+        let cetak = super::codegen_konversi::Cetak::Bulat(v.clone());
+        self.gagal_bila(&gagal, |cg| cg.panik_sisip(&pesan, &cetak));
+    }
+
     pub fn coerce(&mut self, v: &Val, target: &JrgType) -> Val {
         if v.ty == *target { return v.clone(); }
         if *target == JrgType::Unit { return Val::unit(); }
@@ -228,6 +270,7 @@ impl Codegen {
         // `berbasis_int`, bukan `is_int`: `rune` direpresentasikan sebagai `i32` dan
         // boleh di-cast ke/dari bilangan bulat (diukur: `'h' as int` = 104, `104 as …
         if v.ty.berbasis_int() && target.berbasis_int() {
+            if !self.koersi_longgar && v.ty.is_int() && target.is_int() { self.periksa_muat_bulat(v, target); }
             let from_bits = v.ty.int_bits().unwrap();
             let to_bits = target.int_bits().unwrap();
             if from_bits == to_bits { return Val { text: v.text.clone(), ty: target.clone() }; }

@@ -970,6 +970,18 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "hasil `3 << 62` = 13835058055282163712 tidak muat di bilangan bulat 64 bit bertanda"),
     ("int 64 bit: MIN / -1 dilaporkan", "package main\npub fn main() { var m = -9223372036854775807 - 1\n var n = -1\n wok(m / n) }",
      "= 9223372036854775808 tidak muat di bilangan bulat 64 bit bertanda"),
+    // Fase 6a (i64): bulat yang MENGALIR ke tempat bertipe bulat lain dulu dipotong atau dibaca ulang tandanya diam-diam
+    // (`-1` di `uint` jadi 18446744073709551615, `300` di `u8` jadi 44); dua mesin lain menyimpannya utuh.
+    ("bulat negatif ke let beranotasi uint", "package main\npub fn main() { let b = -1\n wok(\"sebelum\")\n let x: uint = b\n wok(x) }",
+     "nilai -1 tidak muat di `"),
+    ("bulat ke parameter u8", "package main\nfn f(x: u8) -> u8 { x }\npub fn main() { let n = 300\n wok(f(n)) }",
+     "nilai 300 tidak muat di `u8`"),
+    ("bulat negatif ke kembalian uint", "package main\nfn f(n: int) -> uint { n }\npub fn main() { wok(f(-1)) }",
+     "nilai -1 tidak muat di `"),
+    ("uint raksasa ke parameter int", "package main\nfn f(x: int) -> int { x }\npub fn main() { let a: uint = 18446744073709551615\n wok(f(a)) }",
+     "nilai 18446744073709551615 tidak muat di `"),
+    ("bulat ke field dan elemen i32", "package main\nstruct S { pub v: i32 }\npub fn main() { let n = 3000000000\n wok(S { v: n }.v) }",
+     "nilai 3000000000 tidak muat di `i32`"),
     // Fase PACU-3: dulu dipotong diam-diam (`-1`, `44`); literalnya sekarang ditolak.
     ("literal di atas 64 bit", "package main\npub fn main() { let m = 170141183460469231731687303715884105727\n wok(m - 1) }",
      "tidak muat di bilangan bulat 64 bit bertanda backend LLVM"),
