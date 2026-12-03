@@ -680,7 +680,7 @@ pub(crate) fn jalur_murni<'a>(e: &'a Expr, nama: &mut Vec<&'a str>) -> bool {
         Expr::Ident(n, _) => { nama.insert(0, n); true }
         Expr::Field { obj, .. } => jalur_murni(obj, nama),
         Expr::Index { obj, idx, .. } => match &**idx {
-            Expr::Literal(LitKind::Int(_) | LitKind::Str(_), _) => jalur_murni(obj, nama),
+            Expr::Literal(LitKind::Int(_, _) | LitKind::Str(_), _) => jalur_murni(obj, nama),
             Expr::Ident(n, _) => { nama.push(n); jalur_murni(obj, nama) }
             _ => false,
         },
@@ -695,7 +695,7 @@ pub(crate) fn jalur_sama(a: &Expr, b: &Expr) -> bool {
         (Expr::Field { obj: p, field: f, .. }, Expr::Field { obj: q, field: g, .. }) => f == g && jalur_sama(p, q),
         (Expr::Index { obj: p, idx: i, .. }, Expr::Index { obj: q, idx: j, .. }) => {
             let sama = match (&**i, &**j) {
-                (Expr::Literal(LitKind::Int(x), _), Expr::Literal(LitKind::Int(y), _)) => x == y,
+                (Expr::Literal(LitKind::Int(x, _), _), Expr::Literal(LitKind::Int(y, _), _)) => x == y,
                 (Expr::Literal(LitKind::Str(x), _), Expr::Literal(LitKind::Str(y), _)) => x == y,
                 (Expr::Ident(x, _), Expr::Ident(y, _)) => x == y,
                 _ => false,
@@ -720,7 +720,7 @@ pub(crate) fn pola_rentang_rune(lo: &Option<Box<Pattern>>, hi: &Option<Box<Patte
 /// Bilangan bulat lawan batas angka (bulat atau pecahan), seperti `<` atas `5` dan `9.0`.
 pub(crate) fn banding_batas(n: i128, p: &Pattern) -> Option<std::cmp::Ordering> {
     match p {
-        Pattern::Literal { lit: LitKind::Int(a), .. } => Some(n.cmp(&(*a as i128))),
+        Pattern::Literal { lit: LitKind::Int(a, _), .. } => Some(n.cmp(&(*a as i128))),
         Pattern::Literal { lit: LitKind::Float(a), .. } => crate::interpreter::banding_bulat_pecahan(n, *a),
         _ => None,
     }
@@ -728,7 +728,7 @@ pub(crate) fn banding_batas(n: i128, p: &Pattern) -> Option<std::cmp::Ordering> 
 
 pub(crate) fn pattern_bound_i128(p: &Pattern) -> Option<i128> {
     match p {
-        Pattern::Literal { lit: LitKind::Int(a), .. }  => Some(*a as i128),
+        Pattern::Literal { lit: LitKind::Int(a, _), .. }  => Some(*a as i128),
         Pattern::Literal { lit: LitKind::Rune(c), .. } => Some(*c as i128),
         _ => None,
     }
@@ -740,7 +740,7 @@ pub(crate) fn pattern_bound_i128(p: &Pattern) -> Option<i128> {
 pub(crate) fn pattern_bound_f64(p: &Pattern) -> Option<f64> {
     match p {
         Pattern::Literal { lit: LitKind::Float(a), .. } => Some(*a),
-        Pattern::Literal { lit: LitKind::Int(a), .. }    => Some(*a as i128 as f64),
+        Pattern::Literal { lit: LitKind::Int(a, _), .. }    => Some(*a as i128 as f64),
         _ => None,
     }
 }

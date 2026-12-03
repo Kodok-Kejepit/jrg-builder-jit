@@ -35,13 +35,13 @@ impl Codegen {
             };
             // `str(x)` selalu teks: bulat ditulis langsung, yang lain lewat `str` seperti biasa.
             if let Some(a) = isi_str {
-                bagian.push(if self.peek_expr_type(a) == Some(JrgType::I64) { Bagian::Bulat(a) }
+                bagian.push(if self.peek_expr_type(a) == Some(JrgType::int_bawaan()) { Bagian::Bulat(a) }
                     else if self.mungkin_bulat(a) { Bagian::IsiStr(a) } else { Bagian::Teks(e) });
                 continue;
             }
             match self.peek_expr_type(e)? {
                 JrgType::Str => bagian.push(Bagian::Teks(e)),
-                JrgType::I64 => bagian.push(Bagian::Bulat(e)),
+                t if t == JrgType::int_bawaan() => bagian.push(Bagian::Bulat(e)),
                 _ => return None,
             }
         }
@@ -51,9 +51,9 @@ impl Codegen {
     /// Dugaan murah bahwa `e` bulat: literal bulat, jalur bertipe `int`, atau aritmetika atas keduanya.
     fn mungkin_bulat(&self, e: &Expr) -> bool {
         match e {
-            Expr::Literal(LitKind::Int(_), _) => true,
+            Expr::Literal(LitKind::Int(_, _), _) => true,
             Expr::Ident(..) | Expr::Field { .. } | Expr::Index { .. } =>
-                self.peek_expr_type(e).or_else(|| self.tipe_jalur(e)) == Some(JrgType::I64),
+                self.peek_expr_type(e).or_else(|| self.tipe_jalur(e)) == Some(JrgType::int_bawaan()),
             Expr::Binary { op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem, lhs, rhs, .. } =>
                 self.mungkin_bulat(lhs) && self.mungkin_bulat(rhs),
             _ => false,
@@ -73,15 +73,15 @@ impl Codegen {
                 }
                 Bagian::IsiStr(e) => {
                     let v = self.codegen_expr(e, None)?;
-                    if v.ty == JrgType::I64 { (1, "null".to_string(), v.text) } else {
+                    if v.ty == JrgType::int_bawaan() { (1, "null".to_string(), v.text) } else {
                         let t = self.do_cast(&v, &JrgType::Str, e.span())?;
                         let (p, l) = self.split_str(&t);
                         (0, p, l)
                     }
                 }
                 Bagian::Bulat(e) => {
-                    let v = self.codegen_expr(e, Some(&JrgType::I64))?;
-                    if v.ty != JrgType::I64 { return Err(format!("sambung teks: operand bertipe `{}`", v.ty.display_name())); }
+                    let v = self.codegen_expr(e, Some(&JrgType::int_bawaan()))?;
+                    if v.ty != JrgType::int_bawaan() { return Err(format!("sambung teks: operand bertipe `{}`", v.ty.display_name())); }
                     (1, "null".to_string(), v.text)
                 }
             };

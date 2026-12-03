@@ -17,7 +17,7 @@ pub fn fmt_hexfloat(v: f64) -> String {
 /// Tipe yang dipakai sebuah literal kalau TIDAK ada konteks yang memberinya.
 fn tipe_literal_tanpa_konteks(lit: &LitKind) -> Option<JrgType> {
     match lit {
-        LitKind::Int(_) => Some(JrgType::int_bawaan()),
+        LitKind::Int(_, l) => Some(JrgType::dari_label(*l)),
         LitKind::Float(_) => Some(JrgType::F64),
         _ => None,
     }
@@ -34,7 +34,7 @@ pub(crate) fn tipe_bawaan_ekspresi(e: &Expr) -> Option<JrgType> {
 
 fn is_malleable_literal(e: &Expr) -> bool {
     match e {
-        Expr::Literal(LitKind::Int(_), _) | Expr::Literal(LitKind::Float(_), _) => true,
+        Expr::Literal(LitKind::Int(_, _), _) | Expr::Literal(LitKind::Float(_), _) => true,
         Expr::Unary { op: UnaryOp::Neg, expr, .. } => is_malleable_literal(expr),
         // `[]` termasuk di sini karena sifatnya PERSIS sama dengan literal angka:
         // tipenya belum ditentukan sampai konteks memberinya.
@@ -48,7 +48,7 @@ fn is_malleable_literal(e: &Expr) -> bool {
 pub(crate) fn eksponen_negatif_tertulis(e: &Expr) -> Option<f64> {
     match e {
         Expr::Unary { op: UnaryOp::Neg, expr, .. } => match expr.as_ref() {
-            Expr::Literal(LitKind::Int(n), _) if *n > 0 => Some(-(*n as f64)),
+            Expr::Literal(LitKind::Int(n, _), _) if *n > 0 => Some(-(*n as f64)),
             _ => None,
         },
         _ => None,
@@ -58,11 +58,11 @@ pub(crate) fn eksponen_negatif_tertulis(e: &Expr) -> Option<f64> {
 /// Ubah literal pola menjadi ekspresi (`-5` di pola disimpan parser sebagai `Int((-5) as u128)`).
 fn expr_dari_lit_pola(lit: &LitKind, span: Span) -> Expr {
     match lit {
-        LitKind::Int(n) if (*n as i128) < 0 => {
+        LitKind::Int(n, _) if (*n as i128) < 0 => {
             let pos = (*n as i128).wrapping_neg() as u128;
             Expr::Unary {
                 op: UnaryOp::Neg,
-                expr: Box::new(Expr::Literal(LitKind::Int(pos), span)),
+                expr: Box::new(Expr::Literal(LitKind::bulat(pos), span)),
                 span,
             }
         }
@@ -149,7 +149,7 @@ impl Codegen {
 
     fn codegen_literal(&mut self, lit: &LitKind, expected: Option<&JrgType>, _span: Span) -> Result<Val, String> {
         match lit {
-            LitKind::Int(v) => {
+            LitKind::Int(v, _) => {
                 // Literal bulat tetap bulat di tempat bertipe pecahan, seperti di dua mesin lain;
                 // tempat yang menyimpannya menolak (`pesan_ganti_jenis`), aritmetika mempromosikannya.
                 let ty = match expected {
@@ -237,8 +237,8 @@ impl Codegen {
             UnaryOp::Neg => {
                 let hint = expected.cloned();
                 // `-9223372036854775808`: literalnya sendiri satu di atas batas, negasinya muat.
-                if let Expr::Literal(LitKind::Int(n), _) = e {
-                    let ty = match &hint { Some(t) if t.is_int() => t.clone(), _ => JrgType::I64 };
+                if let Expr::Literal(LitKind::Int(n, l), _) = e {
+                    let ty = match &hint { Some(t) if t.is_int() => t.clone(), _ => JrgType::dari_label(*l) };
                     let (lo, hi) = super::codegen_konversi::jangkauan(&ty);
                     if lo < 0 && *n == hi as u128 + 1 && !hint.as_ref().is_some_and(|t| t.is_float()) {
                         return Ok(Val { text: lo.to_string(), ty });
@@ -358,7 +358,7 @@ impl Codegen {
             match (e, t) {
                 (Expr::Array { elems, .. }, JrgType::Array(el, _) | JrgType::Slice(el)) => elems.iter().any(|x| beda(x, el)),
                 (Expr::Literal(lit, _), t) => {
-                    let j = match lit { LitKind::Int(_) => 0, LitKind::Float(_) => 1, LitKind::Str(_) | LitKind::RawStr(_) => 2,
+                    let j = match lit { LitKind::Int(_, _) => 0, LitKind::Float(_) => 1, LitKind::Str(_) | LitKind::RawStr(_) => 2,
                                         LitKind::Bool(_) => 3, _ => return false };
                     let k = if t.is_int() { 0 } else { match t { JrgType::F64 => 1, JrgType::Str => 2, JrgType::Bool => 3, _ => return false } };
                     j != k
@@ -431,7 +431,7 @@ impl Codegen {
         if banding && ((bulat_64(&lv.ty) && rv.ty.is_float()) || (lv.ty.is_float() && bulat_64(&rv.ty))) {
             let kiri_bulat = lv.ty.is_int();
             let (iv, fv) = if kiri_bulat { (&lv, &rv) } else { (&rv, &lv) };
-            let i = self.coerce_longgar(iv, &JrgType::I64);
+            let i = self.coerce_longgar(iv, &JrgType::lebar_mesin());
             let f = self.coerce_longgar(fv, &JrgType::F64);
             self.ensure_extern("declare i32 @jrg_banding_if(i64, double)", "jrg_banding_if");
             let r = self.fresh("bif.");
@@ -473,7 +473,7 @@ impl Codegen {
         let rhs = expr_dari_lit_pola(lit, span);
         let rhs_malleable = is_malleable_literal(&rhs);
         let (h, boleh_koersi) = match lit {
-            LitKind::Int(n) if lv.ty.is_int() => {
+            LitKind::Int(n, _) if lv.ty.is_int() => {
                 let val = *n as i128;
                 let (lo, hi) = super::codegen_konversi::jangkauan(&lv.ty);
                 if val >= lo && val <= hi {
@@ -981,17 +981,17 @@ impl Codegen {
     /// Jumlah/indeks bulat sebagai `i64`, DIJENUHKAN: `u64`/`i128` di luar 64 bit jadi `i64::MAX`/`MIN`, jadi pemeriksaan
     /// batas sesudahnya menolak atau menjepitnya seperti acuan, bukan membaca bit bawahnya (AGI-20261119-49, -20-02).
     pub(crate) fn jenuh_i64(&mut self, nv: &Val) -> Val {
-        if !matches!(nv.ty, JrgType::U64 | JrgType::I128 | JrgType::U128) { return self.coerce_longgar(nv, &JrgType::I64); }
+        if !matches!(nv.ty, JrgType::U64 | JrgType::I128 | JrgType::U128) { return self.coerce_longgar(nv, &JrgType::lebar_mesin()); }
         let t = nv.ty.llvm_ty();
         let unsigned = !nv.ty.is_signed_int();
         let (a, b, s1, s2) = (self.fresh("jnh."), self.fresh("jnh."), self.fresh("jnh."), self.fresh("jnh."));
         self.emit(format!("{} = icmp {} {} {}, 9223372036854775807", a, if unsigned { "ugt" } else { "sgt" }, t, nv.text));
-        let p = self.coerce_longgar(nv, &JrgType::I64);
+        let p = self.coerce_longgar(nv, &JrgType::lebar_mesin());
         self.emit(format!("{} = select i1 {}, i64 9223372036854775807, i64 {}", s1, a, p.text));
-        if unsigned { return Val { text: s1, ty: JrgType::I64 }; }
+        if unsigned { return Val { text: s1, ty: JrgType::lebar_mesin() }; }
         self.emit(format!("{} = icmp slt {} {}, -9223372036854775808", b, t, nv.text));
         self.emit(format!("{} = select i1 {}, i64 -9223372036854775808, i64 {}", s2, b, s1));
-        Val { text: s2, ty: JrgType::I64 }
+        Val { text: s2, ty: JrgType::lebar_mesin() }
     }
 
     /// `v` sebagai `i64` untuk operator yang dihitung 64 bit; `u64`/`i128`/`u128` yang tidak muat ditolak saat jalan.
@@ -1009,7 +1009,7 @@ impl Codegen {
             let vv = v.clone();
             self.gagal_bila(&c, |cg| cg.panik_sisip(&pesan, &super::codegen_konversi::Cetak::Bulat(vv)));
         }
-        self.coerce_longgar(v, &JrgType::I64)
+        self.coerce_longgar(v, &JrgType::lebar_mesin())
     }
 
     /// Perlebar bilangan bulat ke `i64` untuk dicetak di kalimat galat.
@@ -1117,6 +1117,29 @@ impl Codegen {
         Val { text: r, ty: JrgType::F64 }
     }
 
+    /// `@jrg.ipow`: kuadrat-dan-kali di IR. Luapan di sini berarti hasil sebenarnya tidak muat 64 bit (tiap hasil antara
+    /// tidak lebih besar dari hasil akhir), jadi jalur gagal — juga eksponen negatif — menyerahkan ke `jrg_ipow_i64`,
+    /// yang menghitung ulang lalu berhenti dengan kalimatnya sendiri; situsnya dipasang di jalur itu saja.
+    fn pastikan_ipow(&mut self) {
+        if !self.declared_externs.insert("jrg.ipow".to_string()) { return; }
+        self.ensure_extern("declare i64 @jrg_ipow_i64(i64, i64)", "jrg_ipow_i64");
+        self.ensure_extern("declare {i64, i1} @llvm.smul.with.overflow.i64(i64, i64)", "llvm.smul.with.overflow.i64");
+        self.tambah_definisi("define internal i64 @jrg.ipow(i64 %b, i64 %e, i32 %s) nounwind {\n\
+entry:\n  %neg = icmp slt i64 %e, 0\n  br i1 %neg, label %gagal, label %kepala\n\
+kepala:\n  %acc = phi i64 [1, %entry], [%acc1, %kuadrat]\n  %x = phi i64 [%b, %entry], [%x2, %kuadrat]\n\
+  %k = phi i64 [%e, %entry], [%k1, %kuadrat]\n  %ganjil = trunc i64 %k to i1\n  br i1 %ganjil, label %kali, label %geser\n\
+kali:\n  %m = call {i64, i1} @llvm.smul.with.overflow.i64(i64 %acc, i64 %x)\n  %mv = extractvalue {i64, i1} %m, 0\n\
+  %mo = extractvalue {i64, i1} %m, 1\n  br i1 %mo, label %gagal, label %geser, !prof !0\n\
+geser:\n  %acc1 = phi i64 [%acc, %kepala], [%mv, %kali]\n  %k1 = lshr i64 %k, 1\n  %habis = icmp eq i64 %k1, 0\n\
+  br i1 %habis, label %selesai, label %kuadrat\n\
+kuadrat:\n  %q = call {i64, i1} @llvm.smul.with.overflow.i64(i64 %x, i64 %x)\n  %x2 = extractvalue {i64, i1} %q, 0\n\
+  %qo = extractvalue {i64, i1} %q, 1\n  br i1 %qo, label %gagal, label %kepala, !prof !0\n\
+selesai:\n  ret i64 %acc1\n\
+gagal:\n  %pasang = icmp sge i32 %s, 0\n  br i1 %pasang, label %situs, label %runtime\n\
+situs:\n  store i32 %s, ptr @jrg_situs\n  br label %runtime\n\
+runtime:\n  %r = call i64 @jrg_ipow_i64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n".to_string());
+    }
+
     pub fn pow_binop(&mut self, lv: &Val, rv: &Val, span: Span) -> Result<Val, String> {
         if lv.ty == JrgType::Any || rv.ty == JrgType::Any {
             return self.arith_any(&BinaryOp::Pow, lv, rv, span);
@@ -1140,13 +1163,14 @@ impl Codegen {
             return Ok(if lv.ty.is_float() { self.coerce_longgar(&out, &lv.ty) } else { out });
         }
         if lv.ty.is_int() {
-            self.ensure_extern("declare i64 @jrg_ipow_i64(i64, i64)", "jrg_ipow_i64");
+            self.pastikan_ipow();
             // Operand di luar 64 bit dan hasil yang tidak muat di tipe kirinya ditolak, bukan dipotong (AGI-20261119-49).
             let l64 = self.ke_i64_terperiksa(lv, "**");
             let r64 = self.ke_i64_terperiksa(rv, "**");
             let r = self.fresh("ipow.");
-            self.emit(format!("{} = call i64 @jrg_ipow_i64(i64 {}, i64 {})", r, l64.text, r64.text));
-            let out = Val { text: r, ty: JrgType::I64 };
+            let situs = self.situs_untuk_runtime();
+            self.emit(format!("{} = call i64 @jrg.ipow(i64 {}, i64 {}, i32 {})", r, l64.text, r64.text, situs));
+            let out = Val { text: r, ty: JrgType::lebar_mesin() };
             if !matches!(lv.ty, JrgType::I64 | JrgType::I128 | JrgType::U128) {
                 let (lo, hi) = super::codegen_konversi::jangkauan(&lv.ty);
                 let (a, b, c) = (self.fresh("ipw."), self.fresh("ipw."), self.fresh("ipw."));
@@ -1617,7 +1641,7 @@ impl Codegen {
                                   self.fresh_label("st.usai."));
         self.terminate(format!("br label %{}", cek));
         self.start_block(cek.clone());
-        let iv = self.load_place(&i, &JrgType::I64);
+        let iv = self.load_place(&i, &JrgType::lebar_mesin());
         let c = self.fresh("stc.");
         self.emit(format!("{} = icmp slt i64 {}, {}", c, iv.text, n));
         self.terminate(format!("br i1 {}, label %{}, label %{}", c, badan, usai));
@@ -1627,7 +1651,7 @@ impl Codegen {
         let ev = self.load_place(&ep, elem);
         let baru = self.salin_dalam(&ev);
         self.emit(format!("store {} {}, ptr {}", elem.llvm_ty(), baru.text, ep));
-        let iv2 = self.load_place(&i, &JrgType::I64);
+        let iv2 = self.load_place(&i, &JrgType::lebar_mesin());
         let inc = self.fresh("stn.");
         self.emit(format!("{} = add i64 {}, 1", inc, iv2.text));
         self.emit(format!("store i64 {}, ptr {}", inc, i));
@@ -1950,14 +1974,48 @@ impl Codegen {
         Err(format!("cast dari `{}` ke `{}` tidak didukung", v.ty.display_name(), target.display_name()))
     }
 
+    /// `@jrg_i64_teks`: bulat bertanda ke teks desimal di IR — digit ditulis dari belakang ke penyangga 20 byte di stack,
+    /// lalu satu `jrg_alloc` seukuran hasil (padanan `jrg_i64_to_str` tanpa mesin `fmt`). Nama `jrg_` membuat `emit`
+    /// tetap memasang situs sebelum panggilannya, seperti dulu.
+    fn pastikan_i64_teks(&mut self) {
+        const TABEL_DIGIT: &str = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
+        if !self.declared_externs.insert("jrg_i64_teks".to_string()) { return; }
+        self.ensure_extern("declare ptr @jrg_alloc(i64, i64)", "jrg_alloc");
+        self.ensure_extern("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)", "llvm.memcpy.p0.p0.i64");
+        // Dua digit per putaran dari tabel "00".."99", seperti `fmt` Rust.
+        self.tambah_definisi(format!("@jrg_i64_teks.dg = private unnamed_addr constant [200 x i8] c\"{}\", align 2\n\
+define internal void @jrg_i64_teks(i64 %v, ptr %op, ptr %ol) nounwind {{\n\
+entry:\n  %buf = alloca [20 x i8], align 1\n  %neg = icmp slt i64 %v, 0\n  %nv = sub i64 0, %v\n\
+  %u = select i1 %neg, i64 %nv, i64 %v\n  %besar0 = icmp uge i64 %u, 100\n  br i1 %besar0, label %dua, label %sisa\n\
+dua:\n  %x = phi i64 [%u, %entry], [%q, %dua]\n  %i = phi i64 [20, %entry], [%i1, %dua]\n\
+  %q = udiv i64 %x, 100\n  %m = mul i64 %q, 100\n  %r = sub i64 %x, %m\n  %r2 = shl i64 %r, 1\n\
+  %ts = getelementptr inbounds i8, ptr @jrg_i64_teks.dg, i64 %r2\n  %pasang = load i16, ptr %ts, align 1\n\
+  %i1 = sub i64 %i, 2\n  %p = getelementptr inbounds [20 x i8], ptr %buf, i64 0, i64 %i1\n  store i16 %pasang, ptr %p, align 1\n\
+  %lagi = icmp uge i64 %q, 100\n  br i1 %lagi, label %dua, label %sisa\n\
+sisa:\n  %y = phi i64 [%u, %entry], [%q, %dua]\n  %j = phi i64 [20, %entry], [%i1, %dua]\n  %dua_digit = icmp uge i64 %y, 10\n\
+  br i1 %dua_digit, label %akhir2, label %akhir1\n\
+akhir2:\n  %y2 = shl i64 %y, 1\n  %ts2 = getelementptr inbounds i8, ptr @jrg_i64_teks.dg, i64 %y2\n  %ps2 = load i16, ptr %ts2, align 1\n\
+  %j2 = sub i64 %j, 2\n  %p2 = getelementptr inbounds [20 x i8], ptr %buf, i64 0, i64 %j2\n  store i16 %ps2, ptr %p2, align 1\n\
+  br label %tanda\n\
+akhir1:\n  %y8 = trunc i64 %y to i8\n  %c = add i8 %y8, 48\n  %j1 = sub i64 %j, 1\n\
+  %p1 = getelementptr inbounds [20 x i8], ptr %buf, i64 0, i64 %j1\n  store i8 %c, ptr %p1\n  br label %tanda\n\
+tanda:\n  %k = phi i64 [%j2, %akhir2], [%j1, %akhir1]\n  br i1 %neg, label %minus, label %salin\n\
+minus:\n  %k2 = sub i64 %k, 1\n  %pt = getelementptr inbounds [20 x i8], ptr %buf, i64 0, i64 %k2\n  store i8 45, ptr %pt\n\
+  br label %salin\n\
+salin:\n  %awal = phi i64 [%k, %tanda], [%k2, %minus]\n  %n = sub i64 20, %awal\n\
+  %src = getelementptr inbounds [20 x i8], ptr %buf, i64 0, i64 %awal\n  %dst = call ptr @jrg_alloc(i64 %n, i64 1)\n\
+  call void @llvm.memcpy.p0.p0.i64(ptr %dst, ptr %src, i64 %n, i1 false)\n\
+  store ptr %dst, ptr %op\n  store i64 %n, ptr %ol\n  ret void\n}}\n", TABEL_DIGIT));
+    }
+
     fn num_to_str(&mut self, v: &Val) -> Result<Val, String> {
         let outp = self.alloca_raw("nsp.", "ptr", None);
         let outl = self.alloca_raw("nsl.", "i64", None);
         match &v.ty {
             JrgType::I8 | JrgType::I16 | JrgType::I32 | JrgType::I64 => {
-                self.ensure_extern("declare void @jrg_i64_to_str(i64, ptr, ptr)", "jrg_i64_to_str");
-                let v64 = self.coerce_longgar(v, &JrgType::I64);
-                self.emit(format!("call void @jrg_i64_to_str(i64 {}, ptr {}, ptr {})", v64.text, outp, outl));
+                self.pastikan_i64_teks();
+                let v64 = self.coerce_longgar(v, &JrgType::lebar_mesin());
+                self.emit(format!("call void @jrg_i64_teks(i64 {}, ptr {}, ptr {})", v64.text, outp, outl));
             }
             JrgType::U8 | JrgType::U16 | JrgType::U32 | JrgType::U64 => {
                 self.ensure_extern("declare void @jrg_u64_to_str(i64, ptr, ptr)", "jrg_u64_to_str");
@@ -2015,8 +2073,8 @@ impl Codegen {
                     w, (v.ty == JrgType::U128) as i32, n, outp, outl));
             }
             t if t.is_int() => {
-                let i = if v.ty == JrgType::I64 { v.clone() }
-                        else { self.do_cast(v, &JrgType::I64, span)? };
+                let i = if v.ty == JrgType::lebar_mesin() { v.clone() }
+                        else { self.do_cast(v, &JrgType::lebar_mesin(), span)? };
                 self.ensure_extern(
                     "declare void @jrg_i64_to_str_desimal(i64, i64, ptr, ptr)",
                     "jrg_i64_to_str_desimal");
@@ -2044,7 +2102,7 @@ impl Codegen {
                                    self.fresh_label("dsa.lain."), self.fresh_label("dsa.end."));
         self.terminate(format!("switch i32 {}, label %{} [ i32 {}, label %{} i32 {}, label %{} ]",
             tag, ll, TAG_INT, lb, TAG_FLOAT, lf));
-        for (lbl, ty) in [(lb, JrgType::I64), (lf, JrgType::F64)] {
+        for (lbl, ty) in [(lb, JrgType::int_bawaan()), (lf, JrgType::F64)] {
             self.start_block(lbl);
             let x = self.buka_any(v, &ty, span)?;
             let t = self.str_desimal(&x, n, span)?;
@@ -2104,7 +2162,7 @@ impl Codegen {
 
 /// Literal bilangan bulat yang tidak muat di tipe tempatnya diturunkan backend ini.
 fn pesan_literal_tak_muat(v: u128, ty: &JrgType, lo: i128, hi: i128) -> String {
-    if matches!(ty, JrgType::I64) {
+    if *ty == JrgType::int_bawaan() {
         return format!("literal `{}` tidak muat di `int` backend LLVM v1, yang 64 bit ({} sampai {}) — \
             dua mesin lain menyimpan `int` 128 bit. Jalankan tanpa `--emit-llvm`", v, lo, hi);
     }

@@ -646,8 +646,18 @@ pub enum TemplatePart {
 
 #[derive(Debug, Clone)]
 pub enum LitKind {
-    Int(u128), Float(f64), Imag(f64), Rune(char),
+    Int(u128, LabelBulat), Float(f64), Imag(f64), Rune(char),
     Str(String), RawStr(String), Bool(bool), Nil,
+}
+
+/// Tipe literal bulat. Sekarang cuma `Bawaan` (`int`); backend LLVM menerjemahkannya lewat
+/// `JrgType::int_bawaan()`, interpreter dan VM mengabaikannya (`dokumentasi/src/llvm/rencana-int-bawaan.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LabelBulat { Bawaan }
+
+impl LitKind {
+    /// Literal bulat berlabel bawaan — bentuk yang ditulis pemakai tanpa akhiran tipe.
+    pub fn bulat(n: u128) -> LitKind { LitKind::Int(n, LabelBulat::Bawaan) }
 }
 
 #[derive(Debug, Clone, PartialEq)]

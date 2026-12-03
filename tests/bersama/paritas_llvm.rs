@@ -6595,4 +6595,67 @@ pub fn main() {
     pesan(tangkap(|| Some(0.0 / 0.0) < Some(1.0)))
 }
 "#),
+    // Langkah 5 int bawaan: `int ** int` dihitung di IR (`@jrg.ipow`, kuadrat-dan-kali); nilai di tepi 64 bit.
+    ("pangkat bulat di IR: tepi 64 bit, basis 0/1/-1, eksponen besar", r#"package main
+pub fn main() {
+    let bs = [0, 1, -1, 2, -2, 3, -7, 10]
+    for _, b in bs {
+        var baris = []
+        for e in 0..12 { baris = baris + [b ** e] }
+        wok(b, baris)
+    }
+    let besar = 1000000000000
+    wok((-2) ** 63, 2 ** 62, 3 ** 39, (-3) ** 39, 1 ** besar, (-1) ** besar, (-1) ** (besar + 1), 0 ** besar, 0 ** 0)
+    wok(3037000499 ** 2, (-3037000499) ** 2, 7 ** 22, (-7) ** 22, 10 ** 18)
+}
+"#),
+    // Langkah 5c int bawaan: karakter non-ASCII lewat kursor UTF-8 di IR — maju, mundur, ulang, selang-seling, di loop.
+    ("karakter non-ASCII lewat kursor IR", r#"package main
+fn kode(s: str, i: int) -> int { return str::char_at(s, i) as int }
+pub fn main() {
+    let a = "héllo wörld ☃ 𝔘 çà"
+    let b = "𝔘𝔘é☃x"
+    var t = []
+    for i in 0..len(a) { t = t + [kode(a, i)] }
+    wok(t)
+    var u = []
+    var i = len(a) - 1
+    while i >= 0 { u = u + [a[i] as int]; i = i - 2 }
+    wok(u)
+    var v = []
+    for j in 0..len(b) { v = v + [a[j] as int, b[j] as int, a[len(a) - 1 - j] as int] }
+    wok(v)
+    wok(a[-1], b[-2], a[3], a[0], b[0], b[4])
+    var h = 0
+    for k in 0..50 {
+        let s = "ä" + str(k) + "☃" + str(k * 7) + "𝔘"
+        var x = 0
+        for m in 0..len(s) { x = x * 31 % 1000003 + (s[m] as int) }
+        let w = "ö" + str(k)
+        h = (h + x + (w[1] as int) + (s[len(s) - 1] as int)) % 1000000007
+    }
+    wok(h)
+    let c = "aé"
+    wok(c[1], c[0], c[1], str::char_at(c, -1))
+}
+"#),
+    // Langkah 5d int bawaan: jumlah karakter dihitung di IR delapan bita sekali; panjang 0..160 bita, 1–4 bita per karakter.
+    ("jumlah karakter di IR, semua posisi tepi blok", r#"package main
+pub fn main() {
+    let unsur = ["a", "é", "☃", "𝔘", "Z", "ö", "ÿ", "中"]
+    var total = 0
+    for awal in 0..8 {
+        var s = ""
+        for k in 0..41 {
+            let n = len(s)
+            total = total * 7 % 1000000007 + n
+            if k % 5 == 0 { wok(awal, k, n, len(s + "")) }
+            s = s + unsur[(awal + k * 3) % 8]
+        }
+    }
+    wok(total)
+    let kosong = ""
+    wok(len(kosong), len("x"), len("12345678"), len("123456789"), len("éééééééé"), len("aaaaaaa𝔘"))
+}
+"#),
 ];

@@ -209,7 +209,7 @@ impl Codegen {
         /// Tipe sebuah ekspresi yang seluruhnya literal; `None` begitu ada yang bukan literal.
         fn tipe_literal(e: &Expr) -> Option<JrgType> {
             Some(match e {
-                Expr::Literal(LitKind::Int(_), _) => JrgType::int_bawaan(),
+                Expr::Literal(LitKind::Int(_, l), _) => JrgType::dari_label(*l),
                 Expr::Literal(LitKind::Float(_), _) => JrgType::F64,
                 Expr::Literal(LitKind::Bool(_), _) => JrgType::Bool,
                 Expr::Literal(LitKind::Str(_), _) | Expr::Literal(LitKind::RawStr(_), _) => JrgType::Str,
@@ -259,7 +259,7 @@ impl Codegen {
         if elems.is_empty() {
             // Tanpa konteks, tipe elemennya memakai BAWAAN — aturan yang sama persis
             // dengan yang sudah dipakai literal angka (`tipe_literal_tanpa_konteks`).
-            let ety = elem_hint.unwrap_or(JrgType::I64);
+            let ety = elem_hint.unwrap_or(JrgType::int_bawaan());
             return Ok(Val { text: "zeroinitializer".into(), ty: JrgType::Array(Box::new(ety), 0) });
         }
         // Literal bulat dan pecahan bercampur (`[1, 2.5, 0]`): acuan menyimpan tiap elemen
@@ -268,7 +268,7 @@ impl Codegen {
             match e { Expr::Unary { op: UnaryOp::Neg, expr, .. } => inti(expr), lain => lain }
         }
         let pecahan = |e: &Expr| matches!(inti(e), Expr::Literal(LitKind::Float(_), _));
-        let bulat = |e: &Expr| matches!(inti(e), Expr::Literal(LitKind::Int(_), _));
+        let bulat = |e: &Expr| matches!(inti(e), Expr::Literal(LitKind::Int(_, _), _));
         let campur = elem_hint.is_none() && elems.iter().any(pecahan) && elems.iter().any(bulat);
         // Literal yang jenisnya beda-beda: array beda panjang jadi array biasa, sisanya bertag.
         let dari_literal = if elem_hint.is_none() && !campur {
@@ -356,8 +356,8 @@ impl Codegen {
 
     pub fn codegen_array_repeat(&mut self, elem: &Expr, count: &Expr, expected: Option<&JrgType>, span: Span) -> Result<Val, String> {
         let n = match count {
-            Expr::Literal(LitKind::Int(v), _) if *v <= i64::MAX as u128 => *v as u64,
-            Expr::Literal(LitKind::Int(_), _) => {
+            Expr::Literal(LitKind::Int(v, _), _) if *v <= i64::MAX as u128 => *v as u64,
+            Expr::Literal(LitKind::Int(_, _), _) => {
                 return Err(format!(
                     "[{}:{}] `[elem; N]`: N terlalu besar untuk indeks i64",
                     span.lo.0, span.hi.0
@@ -1133,9 +1133,9 @@ impl Codegen {
         let (awal, akhir) = kalimat.split_once(TANDA).unwrap_or((&kalimat, ""));
         let l = "$sebar_liar";
         let pesan = biner(BinaryOp::Add, biner(BinaryOp::Add, teks(awal),
-            Expr::Index { obj: Box::new(id(l)), idx: Box::new(Expr::Literal(LitKind::Int(0), span)), span }), teks(akhir));
+            Expr::Index { obj: Box::new(id(l)), idx: Box::new(Expr::Literal(LitKind::bulat(0), span)), span }), teks(akhir));
         let periksa = Stmt::If(IfStmt { init: None,
-            cond: Box::new(biner(BinaryOp::Gt, bawaan(&["len"], vec![id(l)]), Expr::Literal(LitKind::Int(0), span))),
+            cond: Box::new(biner(BinaryOp::Gt, bawaan(&["len"], vec![id(l)]), Expr::Literal(LitKind::bulat(0), span))),
             then: Block { stmts: vec![Stmt::Expr(Box::new(bawaan(&["panik"], vec![pesan])))], tail: None, span },
             else_ifs: vec![], else_: None, span });
         let blok = Expr::Block(Block { stmts: vec![Stmt::Let(LetStmt { pattern: Pattern::Ident { name: l.into(), is_mut: false, span },

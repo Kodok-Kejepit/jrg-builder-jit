@@ -62,7 +62,7 @@ impl Codegen {
                 }
                 pegangan = Some(h);
             } else {
-                let v = self.codegen_expr(a, Some(&JrgType::I64))?;
+                let v = self.codegen_expr(a, Some(&JrgType::int_bawaan()))?;
                 if !v.ty.is_int() {
                     return Err(super::galat::tandai(span, format!(
                         "`jawa::{}` di backend LLVM cuma menyimpan bilangan bulat, \
@@ -108,7 +108,7 @@ impl Codegen {
                 let (buf, n) = (self.fresh("jwl."), self.fresh("jwn."));
                 self.emit(format!("{} = call ptr @jrg_jawa_array_salin(i64 {})", buf, nilai[0]));
                 self.emit(format!("{} = call i64 @jrg_jawa_array_len(i64 {})", n, nilai[0]));
-                return Ok(self.rakit_slice(&buf, &n, &JrgType::I64));
+                return Ok(self.rakit_slice(&buf, &n, &JrgType::int_bawaan()));
             }
             "buffer_to_hex" => {
                 self.ensure_extern("declare void @jrg_jawa_buffer_to_hex(i64, ptr, ptr)", "jrg_jawa_buffer_to_hex");
@@ -145,7 +145,7 @@ impl Codegen {
             Hasil::Int => {
                 let r = self.fresh("jw.");
                 self.emit(format!("{} = call i64 @{}({})", r, fungsi, arg_teks.join(", ")));
-                Ok(Val { text: r, ty: JrgType::I64 })
+                Ok(Val { text: r, ty: JrgType::lebar_mesin() })
             }
             Hasil::Bool => {
                 let r = self.fresh("jw.");
@@ -186,7 +186,7 @@ impl Codegen {
         if !self.types.structs.contains_key("Ptr") {
             self.types.register_struct(super::types::StructLayout {
                 name: "Ptr".to_string(),
-                fields: vec![("id".to_string(), JrgType::I64), ("kind".to_string(), JrgType::Str)],
+                fields: vec![("id".to_string(), JrgType::lebar_mesin()), ("kind".to_string(), JrgType::Str)],
             });
         }
         JrgType::Struct("Ptr".to_string())
@@ -260,7 +260,7 @@ impl Codegen {
         for i in 0..5 {
             let p = self.fresh("jst.");
             self.emit(format!("{} = getelementptr [5 x i64], ptr {}, i64 0, i64 {}", p, buf, i));
-            args.push(self.lokal_sementara(p, JrgType::I64, span));
+            args.push(self.lokal_sementara(p, JrgType::lebar_mesin(), span));
         }
         self.panggil_jembatan_pintu("::jawa_stats", "HeapStats", &args, span)
     }

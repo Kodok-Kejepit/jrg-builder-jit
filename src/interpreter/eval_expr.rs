@@ -338,7 +338,7 @@ impl Interpreter {
                 // `-170141183460469231731687303715884105728`: literalnya sendiri tidak muat
                 // di 128 bit (parser cuma mengizinkannya di sini), jadi dibaca utuh sebagai MIN.
                 if matches!(op, UnaryOp::Neg) {
-                    if let Expr::Literal(LitKind::Int(n), _) = expr.as_ref() {
+                    if let Expr::Literal(LitKind::Int(n, _), _) = expr.as_ref() {
                         if *n == i128::MAX as u128 + 1 { return Ok(Value::Int(i128::MIN)); }
                     }
                 }

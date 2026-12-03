@@ -17,8 +17,8 @@ impl Codegen {
         }
         if let Expr::Range { lo, hi, inclusive, .. } = iter {
             let lo_v = match lo {
-                Some(e) => self.codegen_expr(e, Some(&JrgType::I64))?,
-                None => Val { text: "0".into(), ty: JrgType::I64 },
+                Some(e) => self.codegen_expr(e, Some(&JrgType::int_bawaan()))?,
+                None => Val { text: "0".into(), ty: JrgType::int_bawaan() },
             };
             let hi_v = match hi {
                 Some(e) => self.codegen_expr(e, Some(&lo_v.ty))?,
@@ -100,7 +100,7 @@ impl Codegen {
                     let (p, l) = self.split_str(&sv);
                     self.jumlah_karakter(&p, &l)
                 }
-                _ => self.buka_any(x, &JrgType::I64, nol)?.text,
+                _ => self.buka_any(x, &JrgType::int_bawaan(), nol)?.text,
             };
             self.emit(format!("store i64 {}, ptr {}", n, n_slot));
             self.terminate(format!("br label %{}", siap));
@@ -117,13 +117,13 @@ impl Codegen {
             self.fresh_label("fb.pasca."), self.fresh_label("fb.usai."));
         self.terminate(format!("br label %{}", cek));
         self.start_block(cek.clone());
-        let (iv, nv, c) = (self.load_place(&i_slot, &JrgType::I64), self.load_place(&n_slot, &JrgType::I64), self.fresh("fbc."));
+        let (iv, nv, c) = (self.load_place(&i_slot, &JrgType::lebar_mesin()), self.load_place(&n_slot, &JrgType::lebar_mesin()), self.fresh("fbc."));
         self.emit(format!("{} = icmp slt i64 {}, {}", c, iv.text, nv.text));
         self.terminate(format!("br i1 {}, label %{}, label %{}", c, badan, usai));
 
         self.start_block(badan);
         let (k_slot, v_slot) = (self.alloca_typed("fbk.", &JrgType::Any), self.alloca_typed("fbv.", &JrgType::Any));
-        let i = self.load_place(&i_slot, &JrgType::I64);
+        let i = self.load_place(&i_slot, &JrgType::lebar_mesin());
         let isi = self.fresh_label("fb.isi.");
         let label_ambil: Vec<String> = golongan.iter().map(|_| self.fresh_label("fb.ambil.")).collect();
         let kasus: Vec<String> = golongan.iter().zip(&label_ambil).map(|(t, l)| format!("i32 {}, label %{}", t, l)).collect();
@@ -154,12 +154,12 @@ impl Codegen {
                     self.ensure_extern("declare i32 @jrg_str_next_char(ptr, i64, i64, ptr, ptr)", "jrg_str_next_char");
                     let sv = self.load_place(&s_slot, &JrgType::Str);
                     let (p, l) = self.split_str(&sv);
-                    let off = self.load_place(&off_slot, &JrgType::I64);
+                    let off = self.load_place(&off_slot, &JrgType::lebar_mesin());
                     let (cp_slot, no_slot) = (self.alloca_raw("fbcp.", "i32", Some(4)), self.alloca_raw("fbno.", "i64", Some(8)));
                     let r = self.fresh("fbr.");
                     self.emit(format!("{} = call i32 @jrg_str_next_char(ptr {}, i64 {}, i64 {}, ptr {}, ptr {})",
                         r, p, l, off.text, cp_slot, no_slot));
-                    let no = self.load_place(&no_slot, &JrgType::I64);
+                    let no = self.load_place(&no_slot, &JrgType::lebar_mesin());
                     self.emit(format!("store i64 {}, ptr {}", no.text, off_slot));
                     let cp = self.load_place(&cp_slot, &JrgType::Rune);
                     (ik.clone(), self.kotak_any(&cp, nol)?)
@@ -189,7 +189,7 @@ impl Codegen {
         if !self.is_terminated() { self.terminate(format!("br label %{}", pasca)); }
 
         self.start_block(pasca);
-        let iv3 = self.load_place(&i_slot, &JrgType::I64);
+        let iv3 = self.load_place(&i_slot, &JrgType::lebar_mesin());
         let inc = self.fresh("fbinc.");
         self.emit(format!("{} = add i64 {}, 1", inc, iv3.text));
         self.emit(format!("store i64 {}, ptr {}", inc, i_slot));
@@ -211,7 +211,7 @@ impl Codegen {
                 let base = self.spill_to_place(&iv);
                 let bp = self.fresh("frab.");
                 self.emit(format!("{} = getelementptr {}, ptr {}, i64 0, i64 0", bp, iv.ty.llvm_ty(), base));
-                self.codegen_for_elems(vars, &bp, &elem, Val { text: n.to_string(), ty: JrgType::I64 }, body, label, menumpang)
+                self.codegen_for_elems(vars, &bp, &elem, Val { text: n.to_string(), ty: JrgType::lebar_mesin() }, body, label, menumpang)
             }
             JrgType::Slice(elem) => {
                 let base = self.spill_to_place(&iv);
@@ -223,7 +223,7 @@ impl Codegen {
                 self.emit(format!("{} = getelementptr %JrgSlice, ptr {}, i32 0, i32 1", lfield, base));
                 let lenv = self.fresh("frslv.");
                 self.emit(format!("{} = load i64, ptr {}", lenv, lfield));
-                self.codegen_for_elems(vars, &dataptr, &elem, Val { text: lenv, ty: JrgType::I64 }, body, label, menumpang)
+                self.codegen_for_elems(vars, &dataptr, &elem, Val { text: lenv, ty: JrgType::lebar_mesin() }, body, label, menumpang)
             }
             JrgType::Str => self.codegen_for_str_chars(vars, &iv, body, label),
             JrgType::Dict(vty) => self.codegen_for_dict(vars, &iv, &vty, body, label),
@@ -328,26 +328,26 @@ impl Codegen {
         self.terminate(format!("br label %{}", cond_lbl));
 
         self.start_block(cond_lbl.clone());
-        let curv = self.load_place(&idx_slot, &JrgType::I64);
+        let curv = self.load_place(&idx_slot, &JrgType::lebar_mesin());
         let cmp = self.fresh("fec.");
         self.emit(format!("{} = icmp slt i64 {}, {}", cmp, curv.text, len.text));
         self.terminate(format!("br i1 {}, label %{}, label %{}", cmp, body_lbl, end_lbl));
 
         self.start_block(body_lbl);
         self.push_scope();
-        let curv2 = self.load_place(&idx_slot, &JrgType::I64);
+        let curv2 = self.load_place(&idx_slot, &JrgType::lebar_mesin());
         let ep = self.fresh("fee.");
         self.emit(format!("{} = getelementptr {}, ptr {}, i64 {}", ep, elem.llvm_ty(), base_ptr, curv2.text));
         let ev = self.load_place(&ep, elem);
         if vars.len() == 1 {
             if vars[0] != "_" {
-                let s = self.alloca_local(&vars[0], JrgType::I64);
-                self.emit(format!("store i64 {}, ptr {}", curv2.text, s));
+                let s = self.alloca_local(&vars[0], JrgType::int_bawaan());
+                self.emit(format!("store {} {}, ptr {}", JrgType::INT_LL, curv2.text, s));
             }
         } else {
             if vars[0] != "_" {
-                let s = self.alloca_local(&vars[0], JrgType::I64);
-                self.emit(format!("store i64 {}, ptr {}", curv2.text, s));
+                let s = self.alloca_local(&vars[0], JrgType::int_bawaan());
+                self.emit(format!("store {} {}, ptr {}", JrgType::INT_LL, curv2.text, s));
             }
             if vars[1] != "_" {
                 // Elemen yang memuat penyangga adalah nilai baru bagi badannya, kecuali
@@ -366,7 +366,7 @@ impl Codegen {
         if !self.is_terminated() { self.terminate(format!("br label %{}", post_lbl)); }
 
         self.start_block(post_lbl);
-        let curv3 = self.load_place(&idx_slot, &JrgType::I64);
+        let curv3 = self.load_place(&idx_slot, &JrgType::lebar_mesin());
         let nextv = self.fresh("fen.");
         self.emit(format!("{} = add i64 {}, 1", nextv, curv3.text));
         self.emit(format!("store i64 {}, ptr {}", nextv, idx_slot));
@@ -393,7 +393,7 @@ impl Codegen {
 
         // Bita ASCII didekode langsung di sini; selain itu lewat runtime. Dulu tiap karakter satu panggilan.
         self.start_block(cond_lbl.clone());
-        let offv = self.load_place(&off_slot, &JrgType::I64);
+        let offv = self.load_place(&off_slot, &JrgType::lebar_mesin());
         let cpslot = self.alloca_raw("fscp.", "i32", Some(4));
         let noffslot = self.alloca_raw("fsno.", "i64", Some(8));
         let (ada, l_cek, l_ascii, l_lambat) = (self.fresh("fsada."), self.fresh_label("fs.cek."),
@@ -424,16 +424,16 @@ impl Codegen {
         self.start_block(body_lbl);
         self.push_scope();
         let cpv = self.load_place(&cpslot, &JrgType::I32);
-        let idxv = self.load_place(&idx_slot, &JrgType::I64);
+        let idxv = self.load_place(&idx_slot, &JrgType::lebar_mesin());
         if vars.len() == 1 {
             if vars[0] != "_" {
-                let s = self.alloca_local(&vars[0], JrgType::I64);
-                self.emit(format!("store i64 {}, ptr {}", idxv.text, s));
+                let s = self.alloca_local(&vars[0], JrgType::int_bawaan());
+                self.emit(format!("store {} {}, ptr {}", JrgType::INT_LL, idxv.text, s));
             }
         } else {
             if vars[0] != "_" {
-                let s = self.alloca_local(&vars[0], JrgType::I64);
-                self.emit(format!("store i64 {}, ptr {}", idxv.text, s));
+                let s = self.alloca_local(&vars[0], JrgType::int_bawaan());
+                self.emit(format!("store {} {}, ptr {}", JrgType::INT_LL, idxv.text, s));
             }
             if vars[1] != "_" {
                 let s = self.alloca_local(&vars[1], JrgType::Rune);
@@ -447,9 +447,9 @@ impl Codegen {
         if !self.is_terminated() { self.terminate(format!("br label %{}", post_lbl)); }
 
         self.start_block(post_lbl);
-        let nov = self.load_place(&noffslot, &JrgType::I64);
+        let nov = self.load_place(&noffslot, &JrgType::lebar_mesin());
         self.emit(format!("store i64 {}, ptr {}", nov.text, off_slot));
-        let idxv2 = self.load_place(&idx_slot, &JrgType::I64);
+        let idxv2 = self.load_place(&idx_slot, &JrgType::lebar_mesin());
         let nidx = self.fresh("fsni.");
         self.emit(format!("{} = add i64 {}, 1", nidx, idxv2.text));
         self.emit(format!("store i64 {}, ptr {}", nidx, idx_slot));

@@ -57,6 +57,23 @@ impl JrgType {
     /// `int` milik pemakai (anotasi `int`, literal bulat tanpa konteks): SATU sumber kebenaran.
     /// Bukan lebar mesin — panjang, indeks dan ukuran tetap `i64` (`dokumentasi/src/llvm/rencana-int-bawaan.md`).
     pub const fn int_bawaan() -> JrgType { JrgType::I64 }
+    /// Penerjemah label literal bulat di AST ke tipe backend ini.
+    pub const fn dari_label(l: crate::parser::LabelBulat) -> JrgType {
+        match l { crate::parser::LabelBulat::Bawaan => JrgType::int_bawaan() }
+    }
+    /// Lebar mesin: panjang, indeks, ukuran, hitungan, isi pengganti. Tetap `i64` apa pun `int_bawaan()`.
+    pub const fn lebar_mesin() -> JrgType { JrgType::I64 }
+    /// Teks IR `int_bawaan()` untuk string format (`forget`: tidak ada destruktor di konteks konstanta).
+    pub const INT_LL: &'static str = { let t = JrgType::int_bawaan(); let s = t.ll_bulat(); std::mem::forget(t); s };
+    /// Nama tipe LLVM sebuah bulat sebagai `&'static str`.
+    pub const fn ll_bulat(&self) -> &'static str {
+        match self {
+            JrgType::I8 | JrgType::U8 => "i8", JrgType::I16 | JrgType::U16 => "i16",
+            JrgType::I32 | JrgType::U32 => "i32", JrgType::I64 | JrgType::U64 => "i64",
+            JrgType::I128 | JrgType::U128 => "i128",
+            _ => panic!("ll_bulat atas bukan bulat"),
+        }
+    }
 
     pub fn is_int(&self) -> bool {
         matches!(self, JrgType::I8 | JrgType::I16 | JrgType::I32 | JrgType::I64 | JrgType::I128
@@ -180,10 +197,11 @@ impl JrgType {
 
     pub fn display_name(&self) -> String {
         match self {
+            // `int` adalah nama yang ditulis pemakai untuk `int_bawaan()`; lebarnya cuma rincian di sini.
+            t if *t == JrgType::int_bawaan() => "int".into(),
             JrgType::Bool => "bool".into(),
             JrgType::I8 => "i8".into(), JrgType::I16 => "i16".into(), JrgType::I32 => "i32".into(),
-            // `int`/`float` adalah nama yang ditulis pemakai; `i64`/`f64` cuma lebarnya di sini.
-            JrgType::I64 => "int".into(), JrgType::I128 => "i128".into(),
+            JrgType::I64 => "i64".into(), JrgType::I128 => "i128".into(),
             JrgType::U8 => "u8".into(), JrgType::U16 => "u16".into(), JrgType::U32 => "u32".into(),
             JrgType::U64 => "u64".into(), JrgType::U128 => "u128".into(),
             JrgType::F32 => "f32".into(), JrgType::F64 => "float".into(),
@@ -580,4 +598,33 @@ impl TypeTable {
 fn round_up(v: u64, align: u64) -> u64 {
     if align == 0 { return v; }
     (v + align - 1) / align * align
+}
+
+#[cfg(test)]
+mod uji_int_bawaan {
+    /// `JrgType::I64` tertulis cuma untuk tipe `i64` KONKRET (pola, tabel lebar); int milik pemakai lewat
+    /// `int_bawaan()`, panjang/indeks/ABI runtime lewat `lebar_mesin()`. Situs baru harus memilih salah satunya.
+    #[test]
+    fn i64_tertulis_cuma_di_daftar_izin() {
+        let izin: &[(&str, usize)] = &[
+            ("codegen.rs", 1), ("codegen_any.rs", 1), ("codegen_builtins.rs", 2), ("codegen_expr.rs", 4),
+            ("codegen_forrange.rs", 4), ("codegen_konversi.rs", 1), ("codegen_pattern.rs", 1), ("sema.rs", 1),
+            ("types.rs", 15),
+        ];
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/llvm");
+        let mut beda = Vec::new();
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.extension().is_none_or(|x| x != "rs") { continue; }
+            let isi = std::fs::read_to_string(&p).unwrap();
+            let n = isi.match_indices("JrgType::I64").filter(|(i, _)| {
+                !isi[i + 12..].starts_with(|c: char| c.is_alphanumeric() || c == '_')
+            }).count();
+            let nama = p.file_name().unwrap().to_str().unwrap().to_string();
+            let boleh = izin.iter().find(|(f, _)| *f == nama).map_or(0, |(_, k)| *k);
+            if n != boleh { beda.push(format!("{}: {} (izin {})", nama, n, boleh)); }
+        }
+        assert!(beda.is_empty(), "`JrgType::I64` tertulis di luar daftar izin — pilih `int_bawaan()` atau \
+            `lebar_mesin()` (dokumentasi/src/llvm/rencana-int-bawaan.md): {:?}", beda);
+    }
 }

@@ -340,7 +340,7 @@ impl Parser {
                 // Literal 2^127 sah cuma sebagai operand LANGSUNG: `-1701…728.abs()` berarti
                 // `-(1701…728.abs())`, dan di sana literalnya berdiri sendiri.
                 if let Some(sp) = self.literal_min.take() {
-                    if !matches!(&expr, Expr::Literal(LitKind::Int(v), s)
+                    if !matches!(&expr, Expr::Literal(LitKind::Int(v, _), s)
                                  if *v == i128::MAX as u128 + 1 && *s == sp) {
                         return Err(ParseError {
                             msg: crate::interpreter::pesan_literal_luber(
@@ -486,7 +486,7 @@ impl Parser {
                         });
                     }
                 }
-                Ok(Expr::Literal(LitKind::Int(v), sp))
+                Ok(Expr::Literal(LitKind::bulat(v), sp))
             }
             TokenKind::FloatLit(v) => { let v = *v; self.advance(); Ok(Expr::Literal(LitKind::Float(v), self.merge_span(lo))) }
             TokenKind::ImaginaryLit(v) => { let v = *v; self.advance(); Ok(Expr::Literal(LitKind::Imag(v), self.merge_span(lo))) }

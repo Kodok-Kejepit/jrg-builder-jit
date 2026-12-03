@@ -45,6 +45,7 @@ impl Codegen {
         self.cur_lines.clear();
         self.entry_allocas.clear();
         self.memo_teks_lokal = None;
+        self.kursor_teks_lokal = None;
         self.cur_label = "entry".to_string();
         self.terminated = false;
         self.loop_stack.clear();
@@ -620,7 +621,7 @@ impl Codegen {
                 self.terminate("unreachable".to_string());
             } else {
                 // Aturan `exit`: di luar 0–255 gagal saat jalan, bukan dipotong 8 bit oleh OS.
-                let w = self.coerce_longgar(v, &JrgType::I64);
+                let w = self.coerce_longgar(v, &JrgType::lebar_mesin());
                 let (luar, ok, gagal) = (self.fresh("mkl."), self.fresh_label("mk.ok."), self.fresh_label("mk.luar."));
                 self.emit(format!("{} = icmp ugt i64 {}, 255", luar, w.text));
                 self.terminate(format!("br i1 {}, label %{}, label %{}", luar, gagal, ok));
@@ -806,12 +807,12 @@ impl Codegen {
             TypeExpr::Array(array) => {
                 let elem = self.resolve_type_with_subst(&array.elem, subst)?;
                 let len = match array.len.as_ref() {
-                    Expr::Literal(LitKind::Int(value), _)
+                    Expr::Literal(LitKind::Int(value, _), _)
                         if *value <= i64::MAX as u128 =>
                     {
                         *value as u64
                     }
-                    Expr::Literal(LitKind::Int(_), _) => {
+                    Expr::Literal(LitKind::Int(_, _), _) => {
                         return Err("panjang array terlalu besar untuk indeks i64".into());
                     }
                     _ => {

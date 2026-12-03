@@ -362,9 +362,9 @@ impl Codegen {
             // `str::char_at(teks, int)` diturunkan di tempat: lewat lapis, memo jumlah karakternya milik fungsi lapis
             // yang lahir kosong tiap panggilan, jadi loop `char_at(s, i)` membaca memo global per karakter.
             if ns == "str" && item == "char_at" && args.len() == 2
-                && self.peek_expr_type(&args[0]) == Some(JrgType::Str) && self.peek_expr_type(&args[1]) == Some(JrgType::I64) {
+                && self.peek_expr_type(&args[0]) == Some(JrgType::Str) && self.peek_expr_type(&args[1]) == Some(JrgType::int_bawaan()) {
                 let s = self.codegen_expr(&args[0], Some(&JrgType::Str))?;
-                let i = self.codegen_expr(&args[1], Some(&JrgType::I64))?;
+                let i = self.codegen_expr(&args[1], Some(&JrgType::int_bawaan()))?;
                 return self.char_at_langsung(&s, &i);
             }
             let pertama = args.first().and_then(|a| self.peek_expr_type(a));
@@ -382,7 +382,7 @@ impl Codegen {
                     && !matches!(&args[0], Expr::Array { elems, .. } if elems.is_empty()) {
                     let a = self.codegen_expr(&args[0], None)?;
                     if let JrgType::Array(e, _) | JrgType::Slice(e) = a.ty.clone() {
-                        let i = self.codegen_expr(&args[1], Some(&JrgType::I64))?;
+                        let i = self.codegen_expr(&args[1], Some(&JrgType::int_bawaan()))?;
                         let v = self.codegen_expr(&args[2], Some(&e))?;
                         let (a, v) = if super::codegen_any::ganti_jenis_isi(&e, &v.ty) {
                             (self.coerce(&a, &JrgType::Slice(Box::new(JrgType::Any))), self.coerce(&v, &JrgType::Any))
@@ -509,7 +509,7 @@ impl Codegen {
         let ptr = self.spill_to_place(&v);
         let tetap = if let JrgType::Array(_, n) = v.ty { Some(n as usize) } else { None };
         let isi = self.lokal_sementara(ptr, v.ty, span);
-        let lit = |n: usize| Expr::Literal(LitKind::Int(n as u128), span);
+        let lit = |n: usize| Expr::Literal(LitKind::bulat(n as u128), span);
         // Pengumpul: parameter TETAP-nya saja yang dihitung; sisanya (`arr::skip`) diserahkan sudah terkemas.
         let maks = if variadic { param.len() - 1 } else { param.len() };
         let wajib = params.iter().take_while(|p| p.default.is_none() && !p.is_variadic).count();
@@ -547,7 +547,7 @@ impl Codegen {
                 let a = (0..n).map(|i| Expr::Index { obj: Box::new(isi.clone()), idx: Box::new(lit(i)), span }).collect();
                 Expr::Call { func: Box::new(fungsi.clone()), args: a, span }
             };
-            arms.push(lengan(Pattern::Literal { lit: LitKind::Int(n as u128), span }, isi_lengan));
+            arms.push(lengan(Pattern::Literal { lit: LitKind::bulat(n as u128), span }, isi_lengan));
         }
         if let Some(ekor) = ekor {
             let mut a: Vec<Expr> = (0..maks).map(|i| Expr::Index { obj: Box::new(isi.clone()), idx: Box::new(lit(i)), span }).collect();
@@ -1075,7 +1075,7 @@ impl Codegen {
                     // sesudah argumennya — dulu ditolak saat kompilasi ("`int` sebagai `Option$any`").
                     if matches!(method, "or" | "and" | "xor") && !(tipe == "Result" && method == "xor") {
                         let t = args.first().and_then(|a| match a {
-                            Expr::Literal(LitKind::Int(_), _) => Some(JrgType::int_bawaan()),
+                            Expr::Literal(LitKind::Int(_, l), _) => Some(JrgType::dari_label(*l)),
                             Expr::Literal(LitKind::Float(_), _) => Some(JrgType::F64),
                             _ => self.peek_expr_type(a),
                         });

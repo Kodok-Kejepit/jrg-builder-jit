@@ -105,7 +105,7 @@ impl Codegen {
         let (cek, badan, usai) = (self.fresh_label("dktcek."), self.fresh_label("dktbadan."), self.fresh_label("dktusai."));
         self.terminate(format!("br label %{}", cek));
         self.start_block(cek.clone());
-        let iv = self.load_place(&i, &JrgType::I64);
+        let iv = self.load_place(&i, &JrgType::lebar_mesin());
         let c = self.fresh("dktc.");
         self.emit(format!("{} = icmp slt i64 {}, {}", c, iv.text, n));
         self.terminate(format!("br i1 {}, label %{}, label %{}", c, badan, usai));
@@ -260,7 +260,7 @@ impl Codegen {
             let kv = match e {
                 Expr::Array { elems: kv, .. } | Expr::Tuple { elems: kv, .. } => kv,
                 Expr::Literal(lit, _) => {
-                    let t = match lit { LitKind::Int(_) => "int", LitKind::Float(_) => "float", LitKind::Bool(_) => "bool",
+                    let t = match lit { LitKind::Int(_, _) => "int", LitKind::Float(_) => "float", LitKind::Bool(_) => "bool",
                                         LitKind::Rune(_) => "rune", _ => "string" };
                     return self.gagal_sesudah_argumen(
                         &crate::interpreter::pesan_bukan_pasangan("dict::from_pairs", i, t), elems)
@@ -498,7 +498,7 @@ impl Codegen {
     fn dict_panjang(&mut self, e: &Expr, span: Span) -> Result<Val, String> {
         let (d, _) = self.arg_dict(e, "len", span)?;
         let (_, n) = self.bagian_dict_mentah(&d);
-        Ok(Val { text: n, ty: JrgType::I64 })
+        Ok(Val { text: n, ty: JrgType::lebar_mesin() })
     }
 
     fn dict_kosong(&mut self, e: &Expr, span: Span) -> Result<Val, String> {
@@ -768,7 +768,7 @@ impl Codegen {
             let (cek, badan, usai) = (self.fresh_label("ds.cek."), self.fresh_label("ds.badan."), self.fresh_label("ds.usai."));
             self.terminate(format!("br label %{}", cek));
             self.start_block(cek.clone());
-            let iv = self.load_place(&i, &JrgType::I64);
+            let iv = self.load_place(&i, &JrgType::lebar_mesin());
             let c = self.fresh("dsc.");
             self.emit(format!("{} = icmp slt i64 {}, {}", c, iv.text, n));
             self.terminate(format!("br i1 {}, label %{}, label %{}", c, badan, usai));
@@ -778,7 +778,7 @@ impl Codegen {
             let ev = self.load_place(&ep, &vty);
             let baru = self.salin_dalam(&ev);
             self.emit(format!("store {} {}, ptr {}", vty.llvm_ty(), baru.text, ep));
-            let iv2 = self.load_place(&i, &JrgType::I64);
+            let iv2 = self.load_place(&i, &JrgType::lebar_mesin());
             let inc = self.fresh("dsn.");
             self.emit(format!("{} = add i64 {}, 1", inc, iv2.text));
             self.emit(format!("store i64 {}, ptr {}", inc, i));
@@ -809,7 +809,7 @@ impl Codegen {
         self.terminate(format!("br label %{}", cek));
 
         self.start_block(cek.clone());
-        let iv = self.load_place(&i, &JrgType::I64);
+        let iv = self.load_place(&i, &JrgType::lebar_mesin());
         let c = self.fresh("ddc.");
         self.emit(format!("{} = icmp slt i64 {}, {}", c, iv.text, n));
         self.terminate(format!("br i1 {}, label %{}, label %{}", c, badan, usai));
@@ -881,7 +881,7 @@ impl Codegen {
         // berbatas, jadi tanpa ini dua dict besar yang beda di pasangan
         // pertama tetap dibaca habis.
         self.start_block(cek.clone());
-        let iv = self.load_place(&i, &JrgType::I64);
+        let iv = self.load_place(&i, &JrgType::lebar_mesin());
         let blm = self.fresh("dqblm.");
         self.emit(format!("{} = icmp slt i64 {}, {}", blm, iv.text, na));
         let acc = self.fresh("dqacc.");
@@ -935,14 +935,14 @@ impl Codegen {
         self.terminate(format!("br label %{}", cek));
 
         self.start_block(cek.clone());
-        let iv = self.load_place(&i, &JrgType::I64);
+        let iv = self.load_place(&i, &JrgType::lebar_mesin());
         let c = self.fresh("fdc.");
         self.emit(format!("{} = icmp slt i64 {}, {}", c, iv.text, n));
         self.terminate(format!("br i1 {}, label %{}, label %{}", c, badan, usai));
 
         self.start_block(badan);
         self.push_scope();
-        let iv2 = self.load_place(&i, &JrgType::I64);
+        let iv2 = self.load_place(&i, &JrgType::lebar_mesin());
         let kp = self.fresh("fdkp.");
         self.emit(format!("{} = getelementptr {}, ptr {}, i64 {}, i32 0", kp, pty, data, iv2.text));
         let kv = self.load_place(&kp, &JrgType::Str);
@@ -971,7 +971,7 @@ impl Codegen {
         if !self.is_terminated() { self.terminate(format!("br label %{}", pasca)); }
 
         self.start_block(pasca);
-        let iv3 = self.load_place(&i, &JrgType::I64);
+        let iv3 = self.load_place(&i, &JrgType::lebar_mesin());
         let inc = self.fresh("fdn.");
         self.emit(format!("{} = add i64 {}, 1", inc, iv3.text));
         self.emit(format!("store i64 {}, ptr {}", inc, i));

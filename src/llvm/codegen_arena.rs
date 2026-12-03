@@ -88,7 +88,7 @@ impl Codegen {
 
     fn expr_mengalokasi(&self, e: &Expr) -> bool {
         // Konversi tertulis ke tipe dasar (`x as uint`) skalar walau penebak tipe tidak menjawabnya.
-        let skalar = |x: &Expr| matches!(x, Expr::Literal(LitKind::Int(_) | LitKind::Float(_) | LitKind::Bool(_) | LitKind::Rune(_), _))
+        let skalar = |x: &Expr| matches!(x, Expr::Literal(LitKind::Int(_, _) | LitKind::Float(_) | LitKind::Bool(_) | LitKind::Rune(_), _))
             || matches!(x, Expr::Cast { ty, .. } if self.tipe_dari_anotasi(ty, &Default::default()).is_some_and(|t| Self::skalar(&t)))
             || self.peek_expr_type(x).is_some_and(|t| Self::skalar(&t));
         match e {
@@ -356,6 +356,11 @@ impl Codegen {
         let (lp, ll, _) = self.memo_lokal();
         self.emit(format!("store ptr null, ptr {}", lp));
         self.emit(format!("store i64 -1, ptr {}", ll));
+        // Kursor UTF-8 cuma ada kalau badan ini (ditulis sebelum blok pemulih) membaca karakter non-ASCII.
+        if self.kursor_teks_lokal.as_ref().map_or(false, |k| self.entry_allocas.iter().any(|l| l.starts_with(&format!("  {} =", k)))) {
+            let kur = self.kursor_teks();
+            self.emit(format!("store ptr null, ptr {}", kur));
+        }
         for k in kap_badan { self.emit(format!("store {{ ptr, i64 }} zeroinitializer, ptr {}", k)); }
         self.terminate(format!("br label %{}", usai));
         self.start_block(usai);

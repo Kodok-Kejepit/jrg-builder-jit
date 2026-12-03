@@ -18,17 +18,17 @@ impl Codegen {
     /// Argumen yang harus bilangan bulat; yang lain gagal saat jalan dengan `sinkron::pesan_bukan_int`.
     fn sinkron_bulat(&mut self, v: Val, siapa: &str, span: Span) -> Result<Val, String> {
         if v.ty == JrgType::Any {
-            let tag = super::codegen_any::tag_untuk(&JrgType::I64).unwrap_or(0);
+            let tag = super::codegen_any::tag_untuk(&JrgType::int_bawaan()).unwrap_or(0);
             let t = self.tag_any(&v);
             let c = self.fresh("atom.");
             self.emit(format!("{} = icmp ne i32 {}, {}", c, t.text, tag));
             let kotak = v.clone();
             self.gagal_bila(&c, |cg| cg.panik_tipe_any(&kotak, |t| crate::sinkron::pesan_bukan_int(siapa, t)));
-            return self.buka_any(&v, &JrgType::I64, span);
+            return self.buka_any(&v, &JrgType::int_bawaan(), span);
         }
         if !v.ty.is_int() {
             self.panik_statis(&crate::sinkron::pesan_bukan_int(siapa, &v.ty.nama_typeof()));
-            return Ok(Val { text: "0".into(), ty: JrgType::I64 });
+            return Ok(Val { text: "0".into(), ty: JrgType::int_bawaan() });
         }
         // `Atomic` LLVM 64 bit: yang tidak muat ditolak, bukan disimpan bit bawahnya (AGI-20261120-11).
         Ok(self.ke_i64_terperiksa(&v, siapa))
@@ -58,7 +58,7 @@ impl Codegen {
     /// Semua argumen dievaluasi urut tulis sebelum ada yang diperiksa, seperti di acuan.
     fn sinkron_nilai(&mut self, args: &[Expr], bulat: &[usize]) -> Result<Vec<Val>, String> {
         args.iter().enumerate().map(|(i, e)| {
-            let harap = bulat.contains(&i).then_some(JrgType::I64);
+            let harap = bulat.contains(&i).then_some(JrgType::int_bawaan());
             self.codegen_expr(e, harap.as_ref())
         }).collect()
     }
@@ -71,7 +71,7 @@ impl Codegen {
 
     /// `Atomic::new(n?)`, `Mutex::new()`, `atomic::*`, `mutex::*`.
     pub(crate) fn panggil_sinkron(&mut self, nama: &str, args: &[Expr], span: Span) -> Result<Val, String> {
-        let i64v = |text: String| Val { text, ty: JrgType::I64 };
+        let i64v = |text: String| Val { text, ty: JrgType::lebar_mesin() };
         match nama {
             "Atomic::new" => {
                 Self::sinkron_aritas(nama, args.len(), 0, 1, span)?;

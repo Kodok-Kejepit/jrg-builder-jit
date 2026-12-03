@@ -141,11 +141,11 @@ impl Codegen {
             Expr::Call { func, .. } => matches!(&**func, Expr::Ident(n, _) if n == "range" || n == "range_inclusive"),
             _ => false,
         };
-        if rentang { return Some(JrgType::I64); }
+        if rentang { return Some(JrgType::int_bawaan()); }
         match self.tipe_ekspresi(iter, lokal, subst, nama_diri)? {
             JrgType::Dict(_) | JrgType::DictCampur(_) => Some(JrgType::Str),
             // Nilai bertag diiterasi sebagai array (penurunnya membukanya begitu): indeks bulat.
-            _ => Some(JrgType::I64),
+            _ => Some(JrgType::int_bawaan()),
         }
     }
 
@@ -356,7 +356,7 @@ impl Codegen {
         nama_diri: &str,
     ) -> Option<JrgType> {
         match e {
-            Expr::Literal(LitKind::Int(_), _) => Some(JrgType::int_bawaan()),
+            Expr::Literal(LitKind::Int(_, l), _) => Some(JrgType::dari_label(*l)),
             Expr::Literal(LitKind::Float(_), _) => Some(JrgType::F64),
             Expr::Literal(LitKind::Bool(_), _) => Some(JrgType::Bool),
             Expr::Literal(LitKind::Rune(_), _) => Some(JrgType::Rune),
@@ -589,11 +589,11 @@ impl Codegen {
                     }
                 }
                 match (method.as_str(), &ot) {
-                    ("len", _) | ("byte_len", _) => Some(JrgType::I64),
+                    ("len", _) | ("byte_len", _) => Some(JrgType::int_bawaan()),
                     // `find`/`index_of` menjawab `Option<int>`, bukan `int`:
                     // `-1` adalah indeks yang SAH di JRG.
                     ("find", Some(JrgType::Str)) | ("index_of", Some(JrgType::Str)) => {
-                        Some(JrgType::Enum(crate::llvm::mangle::mangle_option(&JrgType::I64)))
+                        Some(JrgType::Enum(crate::llvm::mangle::mangle_option(&JrgType::int_bawaan())))
                     }
                     ("is_empty", _) | ("contains", Some(JrgType::Str))
                         | ("starts_with", _) | ("ends_with", _) => Some(JrgType::Bool),
@@ -753,7 +753,7 @@ impl Codegen {
                 Some(match (a.as_str(), b.as_str()) {
                     ("Atomic", "new") => JrgType::Sinkron(false),
                     ("Mutex", "new") => JrgType::Sinkron(true),
-                    ("atomic", "get" | "add" | "sub") => JrgType::I64,
+                    ("atomic", "get" | "add" | "sub") => JrgType::int_bawaan(),
                     ("atomic", "cas") => JrgType::Bool,
                     ("atomic", "set") | ("mutex", _) => JrgType::Unit,
                     _ => return None,
@@ -811,7 +811,7 @@ impl Codegen {
                     ("new", 0 | 1) | ("null", 0) => JrgType::Struct(super::codegen_ptr::LABEL_PTR.into()),
                     ("get" | "deref" | "inc" | "dec", 1) | ("update", 2) => JrgType::Any,
                     ("is_null", 1) => JrgType::Bool,
-                    ("addr", 1) => JrgType::I64,
+                    ("addr", 1) => JrgType::int_bawaan(),
                     ("set", 2) | ("free", 1) => JrgType::Unit,
                     _ => return None,
                 })

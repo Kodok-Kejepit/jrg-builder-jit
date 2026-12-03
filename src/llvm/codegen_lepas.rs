@@ -111,7 +111,7 @@ pub(crate) fn cuma_bagian_kedua(sesudah: &[Stmt], ekor: Option<&Expr>, r: &str) 
     fn g(e: &mut Expr, r: &str) {
         let kedua = |x: &Expr| match x {
             Expr::Index { obj, idx, .. } => matches!(&**obj, Expr::Ident(n, _) if n == r)
-                && matches!(&**idx, Expr::Literal(LitKind::Int(1), _)),
+                && matches!(&**idx, Expr::Literal(LitKind::Int(1, _), _)),
             Expr::Field { obj, field, .. } => matches!(&**obj, Expr::Ident(n, _) if n == r) && field == "1",
             _ => false,
         };

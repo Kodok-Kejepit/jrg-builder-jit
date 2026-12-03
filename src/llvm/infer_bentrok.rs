@@ -685,13 +685,13 @@ pub fn tipe_argumen_dan_paruh(
                     let rentang = matches!(&**iter, Expr::Range { .. })
                         || matches!(&**iter, Expr::Call { func, .. } if matches!(&**func,
                             Expr::Ident(n, _) if n == "range" || n == "range_inclusive"));
-                    let tipe_iter = if rentang { Some(JrgType::Slice(Box::new(JrgType::I64))) }
+                    let tipe_iter = if rentang { Some(JrgType::Slice(Box::new(JrgType::int_bawaan()))) }
                         else { cg.tipe_ekspresi(iter, lokal, subst, "") };
                     let (kunci, nilai) = match tipe_iter {
-                        Some(JrgType::Array(e, _)) | Some(JrgType::Slice(e)) => (JrgType::I64, Some(*e)),
-                        Some(JrgType::Str) => (JrgType::I64, Some(JrgType::Rune)),
+                        Some(JrgType::Array(e, _)) | Some(JrgType::Slice(e)) => (JrgType::int_bawaan(), Some(*e)),
+                        Some(JrgType::Str) => (JrgType::int_bawaan(), Some(JrgType::Rune)),
                         Some(JrgType::Dict(v)) => (JrgType::Str, Some(*v)),
-                        _ => (JrgType::I64, None),
+                        _ => (JrgType::int_bawaan(), None),
                     };
                     if let Some(v0) = vars.first() { dalam.insert(v0.clone(), kunci); }
                     if let (Some(v1), Some(t)) = (vars.get(1), nilai) { dalam.insert(v1.clone(), t); }

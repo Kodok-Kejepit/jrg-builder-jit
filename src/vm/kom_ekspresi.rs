@@ -348,7 +348,7 @@ impl Compiler {
                 // Nilai paling negatif tidak punya lawan positif, jadi
                 // `-170141183460469231731687303715884105728` mustahil ditulis sebagai negasi …
                 if matches!(op, UnaryOp::Neg) {
-                    if let Expr::Literal(LitKind::Int(n), _) = expr.as_ref() {
+                    if let Expr::Literal(LitKind::Int(n, _), _) = expr.as_ref() {
                         if *n == i128::MAX as u128 + 1 {
                             let ci = self.chunk.add_constant(VmValue::Int(i128::MIN));
                             self.chunk.emit_arg(OpCode::Const, ci);
@@ -775,17 +775,17 @@ impl Compiler {
         match lit {
             LitKind::Nil        => { self.chunk.emit(OpCode::Nil); }
             LitKind::Bool(b)    => { self.chunk.emit(if *b { OpCode::True } else { OpCode::False }); }
-            LitKind::Int(n) if *n <= 32767 => {
+            LitKind::Int(n, _) if *n <= 32767 => {
                 self.chunk.emit_arg(OpCode::IntImm, *n as u32);
             }
             // Integer VM sekarang 128 bit — sama lebarnya dengan
             // interpreter — jadi literal yang sah di satu backend sah juga
             // di backend lain. Yang tersisa cuma batas nyata tipe itu.
-            LitKind::Int(n) if *n <= i128::MAX as u128 => {
+            LitKind::Int(n, _) if *n <= i128::MAX as u128 => {
                 let ci = self.chunk.add_constant(VmValue::Int(*n as i128));
                 self.chunk.emit_arg(OpCode::Const, ci);
             }
-            LitKind::Int(n) => {
+            LitKind::Int(n, _) => {
                 return Err(CompileError::new(format!(
                     "literal integer {} di luar jangkauan integer JRG (128 bit)",
                     n
@@ -1260,7 +1260,7 @@ impl Compiler {
     fn lokal_berindeks_polos(&self, obj: &Expr, idx: &Expr) -> Option<usize> {
         let Expr::Ident(nama, _) = obj else { return None };
         if self.konsumsi_penerima.as_deref() == Some(nama.as_str()) { return None; }
-        if !matches!(idx, Expr::Ident(..) | Expr::Literal(crate::parser::LitKind::Int(_) | crate::parser::LitKind::Str(_), _)) {
+        if !matches!(idx, Expr::Ident(..) | Expr::Literal(crate::parser::LitKind::Int(_, _) | crate::parser::LitKind::Str(_), _)) {
             return None;
         }
         self.resolve_local(nama)

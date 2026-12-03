@@ -193,7 +193,7 @@ impl Codegen {
 
     /// Pintu parse bilangan bulat (`str::to_int`, `parse_int`, `.to_int()`).
     pub fn pintu_parse_bulat(&mut self, v: &Val, pintu: &str, span: Span) -> Result<Val, String> {
-        let repr = JrgType::I64;
+        let repr = JrgType::int_bawaan();
         if v.ty == JrgType::Never { return Ok(Val { text: "undef".into(), ty: repr }); }
         if v.ty == JrgType::Any {
             return self.per_tag(v, &repr, span, |cg, isi| cg.pintu_parse_bulat(isi, pintu, span),
@@ -446,7 +446,7 @@ impl Codegen {
         let gab = self.fresh_label("kvany.gab.");
         let golongan: [(i32, Option<JrgType>, &str); 9] = [
             (TAG_NIL, Some(JrgType::Nil), "nil"), (TAG_BOOL, Some(JrgType::Bool), "bool"),
-            (TAG_INT, Some(JrgType::I64), "int"), (TAG_FLOAT, Some(JrgType::F64), "float"),
+            (TAG_INT, Some(JrgType::int_bawaan()), "int"), (TAG_FLOAT, Some(JrgType::F64), "float"),
             (TAG_RUNE, Some(JrgType::Rune), "rune"), (TAG_STR, Some(JrgType::Str), "string"),
             (TAG_UNIT, None, "unit"), (TAG_SLICE, None, "array"), (TAG_DICT, None, "dict"),
         ];

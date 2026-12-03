@@ -27,7 +27,7 @@ use crate::interpreter::eval_expr::{nama_tipe_sasaran, nilai_ke_usize, nilai_ke_
 impl Interpreter {
     pub(crate) fn eval_lit(&self, lit: &LitKind) -> Value {
         match lit {
-            LitKind::Int(n)    => Value::Int(*n as i128),
+            LitKind::Int(n, _)    => Value::Int(*n as i128),
             LitKind::Float(f)  => Value::Float(*f),
             LitKind::Imag(f)   => Value::Float(*f),
             LitKind::Rune(c)   => Value::Rune(*c),

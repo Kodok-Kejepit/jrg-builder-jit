@@ -322,7 +322,7 @@ impl Parser {
             let tulisan = if negatif { format!("-{}", v) } else { v.to_string() };
             return Err(ParseError { msg: crate::interpreter::pesan_literal_luber(&tulisan), span: sp });
         }
-        Ok(LitKind::Int(if negatif { (v as i128).wrapping_neg() as u128 } else { v }))
+        Ok(LitKind::bulat(if negatif { (v as i128).wrapping_neg() as u128 } else { v }))
     }
 
     /// Parses exactly one literal pattern usable as a range bound. Bounds

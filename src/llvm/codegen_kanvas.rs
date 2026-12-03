@@ -41,7 +41,7 @@ fn nol() -> Span { Span { lo: crate::lexer::BytePos(0), hi: crate::lexer::BytePo
 impl Codegen {
     pub(crate) fn tipe_kanvas(&mut self) -> JrgType {
         if !self.types.structs.contains_key(LABEL_KANVAS) {
-            self.types.register_struct(StructLayout { name: LABEL_KANVAS.to_string(), fields: vec![("id".to_string(), JrgType::I64)] });
+            self.types.register_struct(StructLayout { name: LABEL_KANVAS.to_string(), fields: vec![("id".to_string(), JrgType::lebar_mesin())] });
         }
         JrgType::Struct(LABEL_KANVAS.to_string())
     }
@@ -135,7 +135,7 @@ impl Codegen {
         match hasil_metode(m) {
             Hasil::Unit => Val::unit(),
             Hasil::Bool => Val { text: "0".into(), ty: JrgType::Bool },
-            Hasil::Int => Val { text: "0".into(), ty: JrgType::I64 },
+            Hasil::Int => Val { text: "0".into(), ty: JrgType::lebar_mesin() },
             Hasil::Float => Val { text: "0.0".into(), ty: JrgType::F64 },
             Hasil::Warna => { let t = self.tipe_warna(); Val { text: "zeroinitializer".into(), ty: t } }
             Hasil::Posisi => { let t = self.tipe_posisi(); Val { text: "zeroinitializer".into(), ty: t } }
@@ -145,7 +145,7 @@ impl Codegen {
     fn tipe_warna(&mut self) -> JrgType {
         if self.types.structs.contains_key("Warna") { return JrgType::Struct("Warna".into()); }
         if !self.types.structs.contains_key(LABEL_WARNA) {
-            let f = ["r", "g", "b", "a"].iter().map(|n| (n.to_string(), JrgType::I64)).collect();
+            let f = ["r", "g", "b", "a"].iter().map(|n| (n.to_string(), JrgType::int_bawaan())).collect();
             self.types.register_struct(StructLayout { name: LABEL_WARNA.to_string(), fields: f });
         }
         JrgType::Struct(LABEL_WARNA.to_string())
@@ -218,7 +218,7 @@ impl Codegen {
                 self.emit(format!("{} = trunc i64 {} to i8", b, a));
                 Val { text: b, ty: JrgType::Bool }
             }
-            Hasil::Int => Val { text: muatan(self, 0), ty: JrgType::I64 },
+            Hasil::Int => Val { text: muatan(self, 0), ty: JrgType::lebar_mesin() },
             Hasil::Float => {
                 let a = muatan(self, 0);
                 let f = self.fresh("kvf.");
@@ -258,8 +258,8 @@ impl Codegen {
                     let (g, d) = (self.fresh("kvw."), self.fresh("kvw."));
                     self.emit(format!("{} = lshr i64 {}, {}", g, a, i * 8));
                     self.emit(format!("{} = and i64 {}, 255", d, g));
-                    let tempat = self.spill_to_place(&Val { text: d, ty: JrgType::I64 });
-                    let e = self.lokal_sementara(tempat, JrgType::I64, span);
+                    let tempat = self.spill_to_place(&Val { text: d, ty: JrgType::lebar_mesin() });
+                    let e = self.lokal_sementara(tempat, JrgType::lebar_mesin(), span);
                     kolom.push(FieldInit { name: nama.to_string(), value: e, span: nol() });
                 }
                 let JrgType::Struct(nama) = &ty else { unreachable!() };

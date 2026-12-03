@@ -166,6 +166,7 @@ pub struct Codegen {
     pub(crate) entry_allocas: Vec<String>,
     /// Memo jumlah karakter per fungsi (`jumlah_karakter`): tempat ptr, panjang, jumlah di blok masuk.
     pub(crate) memo_teks_lokal: Option<(String, String, String)>,
+    pub(crate) kursor_teks_lokal: Option<String>,
     /// `a` di `let r = arr::pop(a)` yang ditimpa pernyataan berikutnya (`capture::pindah_sebelum_ditimpa`).
     pub(crate) pop_pindah: Option<String>,
     /// `(a, r)`: `a = r[0]` sesudah pop berbagi itu boleh memindah `r.0`, karena sisa blok cuma membaca `r[1]`.
@@ -434,6 +435,7 @@ impl Codegen {
             cur_lines: Vec::new(),
             entry_allocas: Vec::new(),
             memo_teks_lokal: None,
+            kursor_teks_lokal: None,
             pop_pindah: None,
             pop_tugas_pindah: None,
             var_isi_terbukti: false,
@@ -653,8 +655,16 @@ impl Codegen {
         nama.starts_with("jrg_") || nama.starts_with("md.") || (self.unit_lapis.is_some() && Some(self.unit_simbol_dari(nama)) == self.unit_lapis)
     }
 
+    /// Situs yang dipasang `emit` sebelum panggilan runtime, sebagai nilai: -1 = tidak memasang (lapis mewarisi situs
+    /// pemanggilnya). Untuk pembantu IR yang memanggil runtime cuma di jalur gagalnya.
+    pub(crate) fn situs_untuk_runtime(&mut self) -> i64 {
+        if self.warisi_situs || Some(self.unit_kini) == self.unit_lapis { return -1; }
+        let n = self.nomor_situs().unwrap_or(0);
+        if n > 0 || !self.tanpa_situs { n as i64 } else { -1 }
+    }
+
     /// Nomor situs untuk `span_kini`; `None` di lapis (lokasinya bukan milik pemakai) dan tanpa span.
-    fn nomor_situs(&mut self) -> Option<usize> {
+    pub(crate) fn nomor_situs(&mut self) -> Option<usize> {
         let sp = self.span_kini?;
         if self.tanpa_situs || Some(self.unit_kini) == self.unit_lapis || (sp.lo.0 == 0 && sp.hi.0 == 0) || sp.hi.0 < sp.lo.0 { return None; }
         let kunci = (sp.lo.0, sp.hi.0, self.unit_berkas.get(self.unit_kini).copied().unwrap_or(0));
@@ -1060,6 +1070,7 @@ impl Codegen {
         self.cur_lines.clear();
         self.entry_allocas.clear();
         self.memo_teks_lokal = None;
+        self.kursor_teks_lokal = None;
         self.cur_label = "entry".to_string();
         self.terminated = false;
         self.loop_stack.clear();

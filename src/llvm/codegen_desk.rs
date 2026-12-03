@@ -193,7 +193,7 @@ impl Codegen {
         self.start_block(l_pas);
         let mut akhir = Vec::new();
         for (j, pj) in ps.iter().enumerate() {
-            let e = Expr::Index { obj: Box::new(isi.clone()), idx: Box::new(Expr::Literal(LitKind::Int(j as u128), span)), span };
+            let e = Expr::Index { obj: Box::new(isi.clone()), idx: Box::new(Expr::Literal(LitKind::bulat(j as u128), span)), span };
             let x = match self.codegen_expr(&e, Some(pj)) { Ok(x) => x, Err(g) => return Some(Err(g)) };
             let e_ty = x.ty.clone();
             let Some(x) = self.coerce_diam(&x, pj) else {

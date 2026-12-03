@@ -29,7 +29,7 @@ const PEMBERSIH: &str = "~{dirflag},~{fpsr},~{flags}";
 
 impl Codegen {
     fn asli_bulat(&mut self, nama: &str, e: &Expr) -> Result<Val, String> {
-        let v = self.codegen_expr(e, Some(&JrgType::I64))?;
+        let v = self.codegen_expr(e, Some(&JrgType::int_bawaan()))?;
         if !v.ty.is_int() {
             return Err(super::galat::tandai(e.span(), format!(
                 "`asli::{}` butuh bilangan bulat, dapat `{}`", nama, v.ty.nama_typeof())));
@@ -54,10 +54,10 @@ impl Codegen {
     }
 
     fn asli_lebar(&mut self, s: &str, lebar: u32) -> Val {
-        if lebar == 64 { return Val { text: s.to_string(), ty: JrgType::I64 }; }
+        if lebar == 64 { return Val { text: s.to_string(), ty: JrgType::lebar_mesin() }; }
         let t = self.fresh("asz.");
         self.emit(format!("{} = zext i{} {} to i64", t, lebar, s));
-        Val { text: t, ty: JrgType::I64 }
+        Val { text: t, ty: JrgType::lebar_mesin() }
     }
 
     pub(crate) fn codegen_asli(&mut self, item: &str, args: &[Expr], span: Span) -> Result<Val, String> {
@@ -75,7 +75,7 @@ impl Codegen {
         if item == "interupsi" {
             let v = self.asli_bulat(item, &args[0])?;
             self.asli_rentang(item, "vektor", &v, 255);
-            let ty = JrgType::Fn(vec![JrgType::I64], Box::new(JrgType::Unit));
+            let ty = JrgType::Fn(vec![JrgType::int_bawaan()], Box::new(JrgType::Unit));
             let f = self.codegen_expr(&args[1], Some(&ty))?;
             if !matches!(f.ty, JrgType::Fn(..)) {
                 return Err(super::galat::tandai(args[1].span(), format!(
@@ -166,7 +166,7 @@ impl Codegen {
                 let t = self.fresh("ast.");
                 self.emit(format!("{} = call i64 @llvm.readcyclecounter()", t));
                 self.ensure_extern("declare i64 @llvm.readcyclecounter()", "llvm.readcyclecounter");
-                Ok(Val { text: t, ty: JrgType::I64 })
+                Ok(Val { text: t, ty: JrgType::lebar_mesin() })
             }
             "rdmsr" => {
                 self.asli_rentang(item, "MSR", &a[0], 0xFFFF_FFFF);
@@ -182,7 +182,7 @@ impl Codegen {
                 self.emit(format!("{} = zext i32 {} to i64", dz, d0));
                 self.emit(format!("{} = shl i64 {}, 32", ds, dz));
                 self.emit(format!("{} = or i64 {}, {}", g, ds, az));
-                Ok(Val { text: g, ty: JrgType::I64 })
+                Ok(Val { text: g, ty: JrgType::lebar_mesin() })
             }
             "wrmsr" => {
                 self.asli_rentang(item, "MSR", &a[0], 0xFFFF_FFFF);
@@ -202,7 +202,7 @@ impl Codegen {
                 let r = self.fresh("asc.");
                 self.emit(format!("{} = call {{ i32, i32, i32, i32 }} asm sideeffect \"cpuid\", \
                     \"={{eax}},={{ebx}},={{ecx}},={{edx}},{{eax}},{{ecx}},{}\"(i32 {}, i32 {})", r, PEMBERSIH, l, s));
-                let ty = JrgType::Tuple(vec![JrgType::I64; 4]);
+                let ty = JrgType::Tuple(vec![JrgType::lebar_mesin(); 4]);
                 let mut kini = "undef".to_string();
                 for i in 0..4 {
                     let e = self.fresh("asc.");
@@ -217,7 +217,7 @@ impl Codegen {
             "cr0" | "cr2" | "cr3" | "cr4" => {
                 let t = self.fresh("asr.");
                 self.emit(format!("{} = call i64 asm sideeffect \"mov %{}, $0\", \"=r,{}\"()", t, item, PEMBERSIH));
-                Ok(Val { text: t, ty: JrgType::I64 })
+                Ok(Val { text: t, ty: JrgType::lebar_mesin() })
             }
             "tulis_cr3" => {
                 self.emit(format!("call void asm sideeffect \"mov $0, %cr3\", \"r,~{{memory}},{}\"(i64 {})", PEMBERSIH, a[0].text));
@@ -233,7 +233,7 @@ impl Codegen {
                 self.ensure_extern("declare i64 @jrg_bebas_memori_n()", "jrg_bebas_memori_n");
                 let t = self.fresh("asm.");
                 self.emit(format!("{} = call i64 @jrg_bebas_memori_n()", t));
-                Ok(Val { text: t, ty: JrgType::I64 })
+                Ok(Val { text: t, ty: JrgType::lebar_mesin() })
             }
             "memori" => {
                 self.ensure_extern("declare i64 @jrg_bebas_memori(i64, ptr, ptr)", "jrg_bebas_memori");
@@ -245,7 +245,7 @@ impl Codegen {
                 let pesan = format!("`asli::memori`: entri {} tidak ada (lihat `asli::memori_n()`)", super::codegen_konversi::PENANDA);
                 let vv = a[0].clone();
                 self.gagal_bila(&c, |cg| cg.panik_sisip(&pesan, &super::codegen_konversi::Cetak::Bulat(vv)));
-                let ty = JrgType::Tuple(vec![JrgType::I64; 3]);
+                let ty = JrgType::Tuple(vec![JrgType::lebar_mesin(); 3]);
                 let (la, lp) = (self.fresh("asm."), self.fresh("asm."));
                 self.emit(format!("{} = load i64, ptr {}", la, pa));
                 self.emit(format!("{} = load i64, ptr {}", lp, pp));
@@ -261,7 +261,7 @@ impl Codegen {
                 self.ensure_extern("declare void @jrg_bebas_layar(ptr, ptr, ptr, ptr)", "jrg_bebas_layar");
                 let p: Vec<String> = (0..4).map(|_| self.alloca_raw("asly.", "i64", Some(8))).collect();
                 self.emit(format!("call void @jrg_bebas_layar(ptr {}, ptr {}, ptr {}, ptr {})", p[0], p[1], p[2], p[3]));
-                let ty = JrgType::Tuple(vec![JrgType::I64; 4]);
+                let ty = JrgType::Tuple(vec![JrgType::lebar_mesin(); 4]);
                 let mut kini = "undef".to_string();
                 for (i, x) in p.iter().enumerate() {
                     let (l, n) = (self.fresh("asly."), self.fresh("asly."));
@@ -291,7 +291,7 @@ impl Codegen {
                 self.emit(format!("{} = icmp slt i64 {}, 0", c, t));
                 let p = pesan.to_string();
                 self.gagal_bila(&c, |cg| cg.panik(&p));
-                Ok(if item == "bingkai_baru" { Val { text: t, ty: JrgType::I64 } } else { unit })
+                Ok(if item == "bingkai_baru" { Val { text: t, ty: JrgType::lebar_mesin() } } else { unit })
             }
             _ => unreachable!("NAMA_ASLI dan codegen_asli tidak sepakat soal `{}`", item),
         }

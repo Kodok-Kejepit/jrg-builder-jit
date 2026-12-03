@@ -296,14 +296,14 @@ impl Codegen {
             self.gagal_bila(&syarat, |cg| cg.panik_sisip(&pesan, &super::codegen_konversi::Cetak::Bulat(vv)));
         }
         let nilai = match tag {
-            TAG_INT => self.coerce_longgar(v, &JrgType::I64),
+            TAG_INT => self.coerce_longgar(v, &JrgType::int_bawaan()),
             TAG_FLOAT => self.coerce_longgar(v, &JrgType::F64),
-            TAG_NIL | TAG_UNIT => Val { text: "0".into(), ty: JrgType::I64 },
+            TAG_NIL | TAG_UNIT => Val { text: "0".into(), ty: JrgType::lebar_mesin() },
             _ => v.clone(),
         };
         if !matches!(tag, TAG_NIL | TAG_UNIT) {
             let ty_simpan = match tag {
-                TAG_SLICE => JrgType::Slice(Box::new(JrgType::I64)),
+                TAG_SLICE => JrgType::Slice(Box::new(JrgType::lebar_mesin())),
                 _ => nilai.ty.clone(),
             };
             // Array tetap diluruhkan jadi slice lebih dulu: `[2 x i64]` panjangnya
@@ -377,7 +377,7 @@ impl Codegen {
             JrgType::Unit => Ok(Val::unit()),
             _ => {
                 let lebar = match tag_untuk(tujuan) {
-                    Some(TAG_INT) => JrgType::I64,
+                    Some(TAG_INT) => JrgType::int_bawaan(),
                     Some(TAG_FLOAT) => JrgType::F64,
                     _ => tujuan.clone(),
                 };
@@ -710,7 +710,7 @@ impl Codegen {
             TAG_UNIT, l_unit, TAG_SLICE, l_agr, TAG_DICT, l_agr, TAG_BURAM, l_bur));
 
         for (lbl, ty) in [
-            (l_nil, JrgType::Nil), (l_bool, JrgType::Bool), (l_int, JrgType::I64),
+            (l_nil, JrgType::Nil), (l_bool, JrgType::Bool), (l_int, JrgType::int_bawaan()),
             (l_flt, JrgType::F64), (l_rune, JrgType::Rune), (l_str, JrgType::Str),
         ] {
             self.start_block(lbl);
@@ -772,7 +772,7 @@ impl Codegen {
         self.terminate(format!("br i1 {}, label %{}, label %{}", adalah_int, b_int, b_flt));
 
         self.start_block(b_int);
-        let iv = self.buka_any(v, &JrgType::I64, span)?;
+        let iv = self.buka_any(v, &JrgType::int_bawaan(), span)?;
         let fv = self.coerce_longgar(&iv, &JrgType::F64);
         self.emit(format!("store double {}, ptr {}", fv.text, slot));
         self.terminate(format!("br label %{}", gab));
@@ -795,11 +795,11 @@ impl Codegen {
 
         let golongan: Vec<(i32, JrgType)> = vec![
             (TAG_NIL, JrgType::Nil), (TAG_UNIT, JrgType::Unit),
-            (TAG_BOOL, JrgType::Bool), (TAG_INT, JrgType::I64),
+            (TAG_BOOL, JrgType::Bool), (TAG_INT, JrgType::int_bawaan()),
             (TAG_FLOAT, JrgType::F64), (TAG_RUNE, JrgType::Rune),
             (TAG_STR, JrgType::Str),
-            (TAG_SLICE, JrgType::Slice(Box::new(JrgType::I64))),
-            (TAG_DICT, JrgType::Dict(Box::new(JrgType::I64))),
+            (TAG_SLICE, JrgType::Slice(Box::new(JrgType::lebar_mesin()))),
+            (TAG_DICT, JrgType::Dict(Box::new(JrgType::lebar_mesin()))),
         ];
         let label: Vec<String> = golongan.iter()
             .map(|(t, _)| self.fresh_label(&format!("anyty.{}.", t)))
@@ -941,7 +941,7 @@ impl Codegen {
                 let ambil_kiri = self.fresh_label("aany.mulkiri.");
                 let ambil_kanan = self.fresh_label("aany.mulkanan.");
                 let slot_s = self.alloca_typed("aanyms.", &JrgType::Str);
-                let slot_n = self.alloca_typed("aanymn.", &JrgType::I64);
+                let slot_n = self.alloca_typed("aanymn.", &JrgType::int_bawaan());
                 self.terminate(format!(
                     "br i1 {}, label %{}, label %{}", kiri_str, ambil_kiri, ambil_kanan));
 
@@ -950,8 +950,8 @@ impl Codegen {
                 let nt = self.fresh("aanymt.");
                 self.emit(format!("{} = icmp eq i32 {}, {}", nt, rt.text, TAG_INT));
                 self.emit(format!("store %JrgStr {}, ptr {}", sv.text, slot_s));
-                let nv = self.buka_any(&r, &JrgType::I64, span)?;
-                self.emit(format!("store i64 {}, ptr {}", nv.text, slot_n));
+                let nv = self.buka_any(&r, &JrgType::int_bawaan(), span)?;
+                self.emit(format!("store {} {}, ptr {}", JrgType::INT_LL, nv.text, slot_n));
                 self.terminate(format!("br i1 {}, label %{}, label %{}", nt, bs, bn));
 
                 self.start_block(ambil_kanan);
@@ -959,13 +959,13 @@ impl Codegen {
                 let nt2 = self.fresh("aanymt.");
                 self.emit(format!("{} = icmp eq i32 {}, {}", nt2, lt.text, TAG_INT));
                 self.emit(format!("store %JrgStr {}, ptr {}", sv2.text, slot_s));
-                let nv2 = self.buka_any(&l, &JrgType::I64, span)?;
-                self.emit(format!("store i64 {}, ptr {}", nv2.text, slot_n));
+                let nv2 = self.buka_any(&l, &JrgType::int_bawaan(), span)?;
+                self.emit(format!("store {} {}, ptr {}", JrgType::INT_LL, nv2.text, slot_n));
                 self.terminate(format!("br i1 {}, label %{}, label %{}", nt2, bs, bn));
 
                 self.start_block(bs);
                 let sv3 = self.load_place(&slot_s, &JrgType::Str);
-                let nv3 = self.load_place(&slot_n, &JrgType::I64);
+                let nv3 = self.load_place(&slot_n, &JrgType::int_bawaan());
                 let h = self.ulang_string(&sv3, &nv3)?;
                 let k = self.kotak_any(&h, span)?;
                 self.emit(format!("store %JrgAny {}, ptr {}", k.text, slot));
@@ -1010,12 +1010,12 @@ impl Codegen {
         //
         // Dimasuki hanya kalau KEDUA tagnya bulat, jadi tidak ada konversi.
         self.start_block(l_int);
-        let lb = self.buka_any(&l, &JrgType::I64, span)?;
-        let rb = self.buka_any(&r, &JrgType::I64, span)?;
+        let lb = self.buka_any(&l, &JrgType::int_bawaan(), span)?;
+        let rb = self.buka_any(&r, &JrgType::int_bawaan(), span)?;
         if *op == BinaryOp::Pow {
             // Eksponen negatif menjawab pecahan, seperti acuan; selain itu pangkat bulat berperiksa.
             let (neg, pos, c) = (self.fresh_label("aany.pown."), self.fresh_label("aany.powp."), self.fresh("aanypn."));
-            self.emit(format!("{} = icmp slt i64 {}, 0", c, rb.text));
+            self.emit(format!("{} = icmp slt {} {}, 0", c, JrgType::INT_LL, rb.text));
             self.terminate(format!("br i1 {}, label %{}, label %{}", c, neg, pos));
             self.start_block(neg);
             let (fl, fr) = (self.coerce_longgar(&lb, &JrgType::F64), self.coerce_longgar(&rb, &JrgType::F64));
@@ -1139,8 +1139,8 @@ impl Codegen {
         self.terminate(format!("br label %{}", gab));
 
         self.start_block(b_int);
-        let liv = self.buka_any(&l, &JrgType::I64, span)?;
-        let riv = self.buka_any(&r, &JrgType::I64, span)?;
+        let liv = self.buka_any(&l, &JrgType::int_bawaan(), span)?;
+        let riv = self.buka_any(&r, &JrgType::int_bawaan(), span)?;
         let h = self.cmp_binop_pub_entry(op, &liv, &riv, span)?;
         self.emit(format!("store i8 {}, ptr {}", h.text, slot));
         self.terminate(format!("br label %{}", gab));

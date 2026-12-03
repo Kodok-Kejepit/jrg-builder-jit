@@ -12,14 +12,14 @@ impl Codegen {
     fn chan_baru(&mut self, ety: JrgType, cap: Option<&Expr>) -> Result<Val, String> {
         let cap_v = match cap {
             Some(e) => {
-                let v = self.codegen_expr(e, Some(&JrgType::I64))?;
+                let v = self.codegen_expr(e, Some(&JrgType::int_bawaan()))?;
                 // Kapasitas bukan bilangan bulat gagal SAAT JALAN dengan kalimat acuan (`kapasitas_chan`), bukan saat kompilasi.
                 if !v.ty.is_int() && v.ty != JrgType::Any {
                     self.panik_statis(&crate::interpreter::pesan_kapasitas_chan(None, &v.ty.nama_typeof()));
-                    Val { text: "0".into(), ty: JrgType::I64 }
-                } else { self.coerce_longgar(&v, &JrgType::I64) }
+                    Val { text: "0".into(), ty: JrgType::lebar_mesin() }
+                } else { self.coerce_longgar(&v, &JrgType::lebar_mesin()) }
             }
-            None => Val { text: "0".into(), ty: JrgType::I64 },
+            None => Val { text: "0".into(), ty: JrgType::lebar_mesin() },
         };
         self.ensure_extern("declare ptr @jrg_chan_new(i64, i64)", "jrg_chan_new");
         let r = self.fresh("chan.");
@@ -215,8 +215,8 @@ impl Codegen {
         let nama = self.nama_galat();
         if self.types.structs.contains_key(&nama) { return JrgType::Struct(nama); }
         self.types.register_struct(super::types::StructLayout { name: nama.clone(), fields: vec![
-            ("baris".to_string(), JrgType::I64), ("berkas".to_string(), JrgType::Str),
-            ("kolom".to_string(), JrgType::I64), ("pesan".to_string(), JrgType::Str)] });
+            ("baris".to_string(), JrgType::int_bawaan()), ("berkas".to_string(), JrgType::Str),
+            ("kolom".to_string(), JrgType::int_bawaan()), ("pesan".to_string(), JrgType::Str)] });
         JrgType::Struct(nama)
     }
 
@@ -293,7 +293,7 @@ impl Codegen {
     fn masa_banyak(&mut self, e: &Expr, balap: bool, nama: &str, np: &str, nl: &str, span: Span) -> Result<Val, String> {
         let a = self.codegen_expr(e, None)?;
         let (t, n) = match &a.ty {
-            JrgType::Array(el, n) => match &**el { JrgType::Masa(t, _) => ((**t).clone(), Some(*n)), _ if *n == 0 => (JrgType::I64, Some(0)), _ => (JrgType::Never, None) },
+            JrgType::Array(el, n) => match &**el { JrgType::Masa(t, _) => ((**t).clone(), Some(*n)), _ if *n == 0 => (JrgType::lebar_mesin(), Some(0)), _ => (JrgType::Never, None) },
             JrgType::Slice(el) => match &**el { JrgType::Masa(t, _) => ((**t).clone(), None), _ => (JrgType::Never, None) },
             _ => (JrgType::Never, None),
         };
@@ -301,7 +301,7 @@ impl Codegen {
             return Err(super::galat::tandai(span, format!("{}: butuh array berisi `Future`/`Task`, dapat `{}`", nama, a.ty.display_name())));
         }
         if n == Some(0) && !balap {
-            return Ok(Val { text: "zeroinitializer".into(), ty: JrgType::Array(Box::new(JrgType::I64), 0) });
+            return Ok(Val { text: "zeroinitializer".into(), ty: JrgType::Array(Box::new(JrgType::lebar_mesin()), 0) });
         }
         let elem = JrgType::Masa(Box::new(t.clone()), false);
         let (ptr, len) = self.bagian_koleksi_pub(&a, &elem);
@@ -377,8 +377,8 @@ impl Codegen {
                     self.emit(format!("call void @jrg_chan_close(ptr {})", cv.text));
                     Ok(Val::unit())
                 }
-                "len" => { let r = self.chan_info(&cv, 0); Ok(Val { text: r, ty: JrgType::I64 }) }
-                "cap" => { let r = self.chan_info(&cv, 1); Ok(Val { text: r, ty: JrgType::I64 }) }
+                "len" => { let r = self.chan_info(&cv, 0); Ok(Val { text: r, ty: JrgType::lebar_mesin() }) }
+                "cap" => { let r = self.chan_info(&cv, 1); Ok(Val { text: r, ty: JrgType::lebar_mesin() }) }
                 "is_closed" => { let r = self.chan_info(&cv, 2); Ok(bool_dari(self, r, "i64")) }
                 "has_value" => { let r = self.chan_info(&cv, 3); Ok(bool_dari(self, r, "i64")) }
                 "try_send" => {

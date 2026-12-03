@@ -460,7 +460,7 @@ impl Parser {
         let span = Span::dummy();
         let field = |nama: &str, bawaan: Option<u128>| StructField {
             vis: Visibility::Public, name: nama.to_string(), ty: TypeExpr::Primitive(PrimTy::Int),
-            default: bawaan.map(|n| Box::new(Expr::Literal(LitKind::Int(n), span))), span };
+            default: bawaan.map(|n| Box::new(Expr::Literal(LitKind::bulat(n), span))), span };
         items.push(Item::Struct(StructDecl {
             vis: Visibility::Public, name: "Warna".to_string(),
             generics: GenericParams { params: Vec::new(), span: None }, parent: None, where_clause: Vec::new(),

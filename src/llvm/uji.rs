@@ -98,7 +98,7 @@ impl Codegen {
         self.ensure_extern("declare i64 @jrg_uji_akhir(ptr, i64)", "jrg_uji_akhir");
         let r = self.fresh("ujak.");
         self.emit(format!("{} = call i64 @jrg_uji_akhir(ptr {}, i64 {})", r, a, b));
-        Ok(Val { text: r, ty: JrgType::I64 })
+        Ok(Val { text: r, ty: JrgType::lebar_mesin() })
     }
 
     /// `@<badan>.badan(ptr %paket)`: badan tugas yang memanggil tes `tes` (milik berkas utama), lalu

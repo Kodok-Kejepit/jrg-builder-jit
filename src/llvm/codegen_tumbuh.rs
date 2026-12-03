@@ -17,7 +17,7 @@ fn jalur_murni(e: &Expr) -> bool {
         Expr::Ident(..) => true,
         Expr::Field { obj, .. } => jalur_murni(obj),
         Expr::Index { obj, idx, .. } =>
-            matches!(&**idx, Expr::Literal(LitKind::Int(_) | LitKind::Str(_), _) | Expr::Ident(..)) && jalur_murni(obj),
+            matches!(&**idx, Expr::Literal(LitKind::Int(_, _) | LitKind::Str(_), _) | Expr::Ident(..)) && jalur_murni(obj),
         _ => false,
     }
 }
@@ -28,7 +28,7 @@ fn jalur_sama(a: &Expr, b: &Expr) -> bool {
         (Expr::Field { obj: p, field: f, .. }, Expr::Field { obj: q, field: g, .. }) => f == g && jalur_sama(p, q),
         (Expr::Index { obj: p, idx: i, .. }, Expr::Index { obj: q, idx: j, .. }) => {
             let sama = match (&**i, &**j) {
-                (Expr::Literal(LitKind::Int(x), _), Expr::Literal(LitKind::Int(y), _)) => x == y,
+                (Expr::Literal(LitKind::Int(x, _), _), Expr::Literal(LitKind::Int(y, _), _)) => x == y,
                 (Expr::Literal(LitKind::Str(x), _), Expr::Literal(LitKind::Str(y), _)) => x == y,
                 (Expr::Ident(x, _), Expr::Ident(y, _)) => x == y,
                 _ => false,
@@ -142,7 +142,7 @@ impl Codegen {
             let Pattern::Ident { name: r, .. } = &l.pattern else { return None };
             let Stmt::Assign(t) = &stmts[i] else { return None };
             let elemen_nol = matches!(&t.values[0], Expr::Index { obj, idx, .. }
-                if matches!(&**obj, Expr::Ident(n, _) if n == r) && matches!(&**idx, Expr::Literal(LitKind::Int(0), _)));
+                if matches!(&**obj, Expr::Ident(n, _) if n == r) && matches!(&**idx, Expr::Literal(LitKind::Int(0, _), _)));
             (elemen_nol && super::codegen_lepas::cuma_bagian_kedua(&stmts[i + 1..], ekor, r)).then(|| (a, r.clone()))
         });
     }
@@ -180,7 +180,7 @@ impl Codegen {
     pub(crate) fn coba_pop_di_tempat(&mut self, a: &AssignStmt) -> Result<bool, String> {
         let ([Expr::Ident(nama, _)], AssignOp::Eq, [Expr::Index { obj, idx, .. }]) =
             (a.targets.as_slice(), &a.op, a.values.as_slice()) else { return Ok(false) };
-        if !matches!(&**idx, Expr::Literal(LitKind::Int(0), _)) { return Ok(false); }
+        if !matches!(&**idx, Expr::Literal(LitKind::Int(0, _), _)) { return Ok(false); }
         let Expr::Call { func, args, .. } = &**obj else { return Ok(false) };
         let [Expr::Ident(m, _)] = args.as_slice() else { return Ok(false) };
         let Expr::PathExpr { segments, .. } = &**func else { return Ok(false) };
@@ -371,7 +371,7 @@ impl Codegen {
             Expr::Index { obj, idx, .. } => match self.tipe_jalur(obj)? {
                 JrgType::Slice(el) | JrgType::Array(el, _) => Some(*el),
                 JrgType::Tuple(ts) => match idx.as_ref() {
-                    Expr::Literal(crate::parser::LitKind::Int(i), _) => ts.get(usize::try_from(*i).ok()?).cloned(),
+                    Expr::Literal(crate::parser::LitKind::Int(i, _), _) => ts.get(usize::try_from(*i).ok()?).cloned(),
                     _ => None,
                 },
                 _ => None,

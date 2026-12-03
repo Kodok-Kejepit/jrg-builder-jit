@@ -476,7 +476,7 @@ impl Codegen {
                 let (p, l) = self.split_str(&sv);
                 let r = self.fresh("mslen.");
                 self.emit(format!("{} = call i64 @jrg_str_char_count(ptr {}, i64 {})", r, p, l));
-                return Some(Ok(Val { text: r, ty: JrgType::I64 }));
+                return Some(Ok(Val { text: r, ty: JrgType::lebar_mesin() }));
             }
             _ => return None,
         };

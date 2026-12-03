@@ -574,7 +574,7 @@ impl Compiler {
             // Jangkauannya sudah dijaga parser (literal positif sampai `i128::MAX`, yang
             // negatif disimpan sebagai pola bit-nya), jadi seluruh 128 bit sah di sini.
             // Dulu dibatasi 64 bit — sisa VM lama — dan `--vm` menolak pola yang jalan di acuan.
-            LitKind::Int(n) => {
+            LitKind::Int(n, _) => {
                 let ci = self.chunk.add_constant(VmValue::Int(*n as i128));
                 self.chunk.emit_arg(OpCode::Const, ci);
                 Ok(())

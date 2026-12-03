@@ -210,7 +210,7 @@ impl Codegen {
                         bendera = Some(crate::parser::nama_tipe(te));
                     }
                 }
-                let t = expected.clone().unwrap_or(JrgType::I64);
+                let t = expected.clone().unwrap_or(JrgType::int_bawaan());
                 self.zero_value(&t)
             }
         };

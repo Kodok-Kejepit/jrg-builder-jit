@@ -99,7 +99,7 @@ impl Codegen {
                         let usai = cg.fresh_label("hof.usai.");
                         cg.terminate(format!("br i1 {}, label %{}, label %{}", b, ya, usai));
                         cg.start_block(ya);
-                        let c = cg.load_place(&cacah_k, &JrgType::I64);
+                        let c = cg.load_place(&cacah_k, &JrgType::lebar_mesin());
                         let p = cg.fresh("hofp.");
                         cg.emit(format!("{} = getelementptr {}, ptr {}, i64 {}",
                             p, he.llvm_ty(), buf_k, c.text));
@@ -114,7 +114,7 @@ impl Codegen {
                         (false, v)
                     };
                     if simpan {
-                        let c = cg.load_place(&cacah_k, &JrgType::I64);
+                        let c = cg.load_place(&cacah_k, &JrgType::lebar_mesin());
                         let p = cg.fresh("hofp.");
                         cg.emit(format!("{} = getelementptr {}, ptr {}, i64 {}",
                             p, he.llvm_ty(), buf_k, c.text));
@@ -127,7 +127,7 @@ impl Codegen {
                     }
                     Ok(())
                 })?;
-                let c = self.load_place(&cacah, &JrgType::I64);
+                let c = self.load_place(&cacah, &JrgType::lebar_mesin());
                 Ok(self.rakit_slice(&buf, &c.text, &hasil_elem))
             }
             "reduce" | "fold" => {
@@ -332,7 +332,7 @@ impl Codegen {
         self.terminate(format!("br label %{}", cond));
 
         self.start_block(cond.clone());
-        let i = self.load_place(&idx, &JrgType::I64);
+        let i = self.load_place(&idx, &JrgType::lebar_mesin());
         let lanjut = self.fresh("hlc.");
         self.emit(format!("{} = icmp slt i64 {}, {}", lanjut, i.text, len));
         self.terminate(format!("br i1 {}, label %{}, label %{}", lanjut, body, end));
@@ -345,7 +345,7 @@ impl Codegen {
         // Indeksnya dibaca ULANG dari slotnya, bukan dipakai `i` di atas:
         // badan HOF membuat blok sendiri (cabang `filter`, keluar awal
         // `find`), jadi register `i` tidak lagi mendominasi tempat ini.
-        let i2 = self.load_place(&idx, &JrgType::I64);
+        let i2 = self.load_place(&idx, &JrgType::lebar_mesin());
         let inext = self.fresh("hln.");
         self.emit(format!("{} = add i64 {}, 1", inext, i2.text));
         self.emit(format!("store i64 {}, ptr {}", inext, idx));

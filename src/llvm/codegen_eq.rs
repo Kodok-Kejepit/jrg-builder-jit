@@ -346,7 +346,7 @@ impl Codegen {
             }
 
             JrgType::Array(elem, n) => {
-                let panjang = Val { text: n.to_string(), ty: JrgType::I64 };
+                let panjang = Val { text: n.to_string(), ty: JrgType::lebar_mesin() };
                 self.bandingkan_berurut(slot, ty, lval, rval, elem, &panjang, span)
             }
 
@@ -372,7 +372,7 @@ impl Codegen {
                 let sp8 = self.from_i1(&sama_panjang);
                 self.dan_ke_slot(slot, &sp8);
 
-                let panjang = Val { text: ll, ty: JrgType::I64 };
+                let panjang = Val { text: ll, ty: JrgType::lebar_mesin() };
                 self.bandingkan_berurut(slot, ty, lval, rval, elem, &panjang, span)
             }
 
@@ -457,10 +457,10 @@ impl Codegen {
                 self.emit(format!("{} = call i32 @jrg_jembatan(ptr {}, i64 {}, ptr {}, i64 2, ptr {})", r, np, nl, pasangan, keluar));
                 let mp = self.fresh("anyeqtm.");
                 self.emit(format!("{} = getelementptr %JrgAny, ptr {}, i32 0, i32 1, i64 0", mp, keluar));
-                let hasil = self.load_place(&mp, &JrgType::I64);
+                let hasil = self.load_place(&mp, &JrgType::lebar_mesin());
                 let bit = self.fresh("anyeqtb.");
                 self.emit(format!("{} = and i64 {}, 255", bit, hasil.text));
-                self.kumpul_sama(slot, &JrgType::I64, &bit, "1", span)?;
+                self.kumpul_sama(slot, &JrgType::lebar_mesin(), &bit, "1", span)?;
                 self.terminate(format!("br label %{}", l_gab));
 
                 self.start_block(l_str);
@@ -476,9 +476,9 @@ impl Codegen {
                 self.terminate(format!("br label %{}", l_gab));
 
                 self.start_block(l_num);
-                let li = self.buka_any(&lv, &JrgType::I64, span)?;
-                let ri = self.buka_any(&rv, &JrgType::I64, span)?;
-                self.kumpul_sama(slot, &JrgType::I64, &li.text, &ri.text, span)?;
+                let li = self.buka_any(&lv, &JrgType::int_bawaan(), span)?;
+                let ri = self.buka_any(&rv, &JrgType::int_bawaan(), span)?;
+                self.kumpul_sama(slot, &JrgType::int_bawaan(), &li.text, &ri.text, span)?;
                 self.terminate(format!("br label %{}", l_gab));
 
                 // Tipe buram: kata-tag penuhnya harus sama, lalu isinya lewat pembanding tipenya.

@@ -15,7 +15,7 @@ impl Codegen {
         if !self.types.structs.contains_key(LABEL_PTR) {
             self.types.register_struct(StructLayout {
                 name: LABEL_PTR.to_string(),
-                fields: vec![("id".to_string(), JrgType::I64)],
+                fields: vec![("id".to_string(), JrgType::lebar_mesin())],
             });
         }
         JrgType::Struct(LABEL_PTR.to_string())
@@ -96,7 +96,7 @@ impl Codegen {
                 let id = self.id_ptr(&p, &fname, span)?;
                 match item {
                     "is_null" | "addr" => {
-                        if item == "addr" { return Ok(Val { text: id, ty: JrgType::I64 }); }
+                        if item == "addr" { return Ok(Val { text: id, ty: JrgType::lebar_mesin() }); }
                         let (c, b) = (self.fresh("ptr."), self.fresh("ptr."));
                         self.emit(format!("{} = icmp eq i64 {}, 0", c, id));
                         self.emit(format!("{} = zext i1 {} to i8", b, c));
@@ -164,7 +164,7 @@ impl Codegen {
         let kotak = isi.clone();
         let awal = format!("{}: ", fname);
         self.gagal_bila(&c, |cg| {
-            let n = cg.buka_any(&kotak, &JrgType::I64, Span { lo: crate::lexer::BytePos(0), hi: crate::lexer::BytePos(0), file_id: 0 }).map(|v| v.text).unwrap_or_else(|_| "0".into());
+            let n = cg.buka_any(&kotak, &JrgType::int_bawaan(), Span { lo: crate::lexer::BytePos(0), hi: crate::lexer::BytePos(0), file_id: 0 }).map(|v| v.text).unwrap_or_else(|_| "0".into());
             cg.ensure_extern("declare void @jrg_panic_luber_awal(ptr, i64, i64, i64, i32, i32, i32) cold noreturn",
                 "jrg_panic_luber_awal");
             let a = cg.intern_string(&awal);

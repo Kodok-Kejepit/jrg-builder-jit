@@ -188,7 +188,7 @@ impl Codegen {
         // Larik campur (`[1, 2.5, 3]`): dilipat lewat aritmetika bertag, tiap elemennya harus angka (AGI-20261120-23).
         if elem == JrgType::Any {
             let (ptr, len) = self.bagian_koleksi_pub(&koleksi, &elem);
-            let awal = Val { text: if kali { "1" } else { "0" }.into(), ty: JrgType::I64 };
+            let awal = Val { text: if kali { "1" } else { "0" }.into(), ty: JrgType::int_bawaan() };
             let awal = self.kotak_any(&awal, span)?;
             let akum = self.alloca_typed("suma.", &JrgType::Any);
             self.emit(format!("store %JrgAny {}, ptr {}", awal.text, akum));
@@ -267,7 +267,7 @@ impl Codegen {
         let (koleksi, elem) = self.arg_koleksi(&args[0], "swap", span)?;
         let mut ix = Vec::new();
         for a in &args[1..] {
-            let v = self.codegen_expr(a, Some(&JrgType::I64))?;
+            let v = self.codegen_expr(a, Some(&JrgType::int_bawaan()))?;
             if !v.ty.is_int() {
                 return Err(super::galat::tandai(span, crate::interpreter::pesan_bukan_bulat("arr::swap", &v.ty.display_name(), None)));
             }
@@ -291,7 +291,7 @@ impl Codegen {
     fn arr_ambil(&mut self, item: &str, args: &[Expr], span: Span) -> Result<Val, String> {
         let nama = format!("arr::{}", item);
         let (koleksi, elem) = self.arg_koleksi(&args[0], item, span)?;
-        let n = self.codegen_expr(&args[1], Some(&JrgType::I64))?;
+        let n = self.codegen_expr(&args[1], Some(&JrgType::int_bawaan()))?;
         if !n.ty.is_int() {
             return Err(super::galat::tandai(span, crate::interpreter::pesan_bukan_bulat(&nama, &n.ty.display_name(), None)));
         }
@@ -628,21 +628,21 @@ impl Codegen {
         Some((|| {
             let panjang = self.panjang_koleksi(v, span)?;
             let idx = match metode {
-                "first" => Val { text: "0".into(), ty: JrgType::I64 },
+                "first" => Val { text: "0".into(), ty: JrgType::lebar_mesin() },
                 "last" => {
                     let r = self.fresh("lastix.");
                     self.emit(format!("{} = sub i64 {}, 1", r, panjang.text));
-                    Val { text: r, ty: JrgType::I64 }
+                    Val { text: r, ty: JrgType::lebar_mesin() }
                 }
                 _ => {
                     // Aturan `a[i]`: negatif dihitung dari belakang; di luar batas tetap `None`/cadangan.
-                    let i = self.codegen_expr(&args[0], Some(&JrgType::I64))?;
+                    let i = self.codegen_expr(&args[0], Some(&JrgType::int_bawaan()))?;
                     let i = self.bulat_arg(&i, &format!("arr::{}", metode), span)?;
                     let (neg, tambah, r) = (self.fresh("ixneg."), self.fresh("ixplus."), self.fresh("ixn."));
                     self.emit(format!("{} = icmp slt i64 {}, 0", neg, i.text));
                     self.emit(format!("{} = add i64 {}, {}", tambah, i.text, panjang.text));
                     self.emit(format!("{} = select i1 {}, i64 {}, i64 {}", r, neg, tambah, i.text));
-                    Val { text: r, ty: JrgType::I64 }
+                    Val { text: r, ty: JrgType::lebar_mesin() }
                 }
             };
             // Di dalam batas? `first`/`last` pada koleksi kosong menjawab
@@ -708,7 +708,7 @@ impl Codegen {
 impl Codegen {
     /// Ubah `i64` yang memakai `-1` sebagai "tidak ketemu" jadi `Option<int>`.
     pub fn indeks_ke_option(&mut self, r: &str) -> Result<Val, String> {
-        let elem = JrgType::I64;
+        let elem = JrgType::int_bawaan();
         let en = self.instantiate_option(&elem);
         let hasil_ty = JrgType::Enum(en.clone());
         let slot = self.alloca_typed("ixopt.", &hasil_ty);
@@ -725,7 +725,7 @@ impl Codegen {
             .ok_or_else(|| "layout Option tidak terdaftar".to_string())?;
         let vs = layout.variant("Some").cloned()
             .ok_or_else(|| "variant Some tidak ada".to_string())?;
-        let isi = Val { text: r.to_string(), ty: JrgType::I64 };
+        let isi = Val { text: r.to_string(), ty: JrgType::int_bawaan() };
         let some = self.build_enum_value(&en, &layout, &vs, &[isi])?;
         self.emit(format!("store {} {}, ptr {}", hasil_ty.llvm_ty(), some.text, slot));
         self.terminate(format!("br label %{}", l_end));
@@ -768,7 +768,7 @@ impl Codegen {
 
         self.start_block(l_ada);
         let tempat = self.spill_to_place(v);
-        let ix = Val { text: baru_n.clone(), ty: JrgType::I64 };
+        let ix = Val { text: baru_n.clone(), ty: JrgType::lebar_mesin() };
         let (ep, ety) = self.get_index_place(&tempat, &v.ty, &ix, span)?;
         let ev = self.load_place(&ep, &ety);
         let ev = self.coerce(&ev, elem);
@@ -795,7 +795,7 @@ impl Codegen {
             self.emit(format!("{} = insertvalue {} {}, i64 {}, 1", r, t, v.text, n_aman));
             Val { text: r, ty: v.ty.clone() }
         } else {
-            self.iris_awal(v, &Val { text: n_aman, ty: JrgType::I64 }, elem, span)?
+            self.iris_awal(v, &Val { text: n_aman, ty: JrgType::lebar_mesin() }, elem, span)?
         };
         let tup_ty = JrgType::Tuple(vec![irisan.ty.clone(), opt_ty.clone()]);
         let slot = self.alloca_typed("poptup.", &tup_ty);

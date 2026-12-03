@@ -274,7 +274,7 @@ pub struct TypeResolveCtx<'a> {
 pub fn resolve_prim(p: &PrimTy) -> JrgType {
     match p {
         PrimTy::I8 => JrgType::I8, PrimTy::I16 => JrgType::I16, PrimTy::I32 => JrgType::I32,
-        PrimTy::I64 => JrgType::I64, PrimTy::I128 => JrgType::I128, PrimTy::Isize => JrgType::I64,
+        PrimTy::I64 => JrgType::I64, PrimTy::I128 => JrgType::I128, PrimTy::Isize => JrgType::lebar_mesin(),
         PrimTy::U8 => JrgType::U8, PrimTy::U16 => JrgType::U16, PrimTy::U32 => JrgType::U32,
         PrimTy::U64 => JrgType::U64, PrimTy::U128 => JrgType::U128, PrimTy::Usize => JrgType::U64,
         PrimTy::Int => JrgType::int_bawaan(), PrimTy::Uint => JrgType::U64,
@@ -427,8 +427,8 @@ fn resolve_named(nt: &NamedType, ctx: &TypeResolveCtx) -> Result<JrgType, String
 fn const_eval_array_len(e: &crate::parser::Expr) -> Result<u64, String> {
     use crate::parser::{Expr, LitKind};
     match e {
-        Expr::Literal(LitKind::Int(n), _) if *n <= i64::MAX as u128 => Ok(*n as u64),
-        Expr::Literal(LitKind::Int(_), _) => {
+        Expr::Literal(LitKind::Int(n, _), _) if *n <= i64::MAX as u128 => Ok(*n as u64),
+        Expr::Literal(LitKind::Int(_, _), _) => {
             Err("panjang array terlalu besar untuk indeks i64".into())
         }
         _ => Err("panjang array harus berupa literal integer konstan".into()),

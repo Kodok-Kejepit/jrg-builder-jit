@@ -45,8 +45,8 @@ impl Codegen {
                 ty: None, init: Box::new(init), lifetime: None, span })
         };
         let tambah = |e: &Expr| Stmt::Assign(AssignStmt {
-            targets: vec![e.clone()], op: AssignOp::PlusEq, values: vec![Expr::Literal(LitKind::Int(1), span)], span });
-        let mut stmts = vec![ikat(&hasil, ps.clone()), ikat(&n, Expr::Literal(LitKind::Int(0), span))];
+            targets: vec![e.clone()], op: AssignOp::PlusEq, values: vec![Expr::Literal(LitKind::bulat(1), span)], span });
+        let mut stmts = vec![ikat(&hasil, ps.clone()), ikat(&n, Expr::Literal(LitKind::bulat(0), span))];
         for (f, _) in &field { stmts.push(jika(ada(f), vec![tambah(&n)])); }
         let daftar: Vec<&str> = field.iter().map(|(f, _)| f.as_str()).collect();
         let beda = Expr::Binary { op: BinaryOp::Ne, lhs: Box::new(panggil(&["", "len"], vec![pd.clone()])),
