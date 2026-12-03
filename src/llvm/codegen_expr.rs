@@ -992,7 +992,13 @@ impl Codegen {
         }
         self.terminate("unreachable".to_string());
         self.start_block(ok);
-        Val { text: r, ty: lv.ty.clone() }
+        // Hasilnya dihitung ulang dengan `nsw`/`nuw` di blok yang sudah lolos pemeriksaan (sama persis, karena luapan di
+        // sini mustahil): hasil `with.overflow` tidak membawa fakta itu. Fase 6d: `call_recursion` −8,5% jam,
+        // `match_dispatch` +2,8% (LLVM jadi mengubah rantai `if` ke `select`), total sembilan kernel −1,5%.
+        let f = self.fresh("i.");
+        self.emit(format!("{} = {} {} {} {}, {}", f, nama, if bertanda { "nsw" } else { "nuw" }, t, lv.text, rv.text));
+        let _ = r;
+        Val { text: f, ty: lv.ty.clone() }
     }
 
     /// Jumlah/indeks bulat sebagai `i64`, DIJENUHKAN: `u64`/`i128` di luar 64 bit jadi `i64::MAX`/`MIN`, jadi pemeriksaan
