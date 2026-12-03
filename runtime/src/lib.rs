@@ -845,6 +845,14 @@ pub extern "C" fn jrg_print_str(ptr: *const u8, len: i64, to_stderr: i32) {
     write_out(s, to_stderr);
 }
 
+/// Cetak bita yang PASTI UTF-8 sah (digit dari IR) tanpa validasi ulang.
+#[no_mangle]
+pub unsafe extern "C" fn jrg_print_bita(ptr: *const u8, len: i64, to_stderr: i32) {
+    if ptr.is_null() || len <= 0 { return; }
+    let b = core::slice::from_raw_parts(ptr, len as usize);
+    if to_stderr != 0 { write_all(FD_STDERR, b) } else { with_stdout(|buffer| buffer.write_bytes(b)) }
+}
+
 #[no_mangle]
 pub extern "C" fn jrg_print_char(cp: u32, to_stderr: i32) {
     if let Some(c) = char::from_u32(cp) {

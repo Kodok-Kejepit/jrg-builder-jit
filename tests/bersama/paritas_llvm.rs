@@ -6709,4 +6709,17 @@ pub fn main() {
     wok(len(u), u.substr(0, 40))
 }
 "#),
+    // Langkah 5g int bawaan: mencetak bulat lewat digit IR dan jrg_print_bita, tanpa fmt.
+    ("cetak bulat di IR, tepi 64 bit", r#"package main
+pub fn main() {
+    let a = [0, 1, -1, 9, 10, -10, 99, 100, -100, 12345, -98765, 999999999999999999, 1000000000000000000, 9223372036854775807, -9223372036854775807 - 1]
+    for _, x in a { wok(x) }
+    for _, x in a { wok_(x) wok_(" ") }
+    wok("")
+    var p = 1
+    for i in 0..19 { wok(p, p - 1, 0 - p) if i < 18 { p = p * 10 } }
+    let t = (1, -2)
+    wok(t, [3, -4], 5 as i32, -6 as i8)
+}
+"#),
 ];

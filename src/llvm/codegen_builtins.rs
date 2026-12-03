@@ -197,9 +197,16 @@ impl Codegen {
         let se = if to_stderr { 1 } else { 0 };
         match &v.ty {
             JrgType::I8 | JrgType::I16 | JrgType::I32 | JrgType::I64 => {
-                self.ensure_extern("declare void @jrg_print_i64(i64, i32)", "jrg_print_i64");
+                // Digit ditulis di IR ke penyangga stack (`@jrg.tulis_bulat`), lalu dicetak sebagai teks: tanpa `fmt`.
+                self.pastikan_tulis_bulat();
+                self.ensure_extern("declare void @jrg_print_bita(ptr, i64, i32)", "jrg_print_bita");
                 let v64 = self.coerce_longgar(v, &JrgType::lebar_mesin());
-                self.emit(format!("call void @jrg_print_i64(i64 {}, i32 {})", v64.text, se));
+                let buf = self.alloca_raw("cbb.", "[20 x i8]", Some(1));
+                let (lebar, ujung) = (self.fresh("cbw."), self.fresh("cbu."));
+                self.emit(format!("{} = call i64 @jrg.lebar_bulat(i64 {})", lebar, v64.text));
+                self.emit(format!("{} = getelementptr i8, ptr {}, i64 {}", ujung, buf, lebar));
+                self.emit(format!("call void @jrg.tulis_bulat(i64 {}, ptr {})", v64.text, ujung));
+                self.emit(format!("call void @jrg_print_bita(ptr {}, i64 {}, i32 {})", buf, lebar, se));
             }
             JrgType::U8 | JrgType::U16 | JrgType::U32 | JrgType::U64 => {
                 self.ensure_extern("declare void @jrg_print_u64(i64, i32)", "jrg_print_u64");
