@@ -1966,6 +1966,45 @@ pub extern "C" fn jrg_ipow_i64(base: i64, exp: i64) -> i64 {
     }
 }
 
+/// `u64 ** int` yang luapannya dicurigai `@jrg.upow`: kalimat yang sama dengan `jrg_ipow_i64`, lebar tak bertanda.
+#[no_mangle]
+pub extern "C" fn jrg_upow_u64(base: u64, exp: i64) -> u64 {
+    if exp < 0 {
+        flush_stdout();
+        eprint_line(format_args!(
+            "`{} ** {}`: pangkat negatif menjawab pecahan, sedangkan di backend LLVM `int ** int` \
+             bertipe `int` kecuali eksponennya ditulis negatif langsung (`2 ** -1`) — tulis \
+             `(x as float) ** n` (dua mesin lain menjawab pecahan di sini)", base, exp));
+        mati()
+    }
+    if base <= 1 { return if exp == 0 { 1 } else { base }; }
+    let mut acc: u128 = 1;
+    for _ in 0..exp {
+        match acc.checked_mul(base as u128).filter(|v| *v <= i128::MAX as u128) {
+            Some(v) => acc = v,
+            None => {
+                flush_stdout();
+                eprint_line(format_args!(
+                    "hasil `{} ** {}` kelewat besar buat integer — integer JRG maksimal 128 bit \
+                     (kira-kira 1.7e38). Kalau memang butuh angka sebesar itu, pakai float \
+                     (mis. `{}.0 ** {}.0`), tapi ingat float tidak eksak untuk bilangan bulat besar",
+                    base, exp, base, exp));
+                mati()
+            }
+        }
+    }
+    match u64::try_from(acc) {
+        Ok(v) => v,
+        Err(_) => {
+            flush_stdout();
+            eprint_line(format_args!(
+                "hasil `{} ** {}` = {} tidak muat di bilangan bulat 64 bit tak bertanda backend LLVM (dua mesin \
+                 lain menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float", base, exp, acc));
+            mati()
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn jrg_fact_i64(n: i64) -> i64 {
     if n < 0 {

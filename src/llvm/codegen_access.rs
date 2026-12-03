@@ -673,7 +673,11 @@ impl Codegen {
             }
             _ => {}
         }
-        self.get_place(t)
+        // Galat di tempat tulis (`a[9] = 5` di luar batas) menunjuk sasarannya seperti acuan, bukan seluruh pernyataan.
+        let lama = match t { Expr::Index { span, .. } => Some(self.masuk_span(*span)), _ => None };
+        let r = self.get_place(t);
+        if let Some(l) = lama { self.pulih_span(l); }
+        r
     }
 
     pub(crate) fn get_field_place(&mut self, optr: &str, oty: &JrgType, field: &str, span: Span) -> Result<(String, JrgType), String> {

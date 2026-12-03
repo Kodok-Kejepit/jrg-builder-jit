@@ -766,13 +766,14 @@ impl Codegen {
         // Aritmetika atas dua bilangan bulat beda lebar atau tanda: dikerjakan di tipe
         // terkecil yang memuat keduanya, dengan pemeriksaan luapan milik tipe itu.
         let (lv, rv) = match Self::int_bersama(&lv.ty, &rv.ty) {
-            Some(t) if !banding && !matches!(op, BinaryOp::Shl | BinaryOp::Shr) =>
+            Some(t) if !banding && !matches!(op, BinaryOp::Shl | BinaryOp::Shr)
+                && !(*op == BinaryOp::Pow && lv.ty == JrgType::U64) =>
                 (self.coerce_longgar(&lv, &t), self.coerce_longgar(&rv, &t)),
             _ => (lv, rv),
         };
 
         if let Some(v) = Self::banding_beda_golongan(op, &lv.ty, &rv.ty) { return Ok(v); }
-        if lv.ty != rv.ty {
+        if lv.ty != rv.ty && !(*op == BinaryOp::Pow && lv.ty == JrgType::U64 && rv.ty.is_int()) {
             // Kalimat BERSAMA, dan tipenya ditulis dengan nama BAHASA (`int`, bukan
             // `i64`).
             let (mut ki, mut ka) = (lv.ty.nama_typeof(), rv.ty.nama_typeof());
@@ -1156,6 +1157,28 @@ situs:\n  store i32 %s, ptr @jrg_situs\n  br label %runtime\n\
 runtime:\n  %r = call i64 @jrg_ipow_i64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n".to_string());
     }
 
+    /// `@jrg.ipow` untuk alas `u64`: dikali tak bertanda, jadi hasil 2^63..2^64-1 (`(2 as uint) ** 63`) sah; dulu lewat
+    /// `ipow` bertanda dan ditolak "tidak muat di 64 bit bertanda".
+    fn pastikan_upow(&mut self) {
+        if !self.declared_externs.insert("jrg.upow".to_string()) { return; }
+        self.ensure_extern("declare i64 @jrg_upow_u64(i64, i64)", "jrg_upow_u64");
+        self.ensure_extern("declare {i64, i1} @llvm.umul.with.overflow.i64(i64, i64)", "llvm.umul.with.overflow.i64");
+        self.tambah_definisi("define internal i64 @jrg.upow(i64 %b, i64 %e, i32 %s) nounwind {\n\
+entry:\n  %neg = icmp slt i64 %e, 0\n  br i1 %neg, label %gagal, label %kepala\n\
+kepala:\n  %acc = phi i64 [1, %entry], [%acc1, %kuadrat]\n  %x = phi i64 [%b, %entry], [%x2, %kuadrat]\n\
+  %k = phi i64 [%e, %entry], [%k1, %kuadrat]\n  %ganjil = trunc i64 %k to i1\n  br i1 %ganjil, label %kali, label %geser\n\
+kali:\n  %m = call {i64, i1} @llvm.umul.with.overflow.i64(i64 %acc, i64 %x)\n  %mv = extractvalue {i64, i1} %m, 0\n\
+  %mo = extractvalue {i64, i1} %m, 1\n  br i1 %mo, label %gagal, label %geser, !prof !0\n\
+geser:\n  %acc1 = phi i64 [%acc, %kepala], [%mv, %kali]\n  %k1 = lshr i64 %k, 1\n  %habis = icmp eq i64 %k1, 0\n\
+  br i1 %habis, label %selesai, label %kuadrat\n\
+kuadrat:\n  %q = call {i64, i1} @llvm.umul.with.overflow.i64(i64 %x, i64 %x)\n  %x2 = extractvalue {i64, i1} %q, 0\n\
+  %qo = extractvalue {i64, i1} %q, 1\n  br i1 %qo, label %gagal, label %kepala, !prof !0\n\
+selesai:\n  ret i64 %acc1\n\
+gagal:\n  %pasang = icmp sge i32 %s, 0\n  br i1 %pasang, label %situs, label %runtime\n\
+situs:\n  store i32 %s, ptr @jrg_situs\n  br label %runtime\n\
+runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n".to_string());
+    }
+
     pub fn pow_binop(&mut self, lv: &Val, rv: &Val, span: Span) -> Result<Val, String> {
         if lv.ty == JrgType::Any || rv.ty == JrgType::Any {
             return self.arith_any(&BinaryOp::Pow, lv, rv, span);
@@ -1177,6 +1200,14 @@ runtime:\n  %r = call i64 @jrg_ipow_i64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
             ));
             let out = Val { text: r, ty: JrgType::F64 };
             return Ok(if lv.ty.is_float() { self.coerce_longgar(&out, &lv.ty) } else { out });
+        }
+        if lv.ty == JrgType::U64 && rv.ty.is_int() {
+            self.pastikan_upow();
+            let r64 = self.ke_i64_terperiksa(rv, "**");
+            let r = self.fresh("upow.");
+            let situs = self.situs_untuk_runtime();
+            self.emit(format!("{} = call i64 @jrg.upow(i64 {}, i64 {}, i32 {})", r, lv.text, r64.text, situs));
+            return Ok(Val { text: r, ty: JrgType::U64 });
         }
         if lv.ty.is_int() {
             self.pastikan_ipow();
@@ -1937,7 +1968,14 @@ runtime:\n  %r = call i64 @jrg_ipow_i64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
         // Sasaran angka dan rune lewat aturan acuan; `bool`/`string` tetap
         // truthiness dan tampilan biasa.
         if let Some(s) = super::codegen_konversi::Sasaran::dari_tipe(ty) {
-            let v = self.codegen_expr(e, None)?;
+            // Literal bulat ke sasaran yang lebih lebar dari `i64` (`18446744073709551615 as uint`) diturunkan langsung
+            // di tipe itu; tanpa petunjuk ia diperiksa sebagai `int` 64 bit dan ditolak, padahal acuan menerimanya.
+            let lebar = match e {
+                Expr::Literal(LitKind::Int(..), _) => self.resolve_type_pub(ty).ok()
+                    .filter(|t| matches!(t, JrgType::U64 | JrgType::U128 | JrgType::I128)),
+                _ => None,
+            };
+            let v = self.codegen_expr(e, lebar.as_ref())?;
             return self.cast_eksplisit(&v, &s, span);
         }
         let target = self.resolve_type_pub(ty)?;

@@ -5361,6 +5361,19 @@ pub fn main() {
     coba(|| (if true { Some(5) } else { None }).is_some(1))
 }
 "#),
+    ("uint dipangkat dan literal lebar di cast (fase 6b)", r#"
+package main
+pub fn main() {
+    let a: uint = 2
+    let b: uint = 3
+    let n = 40
+    wok(a ** 63, b ** n, a ** 0, (0 as uint) ** 5, (1 as uint) ** 9)
+    var x: uint = 7
+    x = x ** 2
+    wok(x, 18446744073709551615 as uint, 9223372036854775808 as u64, (18446744073709551615 as uint) ** 1)
+    wok(170141183460469231731687303715884105727 as i128)
+}
+"#),
     ("uint dibanding literal negatif (fase 6a)", r#"
 package main
 pub fn main() {
