@@ -1648,7 +1648,14 @@ fn luber(awal: &str, a: i64, b: i64, op: i32, bit: i32, bertanda: i32) -> ! {
         0 => ("+", x.checked_add(y)),
         1 => ("-", x.checked_sub(y)),
         3 => ("/", x.checked_div(y)),
+        // Negasi dan `math::abs` diturunkan sebagai `0 - y`, tapi disebut seperti yang ditulis (kalimat acuan).
+        4 | 5 => ("", 0i128.checked_sub(y)),
         _ => ("*", x.checked_mul(y)),
+    };
+    let tulisan = match op {
+        4 => format!("-({})", y),
+        5 => format!("math::abs({})", y),
+        _ => format!("{} {} {}", x, simbol, y),
     };
     // Ekor kalimat ditulis utuh per jenis: tabel terjemahan biner cuma memuat potongan yang ada sebagai literal.
     let (ekor_bagi, ekor_bungkus, ekor_besar) = if bertanda != 0 {
@@ -1664,12 +1671,12 @@ fn luber(awal: &str, a: i64, b: i64, op: i32, bit: i32, bertanda: i32) -> ! {
     };
     flush_stdout();
     match hasil {
-        Some(h) if bit <= 64 && op == 3 => eprint_line(format_args!(
-            "{}hasil `{} {} {}` = {} tidak muat di bilangan bulat {}{}", awal, x, simbol, y, h, bit, ekor_bagi)),
+        Some(h) if bit <= 64 && op >= 3 => eprint_line(format_args!(
+            "{}hasil `{}` = {} tidak muat di bilangan bulat {}{}", awal, tulisan, h, bit, ekor_bagi)),
         Some(h) if bit <= 64 => eprint_line(format_args!(
-            "{}hasil `{} {} {}` = {} tidak muat di bilangan bulat {}{}", awal, x, simbol, y, h, bit, ekor_bungkus)),
+            "{}hasil `{}` = {} tidak muat di bilangan bulat {}{}", awal, tulisan, h, bit, ekor_bungkus)),
         _ => eprint_line(format_args!(
-            "{}hasil `{} {} {}` kelewat besar buat bilangan bulat {}{}", awal, x, simbol, y, bit, ekor_besar)),
+            "{}hasil `{}` kelewat besar buat bilangan bulat {}{}", awal, tulisan, bit, ekor_besar)),
     }
     mati()
 }
@@ -1926,8 +1933,8 @@ pub extern "C" fn jrg_ipow_i64(base: i64, exp: i64) -> i64 {
         Err(_) => {
             flush_stdout();
             eprint_line(format_args!(
-                "hasil `{} ** {}` = {} tidak muat di `int` 64 bit backend LLVM (acuannya 128 bit) \
-                 — jalankan tanpa `--emit-llvm`, atau pakai float", base, exp, acc));
+                "hasil `{} ** {}` = {} tidak muat di bilangan bulat 64 bit bertanda backend LLVM (dua mesin \
+                 lain menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float", base, exp, acc));
             mati()
         }
     }
@@ -1964,8 +1971,8 @@ pub extern "C" fn jrg_fact_i64(n: i64) -> i64 {
         Err(_) => {
             flush_stdout();
             eprint_line(format_args!(
-                "math::factorial({}) = {} tidak muat di `int` 64 bit backend LLVM (acuannya 128 \
-                 bit) — jalankan tanpa `--emit-llvm`, atau pakai float", n, acc));
+                "hasil `math::factorial({})` = {} tidak muat di bilangan bulat 64 bit bertanda backend LLVM \
+                 (dua mesin lain menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float", n, acc));
             mati()
         }
     }
@@ -1978,25 +1985,25 @@ fn fpb_u64(a: i64, b: i64) -> u64 {
 }
 
 /// Hasil `math::gcd`/`lcm` yang benar tapi di luar 64 bit: dua mesin lain menjawabnya (128 bit).
-fn hasil_64_atau_mati(nama: &str, h: u128) -> i64 {
+fn hasil_64_atau_mati(nama: &str, a: i64, b: i64, h: u128) -> i64 {
     if h <= i64::MAX as u128 { return h as i64; }
     flush_stdout();
     eprint_line(format_args!(
-        "{}: hasilnya {} tidak muat di bilangan bulat 64 bit bertanda backend LLVM (dua mesin lain \
-         menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float", nama, h));
+        "hasil `{}({}, {})` = {} tidak muat di bilangan bulat 64 bit bertanda backend LLVM (dua mesin lain \
+         menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float", nama, a, b, h));
     mati()
 }
 
 #[no_mangle]
 pub extern "C" fn jrg_gcd_i64(a: i64, b: i64) -> i64 {
-    hasil_64_atau_mati("math::gcd", fpb_u64(a, b) as u128)
+    hasil_64_atau_mati("math::gcd", a, b, fpb_u64(a, b) as u128)
 }
 
 #[no_mangle]
 pub extern "C" fn jrg_lcm_i64(a: i64, b: i64) -> i64 {
     if a == 0 || b == 0 { return 0; }
     let g = fpb_u64(a, b) as u128;
-    hasil_64_atau_mati("math::lcm", a.unsigned_abs() as u128 / g * b.unsigned_abs() as u128)
+    hasil_64_atau_mati("math::lcm", a, b, a.unsigned_abs() as u128 / g * b.unsigned_abs() as u128)
 }
 
 #[no_mangle]

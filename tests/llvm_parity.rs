@@ -954,7 +954,16 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "tidak muat di bilangan bulat 64 bit bertanda"),
     // Fase BAGI-LLVM: dulu membungkus diam-diam (`math::lcm` menjawab angka karangan).
     ("math::lcm dan gcd di luar 64 bit dilaporkan", "package main\npub fn main() { var a = 3037000500\n var b = 3037000501\n wok(math::lcm(a, b)) }",
-     "math::lcm: hasilnya 9223372040037250500 tidak muat di bilangan bulat 64 bit bertanda"),
+     "hasil `math::lcm(3037000500, 3037000501)` = 9223372040037250500 tidak muat di bilangan bulat 64 bit bertanda"),
+    // Fase 6 (i64): satu bentuk kalimat untuk semua luapan 64 bit — `-x` dan `math::abs` disebut seperti ditulis.
+    ("int 64 bit: negasi MIN menyebut tulisannya", "package main\npub fn main() { var m = -9223372036854775807 - 1\n wok(-m) }",
+     "hasil `-(-9223372036854775808)` = 9223372036854775808 tidak muat di bilangan bulat 64 bit bertanda"),
+    ("int 64 bit: math::abs MIN menyebut tulisannya", "package main\npub fn main() { var m = -9223372036854775807 - 1\n wok(math::abs(m)) }",
+     "hasil `math::abs(-9223372036854775808)` = 9223372036854775808 tidak muat di bilangan bulat 64 bit bertanda"),
+    ("int 64 bit: pangkat dan faktorial sekalimat dengan luapan lain", "package main\npub fn main() { var n = 63\n wok(math::factorial(20))\n if n > 70 { wok(math::factorial(21)) }\n wok(2 ** n) }",
+     "hasil `2 ** 63` = 9223372036854775808 tidak muat di bilangan bulat 64 bit bertanda"),
+    ("int 64 bit: faktorial sekalimat dengan luapan lain", "package main\npub fn main() { var n = 21\n wok(math::factorial(n)) }",
+     "hasil `math::factorial(21)` = 51090942171709440000 tidak muat di bilangan bulat 64 bit bertanda"),
     // Fase BAGI-LLVM: `sdiv` atas MIN dan -1 tak terdefinisi; dulu menjawab `1`.
     // Fase GESER-LLVM (#831): dulu `1 << 63` menjawab negatif dan `3 << 62` membuang bitnya diam-diam.
     ("int 64 bit: geseran yang membuang bit dilaporkan", "package main\npub fn main() { var k = 62\n wok(1 << k)\n wok(3 << k) }",
@@ -963,7 +972,7 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "= 9223372036854775808 tidak muat di bilangan bulat 64 bit bertanda"),
     // Fase PACU-3: dulu dipotong diam-diam (`-1`, `44`); literalnya sekarang ditolak.
     ("literal di atas 64 bit", "package main\npub fn main() { let m = 170141183460469231731687303715884105727\n wok(m - 1) }",
-     "tidak muat di `int` backend LLVM"),
+     "tidak muat di bilangan bulat 64 bit bertanda backend LLVM"),
     ("literal tidak muat di anotasinya", "package main\npub fn main() { let x: u8 = 300\n wok(x) }",
      "tidak muat di `u8`"),
     // "var struct/Option/enum tanpa nilai awal" dulu di sini: diterima LLVM sejak #1153/#1309 (`PARITAS_LLVM`).

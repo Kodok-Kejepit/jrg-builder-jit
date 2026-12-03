@@ -259,8 +259,7 @@ impl Codegen {
                     ));
                     Ok(Val { text: r, ty: v.ty })
                 } else if v.ty.is_int() {
-                    let nol = Val { text: "0".into(), ty: v.ty.clone() };
-                    Ok(self.hitung_terperiksa(&BinaryOp::Sub, &nol, &v))
+                    Ok(self.negasi_terperiksa(&v, 4))
                 } else {
                     Err(format!("operator unary `-` tidak berlaku untuk tipe `{}`", v.ty))
                 }
@@ -938,11 +937,22 @@ impl Codegen {
 
     /// `awal`: nama builtin di depan kalimat luapannya (`atomic::add: `), seperti di acuan.
     pub(crate) fn hitung_terperiksa_awal(&mut self, op: &BinaryOp, lv: &Val, rv: &Val, awal: &str) -> Val {
+        self.hitung_terperiksa_inti(op, lv, rv, awal, None)
+    }
+
+    /// `0 - x` yang ditulis pemakai sebagai `-x` (kode 4) atau `math::abs(x)` (kode 5): kalimatnya menyebut tulisan itu.
+    pub(crate) fn negasi_terperiksa(&mut self, v: &Val, kode: i32) -> Val {
+        let nol = Val { text: "0".into(), ty: v.ty.clone() };
+        self.hitung_terperiksa_inti(&BinaryOp::Sub, &nol, v, "", Some(kode))
+    }
+
+    fn hitung_terperiksa_inti(&mut self, op: &BinaryOp, lv: &Val, rv: &Val, awal: &str, tampil: Option<i32>) -> Val {
         let t = lv.ty.llvm_ty();
         let bertanda = lv.ty.is_signed_int();
         let (nama, kode) = match op {
             BinaryOp::Add => ("add", 0), BinaryOp::Sub => ("sub", 1), _ => ("mul", 2),
         };
+        let kode = tampil.unwrap_or(kode);
         let intr = format!("llvm.{}{}.with.overflow.{}", if bertanda { "s" } else { "u" }, nama, t);
         self.ensure_extern(&format!("declare {{ {}, i1 }} @{}({}, {})", t, intr, t, t), &intr);
         let p = self.fresh("cek.");
@@ -2194,8 +2204,8 @@ salin:\n  %awal = phi i64 [%k, %tanda], [%k2, %minus]\n  %n = sub i64 20, %awal\
 /// Literal bilangan bulat yang tidak muat di tipe tempatnya diturunkan backend ini.
 fn pesan_literal_tak_muat(v: u128, ty: &JrgType, lo: i128, hi: i128) -> String {
     if *ty == JrgType::int_bawaan() {
-        return format!("literal `{}` tidak muat di `int` backend LLVM v1, yang 64 bit ({} sampai {}) — \
-            dua mesin lain menyimpan `int` 128 bit. Jalankan tanpa `--emit-llvm`", v, lo, hi);
+        return format!("literal `{}` tidak muat di bilangan bulat 64 bit bertanda backend LLVM ({} sampai {}; dua \
+            mesin lain menyimpan `int` 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float", v, lo, hi);
     }
     format!("literal `{}` tidak muat di `{}` ({} sampai {}) — backend LLVM menyimpan nilai selebar \
         anotasinya. Pakai tipe yang lebih lebar, atau jalankan tanpa `--emit-llvm`", v, ty.display_name(), lo, hi)

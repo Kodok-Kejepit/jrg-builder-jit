@@ -1067,13 +1067,12 @@ impl Codegen {
         } else if v.ty.is_signed_int() {
             // `0 - x` diperiksa: `math::abs` atas nilai paling negatif dulu menjawab dirinya sendiri.
             // Cabangnya cuma dijalani kalau `x` negatif, jadi nilai positif tidak ikut diperiksa.
-            let nol = Val { text: "0".into(), ty: v.ty.clone() };
             let cmp0 = self.fresh("absc0.");
             self.emit(format!("{} = icmp eq {} {}, {}", cmp0, v.ty.llvm_ty(), v.text,
                 super::codegen_konversi::jangkauan(&v.ty).0));
             let aman = self.fresh("absx.");
             self.emit(format!("{} = select i1 {}, {} {}, {} 0", aman, cmp0, v.ty.llvm_ty(), v.text, v.ty.llvm_ty()));
-            let _ = self.hitung_terperiksa(&BinaryOp::Sub, &nol, &Val { text: aman, ty: v.ty.clone() });
+            let _ = self.negasi_terperiksa(&Val { text: aman, ty: v.ty.clone() }, 5);
             let neg = self.fresh("absneg.");
             self.emit(format!("{} = sub {} 0, {}", neg, v.ty.llvm_ty(), v.text));
             let cmp = self.fresh("absc.");
