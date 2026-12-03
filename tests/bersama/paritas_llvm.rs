@@ -5361,6 +5361,14 @@ pub fn main() {
     coba(|| (if true { Some(5) } else { None }).is_some(1))
 }
 "#),
+    ("uint dibanding literal negatif (fase 6a)", r#"
+package main
+pub fn main() {
+    let a: uint = 5
+    let b: uint = 18446744073709551615
+    wok(a > -1, a == -1, -1 < a, b > -9223372036854775808, b != -1)
+}
+"#),
     ("future::timeout bertenggat raksasa tidak membungkus (AGI-20261203-11)", r#"
 package main
 pub fn main() {

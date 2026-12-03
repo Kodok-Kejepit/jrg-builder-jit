@@ -65,23 +65,23 @@ impl Codegen {
         let t = v.ty.llvm_ty();
         let mut syarat: Vec<String> = Vec::new();
         if fs && !ts {
-            let c = self.fresh("muat.");
+            let c = self.fresh("mbl.");
             self.emit(format!("{} = icmp slt {} {}, 0", c, t, v.text));
             syarat.push(c);
         }
         if tb < fb || (!fs && ts && tb == fb) {
-            let c = self.fresh("muat.");
+            let c = self.fresh("mbl.");
             self.emit(format!("{} = icmp {} {} {}, {}", c, if fs { "sgt" } else { "ugt" }, t, v.text, hi));
             syarat.push(c);
             if fs && ts {
-                let c = self.fresh("muat.");
+                let c = self.fresh("mbl.");
                 self.emit(format!("{} = icmp slt {} {}, {}", c, t, v.text, lo));
                 syarat.push(c);
             }
         }
         let mut gagal = syarat[0].clone();
         for c in &syarat[1..] {
-            let o = self.fresh("muat.");
+            let o = self.fresh("mbl.");
             self.emit(format!("{} = or i1 {}, {}", o, gagal, c));
             gagal = o;
         }

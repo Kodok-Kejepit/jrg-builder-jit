@@ -235,7 +235,9 @@ impl Codegen {
     fn codegen_unary(&mut self, op: &UnaryOp, e: &Expr, expected: Option<&JrgType>, span: Span) -> Result<Val, String> {
         match op {
             UnaryOp::Neg => {
-                let hint = expected.cloned();
+                // Petunjuk tak bertanda tidak dipakai: `a > -1` atas `uint` dulu menurunkan `-1` sebagai `u64` lalu
+                // gagal "tidak muat"; acuan menjawab `false`/`true`. Sebagai `int`, pembandingan campurnya tepat.
+                let hint = expected.filter(|t| !(t.is_int() && !t.is_signed_int())).cloned();
                 // `-9223372036854775808`: literalnya sendiri satu di atas batas, negasinya muat.
                 if let Expr::Literal(LitKind::Int(n, l), _) = e {
                     let ty = match &hint { Some(t) if t.is_int() => t.clone(), _ => JrgType::dari_label(*l) };
