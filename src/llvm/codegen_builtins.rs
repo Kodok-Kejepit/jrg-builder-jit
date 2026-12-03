@@ -1676,6 +1676,18 @@ impl Codegen {
         Expr::Call { func: Box::new(jalur), args: vec![e.clone()], span }
     }
 
+    /// `@jrg_ganti_teks`: `str::replace` di IR (hitung, satu `jrg_alloc` pas, salin); pola kosong dan hasil kegedean ke
+    /// `jrg_str_replace`. Nama `jrg_` = `emit` memasang situs. `noinline`: disisipkan, `string_ops` +5% jam (salah
+    /// tebak cabang di loop pemanggil).
+    pub(crate) fn pastikan_ganti_teks(&mut self) {
+        if !self.declared_externs.insert("jrg_ganti_teks".to_string()) { return; }
+        self.ensure_extern("declare void @jrg_str_replace(ptr, i64, ptr, i64, ptr, i64, ptr, ptr)", "jrg_str_replace");
+        self.ensure_extern("declare ptr @jrg_alloc(i64, i64)", "jrg_alloc");
+        self.ensure_extern("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)", "llvm.memcpy.p0.p0.i64");
+        self.ensure_extern("declare {i64, i1} @llvm.umul.with.overflow.i64(i64, i64)", "llvm.umul.with.overflow.i64");
+        self.tambah_definisi(GANTI_TEKS_IR.to_string());
+    }
+
     fn builtin_str_replace(&mut self, args: &[Expr], span: Span) -> Result<Val, String> {
         if args.len() != 3 { return Err(format!("[{}:{}] `str::replace` butuh 3 argumen (string, dari, ke)", span.lo.0, span.hi.0)); }
         let s0 = self.codegen_expr(&args[0], Some(&JrgType::Str))?;
@@ -1685,13 +1697,13 @@ impl Codegen {
         let ke = self.teks_tampilan(&args[2], span);
         let t0 = self.codegen_expr(&ke, Some(&JrgType::Str))?;
         let t = self.teks_atau_rune(&t0);
-        self.ensure_extern("declare void @jrg_str_replace(ptr, i64, ptr, i64, ptr, i64, ptr, ptr)", "jrg_str_replace");
+        self.pastikan_ganti_teks();
         let (sp, sl) = self.split_str(&s);
         let (fp, fl) = self.split_str(&f);
         let (tp, tl) = self.split_str(&t);
         let outp = self.alloca_raw("srep.", "ptr", None);
         let outl = self.alloca_raw("srel.", "i64", None);
-        self.emit(format!("call void @jrg_str_replace(ptr {}, i64 {}, ptr {}, i64 {}, ptr {}, i64 {}, ptr {}, ptr {})",
+        self.emit(format!("call void @jrg_ganti_teks(ptr {}, i64 {}, ptr {}, i64 {}, ptr {}, i64 {}, ptr {}, ptr {})",
             sp, sl, fp, fl, tp, tl, outp, outl));
         self.join_str(&outp, &outl)
     }
@@ -1841,3 +1853,114 @@ impl Codegen {
         None
     }
 }
+
+const GANTI_TEKS_IR: &str = "define internal void @jrg_ganti_teks(ptr %s, i64 %sl, ptr %f, i64 %fl, ptr %t, i64 %tl, ptr %op, ptr %ol) nounwind noinline {
+entry:
+  %kosong = icmp eq i64 %fl, 0
+  br i1 %kosong, label %runtime, label %mulai
+mulai:
+  %f0 = load i8, ptr %f
+  %akhir = sub i64 %sl, %fl
+  br label %h
+h:
+  %hi = phi i64 [0, %mulai], [%hi1, %h_tidak], [%hi2, %h_ya]
+  %hn = phi i64 [0, %mulai], [%hn, %h_tidak], [%hn1, %h_ya]
+  %hlewat = icmp sgt i64 %hi, %akhir
+  br i1 %hlewat, label %ukur, label %h_cek
+h_cek:
+  %hp = getelementptr i8, ptr %s, i64 %hi
+  %hb = load i8, ptr %hp
+  %hsama = icmp eq i8 %hb, %f0
+  br i1 %hsama, label %hb_k, label %h_tidak
+hb_k:
+  %hj = phi i64 [1, %h_cek], [%hj1, %hb_isi]
+  %hjhabis = icmp eq i64 %hj, %fl
+  br i1 %hjhabis, label %h_ya, label %hb_isi
+hb_isi:
+  %hx = add i64 %hi, %hj
+  %hxp = getelementptr i8, ptr %s, i64 %hx
+  %hxb = load i8, ptr %hxp
+  %hfp = getelementptr i8, ptr %f, i64 %hj
+  %hfb = load i8, ptr %hfp
+  %hjs = icmp eq i8 %hxb, %hfb
+  %hj1 = add i64 %hj, 1
+  br i1 %hjs, label %hb_k, label %h_tidak
+h_tidak:
+  %hi1 = add i64 %hi, 1
+  br label %h
+h_ya:
+  %hn1 = add i64 %hn, 1
+  %hi2 = add i64 %hi, %fl
+  br label %h
+ukur:
+  %lebih = icmp sgt i64 %tl, %fl
+  br i1 %lebih, label %ukur_besar, label %ukur_kecil
+ukur_besar:
+  %delta = sub i64 %tl, %fl
+  %um = call {i64, i1} @llvm.umul.with.overflow.i64(i64 %hn, i64 %delta)
+  %umv = extractvalue {i64, i1} %um, 0
+  %umo = extractvalue {i64, i1} %um, 1
+  %tot = add i64 %sl, %umv
+  %kegedean = icmp ugt i64 %tot, 268435456
+  %salah = or i1 %umo, %kegedean
+  br i1 %salah, label %runtime, label %alok
+ukur_kecil:
+  %susut = sub i64 %fl, %tl
+  %tk = mul i64 %hn, %susut
+  %totk = sub i64 %sl, %tk
+  br label %alok
+alok:
+  %total = phi i64 [%tot, %ukur_besar], [%totk, %ukur_kecil]
+  %o = call ptr @jrg_alloc(i64 %total, i64 1)
+  br label %c
+c:
+  %ci = phi i64 [0, %alok], [%ci1, %c_tidak], [%ci2, %c_ya]
+  %cl = phi i64 [0, %alok], [%cl, %c_tidak], [%ci2, %c_ya]
+  %co = phi i64 [0, %alok], [%co, %c_tidak], [%co2, %c_ya]
+  %clewat = icmp sgt i64 %ci, %akhir
+  br i1 %clewat, label %ekor, label %c_cek
+c_cek:
+  %cp = getelementptr i8, ptr %s, i64 %ci
+  %cb = load i8, ptr %cp
+  %csama = icmp eq i8 %cb, %f0
+  br i1 %csama, label %cb_k, label %c_tidak
+cb_k:
+  %cj = phi i64 [1, %c_cek], [%cj1, %cb_isi]
+  %cjhabis = icmp eq i64 %cj, %fl
+  br i1 %cjhabis, label %c_ya, label %cb_isi
+cb_isi:
+  %cx = add i64 %ci, %cj
+  %cxp = getelementptr i8, ptr %s, i64 %cx
+  %cxb = load i8, ptr %cxp
+  %cfp = getelementptr i8, ptr %f, i64 %cj
+  %cfb = load i8, ptr %cfp
+  %cjs = icmp eq i8 %cxb, %cfb
+  %cj1 = add i64 %cj, 1
+  br i1 %cjs, label %cb_k, label %c_tidak
+c_tidak:
+  %ci1 = add i64 %ci, 1
+  br label %c
+c_ya:
+  %seg = sub i64 %ci, %cl
+  %dst = getelementptr i8, ptr %o, i64 %co
+  %src = getelementptr i8, ptr %s, i64 %cl
+  call void @llvm.memcpy.p0.p0.i64(ptr %dst, ptr %src, i64 %seg, i1 false)
+  %co1 = add i64 %co, %seg
+  %dst2 = getelementptr i8, ptr %o, i64 %co1
+  call void @llvm.memcpy.p0.p0.i64(ptr %dst2, ptr %t, i64 %tl, i1 false)
+  %co2 = add i64 %co1, %tl
+  %ci2 = add i64 %ci, %fl
+  br label %c
+ekor:
+  %seg3 = sub i64 %sl, %cl
+  %dst3 = getelementptr i8, ptr %o, i64 %co
+  %src3 = getelementptr i8, ptr %s, i64 %cl
+  call void @llvm.memcpy.p0.p0.i64(ptr %dst3, ptr %src3, i64 %seg3, i1 false)
+  store ptr %o, ptr %op
+  store i64 %total, ptr %ol
+  ret void
+runtime:
+  call void @jrg_str_replace(ptr %s, i64 %sl, ptr %f, i64 %fl, ptr %t, i64 %tl, ptr %op, ptr %ol)
+  ret void
+}
+";

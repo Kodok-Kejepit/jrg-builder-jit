@@ -6658,4 +6658,29 @@ pub fn main() {
     wok(len(kosong), len("x"), len("12345678"), len("123456789"), len("éééééééé"), len("aaaaaaa𝔘"))
 }
 "#),
+    // Langkah 5e int bawaan: str::replace di IR (hitung, satu alokasi, salin); pola kosong lewat runtime.
+    ("str::replace di IR, pola dan pengganti beragam", r#"package main
+pub fn main() {
+    let teks = ["", "a", "aaa", "abcabc", "aaaa", "xyz", "héllo wörld", "漢字漢字", "ab", "ba", "aXbXc", "𝔘a𝔘"]
+    let pola = ["a", "aa", "abc", "X", "ö", "漢", "z", "𝔘", "tidak", "abcd"]
+    let ganti = ["", "-", "<>", "panjang sekali", "é", "漢字"]
+    var h = 0
+    for _, s in teks {
+        for _, p in pola {
+            for _, g in ganti {
+                let r = str::replace(s, p, g)
+                let m = s.replace(p, g)
+                h = (h * 31 + len(r) + len(m)) % 1000000007
+                if r != m { wok("BEDA", s, p, g) }
+                if len(s) < 6 && len(g) < 3 { wok("[" + s + "|" + p + "|" + g + "] " + r) }
+            }
+        }
+    }
+    wok(h)
+    wok(str::replace("aé漢", "", "-"))
+    var b = "ab"
+    for i in 0..12 { b = str::replace(b, "a", "aa") }
+    wok(len(b), b.replace("aaaa", "x"))
+}
+"#),
 ];
