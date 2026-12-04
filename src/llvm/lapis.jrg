@@ -1443,3 +1443,33 @@ pub fn crypto_random_int<A, B>(lo: A, hi: B) -> int {
     }
     panik("argumen tidak cocok untuk `crypto::random_int` — dapat (" + typeof(lo) + ", " + typeof(hi) + "), bentuk yang diterima: crypto::random_int(min, max)")
 }
+
+// `json::stringify`/`pretty` atas larik/dict berisi bulat di luar 64 bit bertanda (`i128`, `u64`, `u128`): kotak bertag
+// cuma memuat `i64`, jadi angkanya ditulis lewat `str` — format sama dengan penyandi acuan.
+fn json_tulis__larik<T>(a: []T, rapi: bool, lebar: int) -> string {
+    if len(a) == 0 { return "[]" }
+    let pad = str::repeat(" ", lebar)
+    var s = "["
+    for i, x in a {
+        if i > 0 { s += "," }
+        if rapi { s += "\n" + pad }
+        s += str(x)
+    }
+    if rapi { s += "\n" }
+    return s + "]"
+}
+
+fn json_tulis__dict<T>(d: map[string]T, rapi: bool, lebar: int) -> string {
+    if len(d) == 0 { return "{}" }
+    let pad = str::repeat(" ", lebar)
+    var s = "{"
+    var i = 0
+    for k, v in d {
+        if i > 0 { s += "," }
+        if rapi { s += "\n" + pad + json::stringify(k) + ": " } else { s += json::stringify(k) + ":" }
+        s += str(v)
+        i += 1
+    }
+    if rapi { s += "\n" }
+    return s + "}"
+}

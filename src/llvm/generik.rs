@@ -174,6 +174,8 @@ impl Codegen {
                     self.satukan(&nt.args[1], &b, params, subst);
                 }
             }
+            // `map[string]T` mengikat `T` ke tipe nilai dict — dulu tidak, jadi `T` jadi `any` dan dict `i128` gagal dikotakkan.
+            (TypeExpr::Map(m), JrgType::Dict(v)) => self.satukan(&m.val, v, params, subst),
             (TypeExpr::Named(nt), JrgType::Dict(v)) if nt.name == "dict" && !nt.args.is_empty() => {
                 self.satukan(&nt.args[nt.args.len() - 1], v, params, subst);
             }

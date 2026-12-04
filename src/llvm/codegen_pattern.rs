@@ -50,14 +50,31 @@ impl Codegen {
     pub(crate) fn tipe_hasil_arm_dgn(
         &self, arms: &[MatchArm], skrutini: Option<&JrgType>,
     ) -> Option<JrgType> {
+        let mut pertama: Option<JrgType> = None;
         for arm in arms {
             if let Some(t) = self.tipe_arm(arm, skrutini) {
                 if t != JrgType::Unit && t != JrgType::Never {
-                    return Some(t);
+                    // Lengan literal bulat (`None => 0`, bentuk `??`) tidak memutuskan sendiri: lengan bulat lain
+                    // ikut, di tipe yang memuat keduanya — dulu `o ?? 0` atas `Option<i128>` dipaksa ke `int`.
+                    if t.is_int() && Self::ekor_literal_bulat(arm) {
+                        pertama.get_or_insert(t);
+                        continue;
+                    }
+                    return Some(match &pertama {
+                        Some(p) if t.is_int() => Codegen::int_bersama(p, &t).unwrap_or(t),
+                        Some(p) => p.clone(),
+                        None => t,
+                    });
                 }
             }
         }
-        None
+        pertama
+    }
+
+    fn ekor_literal_bulat(arm: &MatchArm) -> bool {
+        let ekor = match &arm.body { MatchBody::Expr(e) => Some(&**e), MatchBody::Block(b) => b.tail.as_deref() };
+        matches!(ekor, Some(Expr::Literal(LitKind::Int(..), _)))
+            || matches!(ekor, Some(Expr::Unary { op: UnaryOp::Neg, expr, .. }) if matches!(&**expr, Expr::Literal(LitKind::Int(..), _)))
     }
 
     /// Tipe hasil satu lengan yang terbaca sekilas.
@@ -231,7 +248,9 @@ impl Codegen {
                 };
                 if !need_result && rekam && !self.is_terminated() && !matches!(bv.ty, JrgType::Unit | JrgType::Never) {
                     self.lengan_terlihat = Some(match &self.lengan_terlihat {
-                        Some(lama) => super::codegen_any::satukan_jenis(lama, &bv.ty),
+                        // Bulat beda lebar/tanda (`None => 0` lawan `Some(v)` ber-`i128`): tipe yang memuat keduanya.
+                        Some(lama) => Codegen::int_bersama(lama, &bv.ty)
+                            .unwrap_or_else(|| super::codegen_any::satukan_jenis(lama, &bv.ty)),
                         None => bv.ty.clone(),
                     });
                 }

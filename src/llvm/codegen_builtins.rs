@@ -92,8 +92,8 @@ impl Codegen {
             "bool" => self.builtin_conv(args, JrgType::Bool, span),
             // `str::to_string(v)` memang mengubah nilai apa pun jadi teks — sama dengan `str(v)`.
             "str" | "str::to_string" => self.builtin_conv(args, JrgType::Str, span),
-            "parse_int" | "str::to_int" => self.builtin_parse(args, true, span),
-            "parse_float" | "str::to_float" => self.builtin_parse(args, false, span),
+            "parse_int" | "str::to_int" => self.builtin_parse(args, true, expected, span),
+            "parse_float" | "str::to_float" => self.builtin_parse(args, false, None, span),
             "abs" | "math::abs" => self.builtin_abs(args, span),
             "sqrt" | "math::sqrt" => self.builtin_libm1(args, "sqrt", span),
             "floor" | "math::floor" => self.builtin_libm1(args, "floor", span),
@@ -1000,13 +1000,13 @@ impl Codegen {
 
     /// `str::to_int`/`str::to_float` dan aliasnya — kalimatnya menyebut nama
     /// kanoniknya, sama dengan acuan.
-    fn builtin_parse(&mut self, args: &[Expr], bulat: bool, span: Span) -> Result<Val, String> {
+    fn builtin_parse(&mut self, args: &[Expr], bulat: bool, ke: Option<&JrgType>, span: Span) -> Result<Val, String> {
         let pintu = if bulat { "str::to_int" } else { "str::to_float" };
         if args.len() != 1 {
             return Err(format!("[{}:{}] `{}` butuh 1 argumen", span.lo.0, span.hi.0, pintu));
         }
         let v = self.codegen_expr(&args[0], None)?;
-        if bulat { self.pintu_parse_bulat(&v, pintu, span) }
+        if bulat { self.pintu_parse_bulat_ke(&v, pintu, span, ke) }
         else { self.pintu_parse_pecahan(&v, pintu, span) }
     }
 
@@ -1473,6 +1473,7 @@ impl Codegen {
 
     /// `json::stringify(v)` (`indent` `None`) dan `json::pretty(v, lebar?)`.
     fn builtin_json_tulis(&mut self, e: &Expr, indent: Option<Option<&Expr>>, span: Span) -> Result<Val, String> {
+        if let Some(r) = self.json_tulis_lebar(e, indent, span) { return r; }
         let v = self.codegen_expr(e, None)?;
         let v = super::codegen_any::samakan_dict(&v);
         // Bulat selain `i64` (`[]i32`, `[]uint`, `u8`) dilebarkan dulu: kotak bertag cuma memuat `i64` — dulu `[]i32`
@@ -1517,6 +1518,31 @@ impl Codegen {
             "nilai bertipe `{}` belum bisa disandikan jadi JSON di backend `--emit-llvm` — baru nil, bool, \
              angka, teks, array dan dict", v.ty.display_name())))?;
         self.json_tulis_kotak(&kotak, indent, span)
+    }
+
+    /// Larik/dict datar berisi `i128`/`u64`/`u128` lewat lapis `json_tulis__*` (angka utuh lewat `str`); lebar
+    /// indentasi cuma literal, selain itu jalur biasa.
+    fn json_tulis_lebar(&mut self, e: &Expr, indent: Option<Option<&Expr>>, span: Span) -> Option<Result<Val, String>> {
+        let lebar_int = |t: &JrgType| matches!(t, JrgType::I128 | JrgType::U128 | JrgType::U64);
+        let tipe = self.peek_expr_type(e).or_else(|| match e {
+            Expr::Array { elems, .. } => elems.first().and_then(|x| self.peek_expr_type(x))
+                .map(|t| JrgType::Slice(Box::new(t))),
+            _ => None,
+        })?;
+        let varian = match tipe {
+            JrgType::Array(el, _) | JrgType::Slice(el) if lebar_int(&el) => "json_tulis__larik",
+            JrgType::Dict(el) if lebar_int(&el) => "json_tulis__dict",
+            _ => return None,
+        };
+        let lebar = match indent {
+            None | Some(None) => 2,
+            Some(Some(Expr::Literal(LitKind::Int(n, _), _))) if *n <= 1024 => *n,
+            _ => return None,
+        };
+        let kunci = super::modul::kunci(self.unit_lapis?, varian);
+        if !self.tables.functions.contains_key(&kunci) { return None; }
+        let args = [e.clone(), Expr::Literal(LitKind::Bool(indent.is_some()), span), Expr::Literal(LitKind::bulat(lebar), span)];
+        Some(self.call_named_function(&kunci, &args, None, span))
     }
 
     /// Penyandi JSON native (`jrg_json_tulis`) atas kotak bertag.

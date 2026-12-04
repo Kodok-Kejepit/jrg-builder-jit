@@ -227,6 +227,12 @@ impl Codegen {
         /// Tipe elemen untuk literal-literal ini: sama → itu; array beda panjang → slice; lainnya bertag.
         fn satukan_literal(ts: &[JrgType]) -> JrgType {
             if ts.iter().all(|t| *t == ts[0]) { return ts[0].clone(); }
+            // Bulat beda lebar/tanda (`[a, 3]` dengan `a: uint`): tipe yang memuat semuanya, bukan bertag — kotak
+            // bertag cuma memuat 64 bit bertanda, jadi `u64` di atas 2^63 dulu gagal di sana.
+            if ts.iter().all(|t| t.is_int()) {
+                let lipat = ts[1..].iter().try_fold(ts[0].clone(), |a, t| if a == *t { Some(a) } else { Codegen::int_bersama(&a, t) });
+                if let Some(t) = lipat { return t; }
+            }
             // Fungsi berparameter sama, hasilnya beda (`[len, typeof]`): hasilnya bertag, tiap elemen lewat adaptor.
             if let JrgType::Fn(p0, _) = &ts[0] {
                 if ts.iter().all(|t| matches!(t, JrgType::Fn(p, r) if p == p0 && super::codegen_any::tag_untuk(r).is_some())) {

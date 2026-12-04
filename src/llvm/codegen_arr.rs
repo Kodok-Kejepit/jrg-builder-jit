@@ -449,6 +449,8 @@ impl Codegen {
             // `u64` diurutkan tak bertanda: `u64::MAX` dulu jadi -1 dan naik ke depan (AGI-20261120-02).
             t if t.is_int() && t.int_bits() == Some(64) && !t.is_signed_int() => ("jrg_sort_u64", "i64"),
             t if t.is_int() && t.int_bits() == Some(64) => ("jrg_sort_i64", "i64"),
+            // Bulat lebar lain (`i32`, `i128`, `u8`…): lewat pembanding yang dibangkitkan, seperti tipe gabungan.
+            t if t.is_int() => return self.urut_dgn_pembanding(&koleksi, &elem),
             JrgType::F64 => ("jrg_sort_f64", "double"),
             JrgType::Str => ("jrg_sort_str", "i8"),
             // Elemen gabungan (array, tuple): diurutkan stabil lewat pembanding yang dibangkitkan.

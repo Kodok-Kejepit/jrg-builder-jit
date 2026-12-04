@@ -5370,10 +5370,41 @@ pub fn main() {
     let b: i128 = 3
     let m: i128 = -2
     wok(b ** 70, b ** 0, m ** 127, (m + 1) ** 7)
+    let g: i128 = (9223372036854775807 as i128) * 16
+    wok(g ** (1 as i128))
     let c: i128 = 18446744073709551616 * 3 - 1
     let d: uint = 18446744073709551615 - 5
     let e: i32 = 2147483647 + 1 - 5
     wok(f(18446744073709551616 / 2), c, d, e)
+}
+"#),
+    ("i128/i32: sort, ??, to_int, json, literal campur (fase 7c)", r#"
+package main
+fn f<T>(d: map[string]T) -> string {
+    var s = ""
+    for k, v in d { s += k + "=" + str(v) + " " }
+    return s
+}
+pub fn main() {
+    let xs: []i128 = [18446744073709551616, -3, 7, -170141183460469231731687303715884105728]
+    let ys: []i32 = [3, -1, 2]
+    let zs: []u8 = [200, 1, 9]
+    wok(arr::sort(xs), arr::sort(ys), arr::sort(zs), arr::sort_desc(xs), xs.sort(), arr::max(ys))
+    let o: Option<i128> = Some(18446744073709551616)
+    let u: Option<uint> = Some(18446744073709551615)
+    let p: Option<i32> = None
+    wok(o ?? 0, u ?? 0, p ?? -5, o.unwrap() + 1)
+    let s = "18446744073709551616"
+    let a: i128 = s.to_int()
+    let b: i128 = str::to_int("-170141183460469231731687303715884105728")
+    wok(a, b)
+    let w: uint = 18446744073709551615
+    var d: map[string]i128 = dict::new()
+    d["a"] = 18446744073709551616
+    wok(json::stringify(xs), json::stringify([w]), json::stringify([w, 3]), json::stringify(d))
+    wok(json::pretty(xs))
+    wok(json::pretty(d, 3))
+    wok(f(d), [w, 3], [b, 1, -2])
 }
 "#),
     ("contains dan index_of beda tanda (fase 6b)", r#"
