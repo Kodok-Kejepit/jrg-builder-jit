@@ -883,6 +883,9 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "hasil `(-3) ** 21` = -10460353203 tidak muat di bilangan bulat 32 bit bertanda"),
     // AGI-20261119-47 (#1105): `u64`/`i128` di wadah campur jalan sejak Fase 7c-3 (buram `i128`); yang di atas `i128::MAX`
     // (`u128`) tidak punya padanan di nilai JRG mana pun.
+    // Fase 8c: pangkat tipe sempit yang melewati 64 bit menyebut lebar tipenya, bukan 64 bit.
+    ("pangkat i32 melewati 64 bit", "package main\npub fn main() {\n let a: i32 = 3\n wok(a ** 40)\n}",
+     "hasil `3 ** 40` = 12157665459056928801 tidak muat di bilangan bulat 32 bit bertanda"),
     // Fase 8c: bulat lebar bertag ke tempat `int` disebut angkanya, kalimat sama dengan aliran bulat lain.
     ("bulat lebar bertag ke tempat int", "package main\npub fn main() {\n let a: i128 = 18446744073709551616\n let xs = [a, \"x\"]\n let n: int = xs[0]\n wok(n)\n}",
      "nilai 18446744073709551616 tidak muat di `int`"),

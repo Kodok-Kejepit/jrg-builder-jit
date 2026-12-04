@@ -1330,6 +1330,32 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
             self.emit(format!("call void @jrg_ipow_i128(i64 {}, i64 {}, i64 {}, ptr {})", lo, hi, r64.text, keluar));
             return Ok(self.load_place(&keluar, &JrgType::I128));
         }
+        if lv.ty.is_int() && lv.ty.int_bits().map_or(false, |b| b < 64) {
+            // Tipe sempit (Fase 8c): dihitung di 128 bit, jadi luapan di atas 64 bit tetap menyebut lebar tipenya.
+            self.ensure_extern("declare void @jrg_ipow_i128(i64, i64, i64, ptr)", "jrg_ipow_i128");
+            let l64 = self.coerce_longgar(lv, &JrgType::lebar_mesin());
+            let r64 = self.ke_i64_terperiksa(rv, "**");
+            let hi = self.fresh("hi.");
+            self.emit(format!("{} = ashr i64 {}, 63", hi, l64.text));
+            let keluar = self.alloca_raw("ipw128.", "i128", Some(16));
+            self.emit(format!("call void @jrg_ipow_i128(i64 {}, i64 {}, i64 {}, ptr {})", l64.text, hi, r64.text, keluar));
+            let out = self.load_place(&keluar, &JrgType::I128);
+            let (lo, hi) = super::codegen_konversi::jangkauan(&lv.ty);
+            let (a, b, c) = (self.fresh("ipw."), self.fresh("ipw."), self.fresh("ipw."));
+            self.emit(format!("{} = icmp slt i128 {}, {}", a, out.text, lo));
+            self.emit(format!("{} = icmp sgt i128 {}, {}", b, out.text, hi));
+            self.emit(format!("{} = or i1 {}, {}", c, a, b));
+            let (bit, bertanda) = (lv.ty.int_bits().unwrap_or(64), lv.ty.is_signed_int() as i32);
+            let (l, r) = (l64.text.clone(), r64.text.clone());
+            self.gagal_bila(&c, |cg| {
+                cg.ensure_extern("declare void @jrg_panic_luber(i64, i64, i32, i32, i32) cold nounwind noreturn", "jrg_panic_luber");
+                cg.emit(format!("call void @jrg_panic_luber(i64 {}, i64 {}, i32 6, i32 {}, i32 {})", l, r, bit, bertanda));
+                cg.terminate("unreachable".to_string());
+            });
+            let t = self.fresh("ipw.");
+            self.emit(format!("{} = trunc i128 {} to {}", t, out.text, lv.ty.llvm_ty()));
+            return Ok(Val { text: t, ty: lv.ty.clone() });
+        }
         if lv.ty.is_int() {
             self.pastikan_ipow();
             // Operand di luar 64 bit dan hasil yang tidak muat di tipe kirinya ditolak, bukan dipotong (AGI-20261119-49).

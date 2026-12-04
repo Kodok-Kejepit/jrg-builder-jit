@@ -151,6 +151,8 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
      "a", "math::gcd: `-170141183460469231731687303715884105728` tidak punya lawan positif di integer 128 bit"),
     ("clamp i128 batas terbalik", "package main\npub fn main() {\n let x: i128 = 18446744073709551616\n wok(\"a\")\n wok(math::clamp(5, x, 10))\n}",
      "a", "math::clamp: batas terbalik — lo (`18446744073709551616`) lebih besar dari hi (`10`)"),
+    ("pangkat i32 melewati 128 bit", "package main\npub fn main() {\n let a: i32 = 3\n wok(\"a\")\n wok(a ** 200)\n}",
+     "a", "3 ** 200"),
     ("lcm i128 meluap", "package main\npub fn main() {\n let m: i128 = 170141183460469231731687303715884105727\n wok(\"a\")\n wok(math::lcm(m, 2))\n}",
      "a", "math::lcm: hasilnya kelewat besar buat integer 128 bit"),
     ("bertag: bool + float", "package main\npub fn main() {\n let xs = [true, \"x\"]\n wok(\"a\")\n wok(xs[0] + 1.5)\n}",
