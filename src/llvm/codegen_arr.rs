@@ -244,12 +244,16 @@ impl Codegen {
         // bulat lawan pecahan dibandingkan sebagai pecahan (dulu `arr::contains([1, 2], 1.5)` menjawab `true`).
         if let Some(v) = Self::banding_beda_golongan(&BinaryOp::Eq, &elem, &x.ty) { return Ok(v); }
         let campur = x.ty.is_numeric() && elem.is_numeric() && x.ty.is_float() != elem.is_float();
-        let x = if campur { x } else { self.coerce(&x, &elem) };
+        // Bulat beda tanda/lebar (`[]uint` lawan `-1`): dibandingkan nilainya di tipe yang memuat keduanya, bukan
+        // jarumnya dipaksa ke tipe elemen (dulu gagal "tidak muat di `u64`").
+        let bersama = Self::int_bersama(&x.ty, &elem).filter(|_| x.ty != elem);
+        let x = if campur { x } else if let Some(t) = &bersama { self.coerce_longgar(&x, t) } else { self.coerce(&x, &elem) };
         let (ptr, len) = self.bagian_koleksi_pub(&koleksi, &elem);
 
         let slot = self.alloca_raw("has.", "i8", Some(1));
         self.emit("store i8 0, ptr ".to_string() + &slot);
         self.loop_koleksi(&ptr, &len, &elem, |cg, nilai| {
+            let nilai = match &bersama { Some(t) => cg.coerce_longgar(&nilai, t), None => nilai };
             let (kiri, kanan) = cg.naikkan_campuran(nilai, x.clone());
             let sama = cg.gabung_nilai(&BinaryOp::Eq, kiri, kanan, span)?;
             let lama = cg.fresh("hasl.");

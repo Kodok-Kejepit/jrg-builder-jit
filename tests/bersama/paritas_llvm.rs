@@ -5361,6 +5361,18 @@ pub fn main() {
     coba(|| (if true { Some(5) } else { None }).is_some(1))
 }
 "#),
+    ("contains dan index_of beda tanda (fase 6b)", r#"
+package main
+pub fn main() {
+    let xs: []uint = [18446744073709551615, 5]
+    let n = -1
+    let m = 5
+    wok(arr::contains(xs, n), arr::contains(xs, m), arr::index_of(xs, n), arr::index_of(xs, m), xs.contains(n))
+    let ys = [-1, 5]
+    let b: uint = 18446744073709551615
+    wok(arr::contains(ys, b), arr::index_of(ys, b))
+}
+"#),
     ("json atas bulat selain int (fase 6b)", r#"
 package main
 pub fn main() {
