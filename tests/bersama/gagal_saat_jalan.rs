@@ -149,6 +149,8 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
     // Fase 8b-2: `math::gcd`/`lcm` atas bulat lebar dihitung di 128 bit, kalimat gagalnya kalimat acuan.
     ("gcd i128 MIN", "package main\npub fn main() {\n let m: i128 = -170141183460469231731687303715884105727 - 1\n wok(\"a\")\n wok(math::gcd(m, 6))\n}",
      "a", "math::gcd: `-170141183460469231731687303715884105728` tidak punya lawan positif di integer 128 bit"),
+    ("clamp i128 batas terbalik", "package main\npub fn main() {\n let x: i128 = 18446744073709551616\n wok(\"a\")\n wok(math::clamp(5, x, 10))\n}",
+     "a", "math::clamp: batas terbalik — lo (`18446744073709551616`) lebih besar dari hi (`10`)"),
     ("lcm i128 meluap", "package main\npub fn main() {\n let m: i128 = 170141183460469231731687303715884105727\n wok(\"a\")\n wok(math::lcm(m, 2))\n}",
      "a", "math::lcm: hasilnya kelewat besar buat integer 128 bit"),
     ("bertag: bool + float", "package main\npub fn main() {\n let xs = [true, \"x\"]\n wok(\"a\")\n wok(xs[0] + 1.5)\n}",

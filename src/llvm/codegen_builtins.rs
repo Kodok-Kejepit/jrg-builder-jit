@@ -1225,7 +1225,16 @@ impl Codegen {
 
     fn builtin_clamp(&mut self, args: &[Expr], span: Span) -> Result<Val, String> {
         if args.len() != 3 { return Err(format!("[{}:{}] `clamp` butuh 3 argumen (nilai, min, max)", span.lo.0, span.hi.0)); }
-        let v = self.codegen_expr(&args[0], None)?;
+        // Bulat lebar di salah satu argumen: ketiganya dibandingkan di tipe bulat bersamanya (`clamp(5, x, 10)`, `x: i128`).
+        let bersama = if self.ada_bulat_lebar(args) {
+            // Literal yang tipenya belum terbaca dianggap `int`, tipe bawaan literal bulat.
+            let ts: Vec<JrgType> = args.iter().map(|a| self.peek_expr_type(a).unwrap_or(JrgType::int_bawaan())).collect();
+            if ts.iter().all(|t| t.is_int()) {
+                ts.iter().skip(1).try_fold(ts[0].clone(), |a, b| if a == *b { Some(a) } else { Self::int_bersama(&a, b) })
+            } else { None }
+        } else { None };
+        let v0 = self.codegen_expr(&args[0], bersama.as_ref())?;
+        let v = match &bersama { Some(t) => self.coerce(&v0, t), None => v0 };
         let lo0 = self.codegen_expr(&args[1], Some(&v.ty))?;
         let lo = self.coerce(&lo0, &v.ty);
         let hi0 = self.codegen_expr(&args[2], Some(&v.ty))?;

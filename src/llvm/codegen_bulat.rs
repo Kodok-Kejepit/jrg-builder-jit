@@ -95,7 +95,8 @@ impl Codegen {
         // Tak bertanda tidak punya sisi bawah: `math::clamp` di sana akan menolak batas negatifnya.
         let jenuh: Vec<(usize, bool)> = SLOT_JENUH.iter().filter(|(n, k, _)| *n == nama && semua.get(*k).map_or(false, |e| lebar(self, e)))
             .map(|(_, k, dua)| (*k, *dua && self.peek_expr_type(&semua[*k]).map_or(false, |t| t.is_signed_int()))).collect();
-        if jenuh.is_empty() { return None; }
+        let putar = nama == "arr::rotate" && semua.get(1).map_or(false, |e| lebar(self, e));
+        if jenuh.is_empty() && !putar { return None; }
         self.penerima_lapis += 1;
         let nomor = self.penerima_lapis;
         let id = |i: usize| Expr::Ident(format!("$jenuh{}_{}", nomor, i), span);
@@ -114,6 +115,14 @@ impl Codegen {
             Some((_, false)) => bawaan(&["int"], vec![bawaan(&["math", "min"], vec![id(i), lit(9223372036854775807)])]),
             None => id(i),
         }).collect();
+        // `arr::rotate` berputar tiap `len(a)` langkah: bulat lebar diganti sisa baginya (di tipe lebarnya, jadi tanda ikut).
+        let mut args = args;
+        if nama == "arr::rotate" {
+            if putar {
+                let panjang = bawaan(&["math", "max"], vec![bawaan(&["len"], vec![id(0)]), lit(1)]);
+                args[1] = bawaan(&["int"], vec![Expr::Binary { op: BinaryOp::Rem, lhs: Box::new(id(1)), rhs: Box::new(panjang), span }]);
+            }
+        }
         let jalur: Vec<&str> = nama.split("::").collect();
         let panggil = bawaan(&jalur, args);
         Some(self.codegen_expr(&Expr::Block(Block { stmts, tail: Some(Box::new(panggil)), span }), expected))

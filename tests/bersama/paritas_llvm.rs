@@ -5440,6 +5440,9 @@ pub fn main() {
     wok(arr::skip([1, 2, 3], u), arr::sample([1, 2, 3], x).len(), str::substr("abcdef", 2, x), "abcdef".substr(1, u))
     let b = (9223372036854775807 as u64) * 2 + 1
     wok(math::gcd(x, 6), math::lcm(x, 6), math::gcd(n, x), math::gcd(b, 3), math::lcm(u, 0), typeof(math::gcd(x, 6)))
+    let e: []int = []
+    wok(arr::rotate([1, 2, 3], x), arr::rotate([1, 2, 3, 4], n), [1, 2, 3].rotate(u), arr::rotate(e, x))
+    wok(math::clamp(x, 0, 10), math::clamp(n, -5, 5), math::clamp(u, -5, u), math::clamp(3, n, x))
 }
 "#),
     ("bulat lebar di nilai bertag (fase 7c)", r#"
