@@ -589,6 +589,35 @@ mod dependensi {
              + &String::from_utf8_lossy(&o.stderr))
     }
 
+    /// `jrgm run`/`build`/`test --emit-llvm`: proyek berdependensi path jadi biner native `target/<nama>` dengan
+    /// keluaran yang sama dengan interpreter, argumen program ikut (#1370); `jrgm run a b` dulu memberi `env::args()` kosong.
+    #[test]
+    fn proyek_berdependensi_lewat_llvm_dan_argumen_program() {
+        if Command::new("clang").arg("--version").output().is_err() { eprintln!("lewati: clang tidak ada"); return; }
+        let d = ruang("llvm");
+        paket(&d.join("bantu"), "bantu", &[], &[("bantu.jrg", "package bantu\npub fn sapa(n) { return \"halo \" + n }\n")]);
+        paket(&d.join("app"), "app", &[("bantu", "../bantu")], &[
+            ("util.jrg", "package util\npub fn dua(x: int) -> int { return x * 2 }\n"),
+            ("main.jrg", "package main\nimport \"bantu\"\nimport \"util\"\npub fn main() {\n    wok(bantu::sapa(\"dunia\"), util::dua(21))\n    let a = env::args()\n    wok(len(a), a[1:])\n}\n"),
+        ]);
+        let app = d.join("app");
+        std::fs::create_dir_all(app.join("tests")).unwrap();
+        std::fs::write(app.join("tests/uji_util.jrg"),
+            "import \"util\"\nfn test_dua() { assert_eq(util::dua(2), 4) }\n").unwrap();
+        let harap = "halo dunia 42\n3 [x, y z]";
+        let (ok, teks) = jalankan(&["run", "x", "y z"], &app);
+        assert!(ok && teks.contains(harap), "`jrgm run x \"y z\"`:\n{}", teks);
+        let (ok, teks) = jalankan(&["run", "--emit-llvm", "x", "y z"], &app);
+        assert!(ok && teks.contains(harap), "`jrgm run --emit-llvm`:\n{}", teks);
+        let (ok, teks) = jalankan(&["build", "--emit-llvm"], &app);
+        assert!(ok, "`jrgm build --emit-llvm`:\n{}", teks);
+        let o = Command::new(app.join("target/app")).args(["x", "y z"]).output().unwrap();
+        let keluar = String::from_utf8_lossy(&o.stdout);
+        assert!(o.status.success() && keluar.contains("halo dunia 42"), "biner target/app:\n{}", keluar);
+        let (ok, teks) = jalankan(&["test", "--emit-llvm"], &app);
+        assert!(ok && teks.contains("(LLVM)"), "`jrgm test --emit-llvm`:\n{}", teks);
+    }
+
     /// Galat lex dan parse lewat `jrgm` dilaporkan seperti `jrgc` — kode, lokasi,
     /// cuplikan, caret. Dulu satu baris polos `berkas:parse: pesan`, tanpa caret.
     #[test]

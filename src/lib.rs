@@ -23,6 +23,7 @@ pub mod xml_inti;
 pub mod url_inti;
 pub mod toml_inti;
 pub mod form_inti;
+pub mod inti_mini;
 pub mod diag;
 pub mod host;
 pub mod pipa;

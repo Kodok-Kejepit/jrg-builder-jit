@@ -1541,7 +1541,7 @@ pub const DOKUMEN: &[Info] = &[
            ringkas: "Baca sekian byte dari memori linear modulnya sebagai array bilangan 0 sampai 255." },
     Info { nama: "wasm::batas_langkah", tanda_tangan: "wasm::batas_langkah(h, langkah) -> Result<unit>",
            ringkas: "Tiap `wasm::panggil` sesudahnya berhenti dengan `Err` lewat `langkah` instruksi; 0 (bawaan) tanpa batas." },
-    Info { nama: "wasm::ekspor", tanda_tangan: "wasm::ekspor(h) -> array",
+    Info { nama: "wasm::ekspor", tanda_tangan: "wasm::ekspor(h) -> Result<array>",
            ringkas: "Daftar nama fungsi yang diekspor modulnya." },
     Info { nama: "wasm::muat", tanda_tangan: "wasm::muat(jalur) -> Result<handle>",
            ringkas: "Baca modul `.wasm` dan siapkan untuk dijalankan." },
@@ -1549,7 +1549,7 @@ pub const DOKUMEN: &[Info] = &[
            ringkas: "Panggil satu fungsi di dalam modul WebAssembly." },
     Info { nama: "wasm::tulis_memori", tanda_tangan: "wasm::tulis_memori(h, alamat, isi) -> Result<unit>",
            ringkas: "Tulis teks atau array byte ke memori linear modulnya." },
-    Info { nama: "wasm::tutup", tanda_tangan: "wasm::tutup(h) -> unit",
+    Info { nama: "wasm::tutup", tanda_tangan: "wasm::tutup(h) -> Result<unit>",
            ringkas: "Lepas modulnya beserta memorinya." },
     // ── wokwok ──
     Info { nama: "wokwok::abs", tanda_tangan: "wokwok::abs(a) -> nd",

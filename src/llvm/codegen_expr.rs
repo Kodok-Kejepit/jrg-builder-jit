@@ -1714,7 +1714,11 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
             _ => None,
         };
         let (a, b) = (golongan(l)?, golongan(r)?);
-        if a == b { return None; }
+        // Dua struct BERLAINAN tipe (bukan instans generik yang sama) tidak pernah sama di acuan, juga induk lawan
+        // turunannya; dulu ditolak saat kompilasi (temuan Yoga). `eq` milik pemakai sudah dicoba sebelum ini.
+        let beda_struct = matches!((l, r), (JrgType::Struct(x), JrgType::Struct(y))
+            if super::generik::dasar(x) != super::generik::dasar(y));
+        if a == b && !beda_struct { return None; }
         Some(Val { text: if matches!(op, BinaryOp::Ne) { "1" } else { "0" }.to_string(), ty: JrgType::Bool })
     }
 

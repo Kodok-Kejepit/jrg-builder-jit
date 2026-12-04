@@ -851,7 +851,8 @@ impl Codegen {
                 // Rekursi: menyimpulkan tipe `f` dari `return f(..)` butuh
                 // tipe `f` itu sendiri. Digugurkan, tidak ditebak.
                 if n == nama_diri || nama_diri.strip_prefix('\u{0}') == Some(n.as_str()) { return None; }
-                let f = self.tables.functions.get(&self.k(n))?;
+                // Bawaan telanjang berhasil skalar (`len(x)`, `str(x)`): dari tanda tangan `--doc`, seperti `closure_bawaan`.
+                let Some(f) = self.tables.functions.get(&self.k(n)) else { return tipe_hasil_bawaan(n) };
                 if let Some(te) = f.ret_type.as_ref() {
                     return self.tipe_dari_anotasi(te, subst);
                 }
@@ -977,5 +978,15 @@ fn pola_tanpa_ikatan(p: &crate::parser::Pattern) -> bool {
         Pattern::Enum { inner: None, .. } => true,
         Pattern::Or { pats, .. } => pats.iter().all(pola_tanpa_ikatan),
         _ => false,
+    }
+}
+
+/// Tipe hasil skalar sebuah bawaan menurut tanda tangan `--doc`-nya (`len(x) -> int`); selain skalar, `None`.
+pub(crate) fn tipe_hasil_bawaan(nama: &str) -> Option<JrgType> {
+    if !crate::vm::ada_builtin(nama) { return None; }
+    let t = crate::interpreter::arity::tanda_tangan(nama)?;
+    match t.rsplit("->").next()?.trim() {
+        "bool" => Some(JrgType::Bool), "int" => Some(JrgType::int_bawaan()), "float" => Some(JrgType::F64),
+        "string" => Some(JrgType::Str), _ => None,
     }
 }

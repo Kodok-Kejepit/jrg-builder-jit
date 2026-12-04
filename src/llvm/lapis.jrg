@@ -660,6 +660,8 @@ pub fn time_now_ms() -> int { return lapis::os(14, "", "", 0).0 / 1000 }
 pub fn time_now() -> float { return (time_now_ms() as float) / 1000.0 }
 
 pub fn time_sleep_ms<T>(ms: T) {
+    let t = typeof(ms)
+    if t != "int" && t != "float" { panik("time::sleep_ms: butuh angka (milidetik), dapat `" + t + "`") }
     let d = ms as float
     if d != d { panik("time::sleep_ms: butuh angka (milidetik), dapat `float`") }
     if d > 315360000000.0 { panik("time::sleep_ms: durasi `" + _durasi(d) + "` milidetik tidak masuk akal — pakai angka yang wajar (0 untuk tanpa delay)") }
@@ -667,6 +669,9 @@ pub fn time_sleep_ms<T>(ms: T) {
 }
 
 pub fn time_sleep<T>(detik: T) {
+    // `x as float` menerima teks dan `bool`; acuannya tidak (dulu `time::sleep("0")` diam-diam jalan).
+    let t = typeof(detik)
+    if t != "int" && t != "float" { panik("butuh angka, dapat `" + t + "`") }
     let d = detik as float
     if d != d || d - d != 0.0 || d > 315360000.0 { panik("time::sleep: durasi `" + _durasi(d) + "` detik tidak masuk akal — pakai angka detik yang wajar (0 untuk tanpa delay)") }
     if d > 0.0 { lapis::os(15, "", "", (d * 1000000.0) as int) }

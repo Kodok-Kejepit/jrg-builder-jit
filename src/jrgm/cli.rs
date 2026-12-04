@@ -129,6 +129,9 @@ pub(crate) enum JrgmCommand {
         /// yang sudah menyiapkan dependency-nya sendiri)
         #[arg(long = "skip-python-deps")]
         skip_python_deps: bool,
+        /// Hasilkan biner native lewat backend LLVM (`jrgc --emit-llvm`) di `target/<nama>`
+        #[arg(long = "emit-llvm")]
+        llvm: bool,
     },
 
     /// Jalankan project via Tree-Walking Interpreter
@@ -151,6 +154,9 @@ pub(crate) enum JrgmCommand {
         /// Susun jadi kernel tanpa sistem operasi lalu boot di QEMU (`jrgc --bebas`)
         #[arg(long = "bebas", conflicts_with_all = ["use_vm", "use_jit", "watch"])]
         bebas: bool,
+        /// Susun jadi biner native lewat backend LLVM (`jrgc --emit-llvm`) di `target/<nama>`, lalu jalankan
+        #[arg(long = "emit-llvm", conflicts_with_all = ["use_vm", "use_jit", "bebas", "watch", "emit_bc", "prof"])]
+        llvm: bool,
         /// Emit bytecode disassembly (butuh --vm)
         #[arg(long = "emit-bc")]
         emit_bc: bool,
@@ -208,6 +214,9 @@ pub(crate) enum JrgmCommand {
         /// Gunakan JRGJIT: VM yang mengompilasi bagian panas jadi kode mesin saat jalan
         #[arg(long = "jit")]
         use_jit: bool,
+        /// Jalankan tiap berkas uji sebagai biner native lewat backend LLVM (`jrgc --uji --emit-llvm`)
+        #[arg(long = "emit-llvm", conflicts_with_all = ["use_vm", "use_jit"])]
+        llvm: bool,
         /// Batas waktu per berkas, dalam detik (0 = tanpa batas)
         #[arg(long = "timeout", default_value_t = 60)]
         timeout: u64,

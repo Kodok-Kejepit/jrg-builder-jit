@@ -36,7 +36,9 @@ impl Codegen {
                         return self.panggil_nilai_fungsi(&f, args, span);
                     }
                     if ty == JrgType::Any {
-                        return Err(super::galat::tandai(span, super::codegen_hof::PESAN_FUNGSI_BERTAG.to_string()));
+                        let v = self.load_place(&ptr, &ty);
+                        let f = self.buka_fungsi_bertag(&v, args.len());
+                        return self.panggil_nilai_fungsi(&f, args, span);
                     }
                     // Lokal bukan fungsi membayangi fungsi bernama sama: memanggilnya gagal, seperti acuan (AGI-20261202-17).
                     return self.gagal_sesudah_argumen(&crate::interpreter::pesan_bukan_fungsi(&ty.nama_typeof()), args);
@@ -58,6 +60,13 @@ impl Codegen {
                 if let Some(r) = self.terap_statis(name, args, expected, span) { return r; }
                 if let Some(g) = Self::aritas_bawaan(name, args.len(), span) { return Err(g); }
                 if let Some(r) = self.try_builtin_call(name, args, expected, span) { return r; }
+                // Nama kedua sebuah bawaan (`cetak`, `baca`, `teks`, `sleep`): tabel yang sama dengan VM.
+                if let Some(penuh) = alias_bawaan(name) {
+                    if let Some((ns, item)) = penuh.split_once("::") {
+                        return self.codegen_path_call(&[ns.to_string(), item.to_string()], args, expected, span);
+                    }
+                    if let Some(r) = self.try_builtin_call(penuh, args, expected, span) { return r; }
+                }
                 if matches!(name.as_str(), "Some" | "None" | "Ok" | "Err") {
                     return self.construct_option_result(name, args, expected, span);
                 }
@@ -1493,4 +1502,11 @@ impl Codegen {
         }
     }
 
+}
+
+/// Nama penuh sebuah alias bawaan telanjang (`cetak` → `wok`); `sleep` didaftarkan sendiri di dua mesin
+/// sebagai `time::sleep`.
+pub(crate) fn alias_bawaan(nama: &str) -> Option<&'static str> {
+    if nama == "sleep" { return Some("time::sleep"); }
+    crate::vm::bawaan::ALIAS_TELANJANG.iter().find(|(t, _)| *t == nama).map(|(_, p)| *p)
 }

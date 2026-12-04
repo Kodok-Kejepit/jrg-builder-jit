@@ -59,19 +59,19 @@ const LOKASI_TEPAT: &[Kasus] = &[
         kutipan: "t[i]",
     },
 
-    // Namespace stdlib: pesannya harus mengakui fungsinya NYATA dan menyebut
-    // backend mana yang belum mengimplementasikannya — bukan menuduh salah ketik …
+    // Builtin pustaka yang ditolak LLVM ditunjuk pada pemanggilannya. Dulu contohnya `jvm::baru` ("belum
+    // mengimplementasikannya"); sejak #1372 `jvm::`/`kotlin::`/`dotnet::`/`wasm::` lewat jembatan, kelas itu kosong.
     Kasus {
-        nama: "namespace stdlib ditunjuk pada pemanggilannya",
+        nama: "builtin pustaka yang ditolak ditunjuk pada pemanggilannya",
         src: "package main\n\
               \n\
               pub fn main() {\n\
-              \x20   var r = jvm::baru(\"java.lang.Object\", \"()V\")\n\
+              \x20   var r = py::refs()\n\
               \x20   wok(r)\n\
               }\n",
-        pesan_memuat: "namespace `jvm::`",
+        pesan_memuat: "tidak bisa dijawab jujur",
         baris: 4,
-        kutipan: "jvm::baru",
+        kutipan: "py::refs",
     },
     // Closure dan `defer` dulu ada di sini dan dua-duanya sekarang jalan.
     // Di sini dulu berdiri dua kasus berturut-turut, dan KEDUANYA dicabut oleh
@@ -292,12 +292,8 @@ const PATH_HILANG: &[(&str, &str, &str, &str)] = &[
         "cek lagi penulisan namespace/nama-nya",
         "tidak memuat modul antar-berkas",
     ),
-    (
-        "fungsi stdlib nyata: penjelasan stdlib, bukan modul",
-        "package main\npub fn main() { wok(dotnet::fungsi(\"a\", \"b\", \"c\", [], \"int\")) }\n",
-        "ada di pustaka standar",
-        "modul antar-berkas",
-    ),
+    // Kasus "fungsi stdlib nyata" (`dotnet::fungsi`) dicabut di #1372: tidak ada lagi builtin pustaka yang ditolak
+    // LLVM sebagai "belum diimplementasikan" — `jvm::`/`kotlin::`/`dotnet::`/`wasm::` lewat jembatan.
 ];
 
 #[test]

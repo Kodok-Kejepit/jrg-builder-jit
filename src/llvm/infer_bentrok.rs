@@ -33,9 +33,19 @@ pub fn skalar_global_bentrok(cg: &Codegen, nama: &str, awal: &JrgType) -> bool {
     let skalar = |t: &JrgType| matches!(t, JrgType::Bool | JrgType::Str | JrgType::Rune
         | JrgType::Nil) || t.is_numeric();
     if !skalar(awal) { return false; }
+    tipe_ditugaskan_global(cg, nama).iter().any(|t| t != awal)
+}
 
+/// `var` modul berisi larik yang ditugasi bukan-larik di fungsi mana pun (`A = A + [1] + "x"`, `A += "y"`): wujudnya
+/// berganti, jadi tempatnya bertag seperti lokal yang sama — dulu ditolak "`string` sebagai `array<int>`".
+pub fn larik_global_ganti_wujud(cg: &Codegen, nama: &str) -> bool {
+    tipe_ditugaskan_global(cg, nama).iter().any(|t| !matches!(t, JrgType::Array(..) | JrgType::Slice(_) | JrgType::Any))
+}
+
+/// Tipe tiap nilai yang ditugaskan ke `var` modul `nama` (`=` dan bentuk gabungan) di semua fungsi dan method.
+fn tipe_ditugaskan_global(cg: &Codegen, nama: &str) -> Vec<JrgType> {
     let subst = TypeSubst::new();
-    let mut terlihat: Vec<JrgType> = vec![awal.clone()];
+    let mut terlihat: Vec<JrgType> = Vec::new();
 
     pub(crate) fn di_blok(
         cg: &Codegen, b: &crate::parser::Block, nama: &str, subst: &TypeSubst,
@@ -96,7 +106,7 @@ pub fn skalar_global_bentrok(cg: &Codegen, nama: &str, awal: &JrgType) -> bool {
             di_blok(cg, b, nama, &subst, &mut terlihat);
         }
     }
-    terlihat.len() > 1
+    terlihat
 }
 
 /// Lokal skalar yang tipenya BERGANTI di dalam satu badan fungsi.

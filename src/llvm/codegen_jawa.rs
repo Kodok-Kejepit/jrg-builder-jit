@@ -36,6 +36,13 @@ impl Codegen {
             "array_set" | "buffer_set" => 3,
             _ => return None,
         };
+        // `jawa::alloc()` sah di acuan (isinya `nil`), tapi registri di sini cuma bilangan bulat.
+        if item == "alloc" && args.is_empty() {
+            return Some(Err(super::galat::tandai(span, format!(
+                "`{}()` tanpa nilai awal belum didukung backend `--emit-llvm`: registrinya cuma menyimpan bilangan \
+                 bulat, jadi isi kosong (`nil`) tidak punya tempat — ini celah backend, bukan salah programmu\n\
+                 bantuan: beri nilai awal (`{}(0)`), atau jalankan tanpa `--emit-llvm`", nama, nama))));
+        }
         // `jawa::array(n, isi)`: isi awal opsional, seperti acuannya.
         if args.len() != arity && !(item == "array" && args.len() == 2) {
             return Some(Err(super::galat::tandai(span, format!(

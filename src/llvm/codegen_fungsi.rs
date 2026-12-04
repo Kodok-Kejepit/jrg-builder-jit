@@ -405,6 +405,7 @@ impl Codegen {
             let ty = match want {
                 Some(t) => t,
                 None => match &nilai.ty {
+                    JrgType::Array(..) if super::infer::larik_global_ganti_wujud(self, &v.name) => JrgType::Any,
                     // Array KOSONG tidak memberi tahu tipe elemennya. Yang
                     // memberi tahu adalah penugasan di fungsi mana pun di
                     // program ini — lihat `tipe_elemen_var_global`.

@@ -103,6 +103,8 @@ pub struct ReloadConfig {
     pub clear_screen: bool,
     pub debounce_ms:  u64,
     pub search_paths: Vec<PathBuf>,
+    /// Argumen untuk programnya (`env::args()` sesudah nama skrip), diteruskan tiap jalan ulang.
+    pub args:         Vec<String>,
 }
 
 impl ReloadConfig {
@@ -119,6 +121,7 @@ impl ReloadConfig {
             emit_bc:      false,
             clear_screen: false,
             debounce_ms:  150,
+            args:         Vec::new(),
         }
     }
 }
@@ -209,6 +212,7 @@ impl HotReloader {
         if self.cfg.use_jit   { cmd.arg("--jit"); } else if self.cfg.use_vm { cmd.arg("--vm"); }
         if self.cfg.profiling { cmd.arg("--profile"); }
         if self.cfg.emit_bc   { cmd.arg("--emit-bc"); }
+        if !self.cfg.args.is_empty() { cmd.arg("--").args(&self.cfg.args); }
 
         self.mulai = Some(Instant::now());
         match cmd.spawn() {

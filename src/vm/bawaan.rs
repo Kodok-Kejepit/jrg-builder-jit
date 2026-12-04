@@ -19,6 +19,36 @@ fn teks_vm(v: Option<&VmValue>, f: &str) -> Result<String, String> {
     }
 }
 
+/// Nama kedua untuk builtin yang sama (satu alamat di VM); `--emit-llvm` membaca tabel yang sama.
+pub const ALIAS_TELANJANG: &[(&str, &str)] = &[
+    ("cetak", "wok"), ("cetak_", "wok_"),
+    ("cetak_galat", "eprint"), ("baca", "tok"),
+    ("teks", "sprint"),
+    ("fmt::wok", "wok"), ("fmt::wok_", "wok_"), ("fmt::tok", "tok"),
+    ("fmt::eprint", "eprint"), ("fmt::sprint", "sprint"),
+    ("abs", "math::abs"), ("sqrt", "math::sqrt"), ("floor", "math::floor"),
+    ("ceil", "math::ceil"), ("round", "math::round"),
+    ("sin", "math::sin"), ("cos", "math::cos"), ("tan", "math::tan"),
+    ("ln", "math::ln"), ("exp", "math::exp"), ("pow", "math::pow"),
+    ("clamp", "math::clamp"),
+    ("log10", "math::log10"), ("log2", "math::log2"),
+    ("parse_int", "str::to_int"), ("parse_float", "str::to_float"),
+    ("enumerate", "arr::enumerate"), ("zip", "arr::zip"),
+    ("jawa", "jawa::alloc"), ("jawir", "jawir::free"),
+    // Satu fungsi, dua nama — seperti di interpreter (satu jenis untuk keduanya).
+    ("std::exit", "exit"),
+    ("chan::make", "Chan::new"),
+    ("str::rjust", "str::pad_left"),
+    ("str::ljust", "str::pad_right"),
+    ("str::index_of", "str::find"),
+    ("dok::get", "dok::http_get"),
+    ("dok::post", "dok::http_post"),
+    ("dok::put", "dok::http_put"),
+    ("dok::delete", "dok::http_delete"),
+    ("ptr::deref", "ptr::get"),
+    ("crypto::hash", "crypto::sha256"),
+];
+
 /// Isi tabel bawaan: fungsi native, atau angka tetap (`math::PI`).
 #[derive(Clone, Copy)]
 pub(crate) enum Bawaan {
@@ -850,34 +880,7 @@ impl Vm {
         for (n, f) in super::ffi_asing::daftar() { self.def(&n, f); }
 
         // ── Alias nama telanjang ──────────────────────────────────────────
-        for (telanjang, penuh) in [
-            ("cetak", "wok"), ("cetak_", "wok_"),
-            ("cetak_galat", "eprint"), ("baca", "tok"),
-            ("teks", "sprint"),
-            ("fmt::wok", "wok"), ("fmt::wok_", "wok_"), ("fmt::tok", "tok"),
-            ("fmt::eprint", "eprint"), ("fmt::sprint", "sprint"),
-            ("abs", "math::abs"), ("sqrt", "math::sqrt"), ("floor", "math::floor"),
-            ("ceil", "math::ceil"), ("round", "math::round"),
-            ("sin", "math::sin"), ("cos", "math::cos"), ("tan", "math::tan"),
-            ("ln", "math::ln"), ("exp", "math::exp"), ("pow", "math::pow"),
-            ("clamp", "math::clamp"),
-            ("log10", "math::log10"), ("log2", "math::log2"),
-            ("parse_int", "str::to_int"), ("parse_float", "str::to_float"),
-            ("enumerate", "arr::enumerate"), ("zip", "arr::zip"),
-            ("jawa", "jawa::alloc"), ("jawir", "jawir::free"),
-            // Satu fungsi, dua nama — seperti di interpreter (satu jenis untuk keduanya).
-            ("std::exit", "exit"),
-            ("chan::make", "Chan::new"),
-            ("str::rjust", "str::pad_left"),
-            ("str::ljust", "str::pad_right"),
-            ("str::index_of", "str::find"),
-            ("dok::get", "dok::http_get"),
-            ("dok::post", "dok::http_post"),
-            ("dok::put", "dok::http_put"),
-            ("dok::delete", "dok::http_delete"),
-            ("ptr::deref", "ptr::get"),
-            ("crypto::hash", "crypto::sha256"),
-        ].into_iter().chain(super::hof::ALIAS_HOF.iter().copied()) {
+        for (telanjang, penuh) in ALIAS_TELANJANG.iter().copied().chain(super::hof::ALIAS_HOF.iter().copied()) {
             if let Some(v) = self.globals.get(penuh).cloned() {
                 self.globals.insert(telanjang.to_string(), v);
             }

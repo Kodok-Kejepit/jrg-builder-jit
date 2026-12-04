@@ -42,7 +42,7 @@ pub(crate) fn mengandung_buram(t: &JrgType) -> bool {
 /// Namespace yang dilayani jembatan. `fs` di sini cuma mengisi celah: penurun aslinya (lewat C)
 /// dicoba lebih dulu. `jawa::`/`jawir::` TIDAK: registry-nya milik runtime biner ini, bukan `jrgc`.
 const NS_JEMBATAN: &[&str] = &["dok", "crypto", "re", "regex", "http", "ptr", "proses", "term", "wokwok", "suara",
-    "fs", "py", "js", "php", "lua", "zip", "xml", "jwt", "gzip", "tar", "url", "toml", "semver"];
+    "fs", "py", "js", "php", "lua", "zip", "xml", "jwt", "gzip", "tar", "url", "toml", "semver", "jvm", "kotlin", "dotnet", "wasm"];
 
 /// Apakah builtin namespace `ns` dilayani jembatan (hasilnya nilai bertag)?
 pub(crate) fn ns_jembatan(ns: &str) -> bool { NS_JEMBATAN.contains(&ns) }
@@ -97,11 +97,7 @@ impl Codegen {
         // Yang dilayani jembatan mini runtime (`runtime/src/mini.rs`) cuma butuh pustaka jembatan sebagai cadangan, jadi
         // kernel `--bebas` menerimanya; hasil berbentuk struct (`stat_linreg`) selalu diserahkan ke jembatan. `::field`
         // atas dict berkunci itu juga dijawabnya; yang lain (titipan, tuple, kunci hilang) gagal keras saat jalan di kernel.
-        let mini = (crate::numerik_inti::NAMA.contains(&nama) && nama != "dok::stat_linreg")
-            || crate::teks_inti::NAMA.contains(&nama) || crate::semver_inti::NAMA.contains(&nama)
-            || crate::gzip_inti::NAMA.contains(&nama) || crate::xml_inti::NAMA.contains(&nama)
-            || crate::url_inti::NAMA.contains(&nama)
-            || crate::toml_inti::NAMA.contains(&nama) || crate::form_inti::NAMA.contains(&nama) || nama == "dok::json_decode" || nama == "::field";
+        let mini = crate::inti_mini::dilayani(nama);
         if self.jembatan_cadangan || mini { super::JEMBATAN_CADANGAN.store(true, std::sync::atomic::Ordering::Relaxed); }
         else { super::PAKAI_JEMBATAN.store(true, std::sync::atomic::Ordering::Relaxed); }
         if std::env::var_os("JRGC_LOG_JEMBATAN").is_some() { eprintln!("[jembatan] {}", nama); }

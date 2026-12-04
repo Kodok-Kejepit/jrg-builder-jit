@@ -290,7 +290,7 @@ pub(crate) fn cmd_publish(dry_run: bool) -> Result<(), String> {
     // Tujuan dari manifes orang lain tidak boleh jadi opsi `git push` (`--receive-pack=..`, AGI-20261119-22).
     super::manifes::periksa_git("repositori", &tujuan, "HEAD").map_err(|e| format!("jrgm publish: {}", e))?;
     super::perintah::cmd_build("dev", None, false, true)?;
-    if akar.join("tests").is_dir() { super::perintah::cmd_test(None, false, false, 120)?; }
+    if akar.join("tests").is_dir() { super::perintah::cmd_test(None, false, false, false, 120)?; }
     let commit = git(&["rev-parse", "HEAD"], Some(&akar))?;
     if dry_run {
         crate::cetak_t!("akan menandai commit {} sebagai `{}` dan mendorongnya ke {}", &commit[..12], tag, tujuan);

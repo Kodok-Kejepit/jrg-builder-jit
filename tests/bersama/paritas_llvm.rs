@@ -1,6 +1,18 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // #1373: `==`/`!=` antara struct berlainan tipe (juga induk lawan turunan, dan struct milik modul) menjawab
+    // `false`/`true` seperti acuan — dulu ditolak saat kompilasi (temuan Yoga, `std/mesin/fisika`).
+    ("== antara struct berlainan tipe", "package main\nimport \"std/mesin/fisika\"\nimport \"std/mesin/vek\"\nstruct A { pub x: int }\nstruct B: A { }\nstruct G<T> { pub v: T }\npub fn main() {\n let k = fisika::kotak(1.0, 2.0, 3.0, 4.0)\n let l = fisika::Lingkaran { pusat: vek::baru(0.0, 0.0), r: 1.0 }\n wok(k == l, k != l, k == k)\n wok(A { x: 1 } == B { x: 1 }, B { x: 1 } != A { x: 1 })\n wok(G { v: 1 } == G { v: 1 })\n}"),
+    // #1372: `dotnet::`/`wasm::` lewat jembatan — dulu ditolak "belum mengimplementasikannya". `jvm::` di tes sendiri
+    // (`jvm_lewat_jembatan_seperti_acuan`): JVM butuh ruang alamat di atas batas 2 GiB tabel ini.
+    ("dotnet dan wasm lewat jembatan", "package main\npub fn main() {\n wok(typeof(dotnet::tersedia()))\n wok(wasm::muat(\"/tidak/ada/u.wasm\").is_err())\n}"),
+    // #1366: `var` modul berisi larik yang ditugasi teks (`A = A + [1] + "x"`, `A += "y"`, dari fungsi lain) jadi
+    // bertag seperti lokal, dan elemen yang didorong dari bawaan telanjang (`[len(A)]`) bertipe — dulu dua-duanya ditolak.
+    ("var modul larik berganti wujud dan elemen dari bawaan telanjang", "package main\nvar A = [1]\nvar B = [1]\nvar C = [3, 1]\nfn ubah() { B = \"teks\" }\nfn baca() { return [len(C)] }\npub fn main() {\n A = A + [1] + \"x\"\n wok(A, typeof(A))\n A = [1]\n A += \"y\"\n wok(A)\n wok(len(B))\n ubah()\n wok(B, len(B))\n C = C.push(baca())\n C = C.push([len(C)])\n wok(C)\n}"),
+    // #1364: nama kedua bawaan (`cetak`, `cetak_`, `cetak_galat`, `teks`, `sleep`) lewat tabel alias VM — dulu LLVM
+    // menolak "fungsi tidak ditemukan"; fungsi milik program bernama sama tetap menang.
+    ("alias bawaan telanjang", "package main\nfn baca(x) { return \"milikku \" + x }\npub fn main() {\n cetak(\"a\", 1, [2])\n cetak_(\"tanpa baris \")\n cetak(\"lanjut\")\n cetak_galat(\"ke stderr\")\n let t = teks(5, \"x\", 2.5)\n cetak(t, len(t), typeof(teks(1)))\n sleep(0)\n sleep(0.001)\n cetak(baca(\"q\"))\n}"),
     // #1199: bawaan beraritas bebas (`wok`, `eprint`) sebagai nilai mengambil aritas tempat tujuannya, atau satu;
     // `typeof` nilai fungsi di dalam kotak bertag bertanya ke `@jrg_jenis_fn` (dulu selalu `function`).
     ("wok sebagai nilai dan typeof fungsi di dalam kotak", "package main\nstruct P { pub n: int }\nimpl P { fn to_string(self) -> string { return \"P#\" + fmt::sprint(self.n) } }\nenum E { A(int) }\nfn g(a) { return a }\npub fn main() {\n arr::each([1, 2], wok)\n let f = wok\n f(P { n: 1 })\n let e: native_fn = wok\n let n = len(env::args())\n let k = 3\n let xs = [n > 99 $ 0 : |a| a + k, n > 99 $ 0 : g, n > 99 $ 0 : E::A, n > 99 $ 0 : wok, e]\n for _, x in xs { wok(typeof(x)) }\n}\n"),
@@ -5427,6 +5439,20 @@ pub fn main() {
     spawn { ch <- b * 2 }
     let v: i128 = <-ch
     wok(v)
+}
+"#),
+    ("fungsi lewat nilai bertag dipanggil langsung dan sebagai callback (C2)", r#"
+package main
+fn pakai(h, xs) { return h(xs, |x| x * 10) }
+fn m(xs, f) { return arr::map(xs, f) }
+fn terap1(g, x) { return g(x) }
+fn lewat(h) { return h(|n| n + 1, 41) }
+fn d(n) { return n * 2 }
+pub fn main() {
+    wok(pakai(m, [1, 2]))
+    wok(lewat(terap1))
+    wok(pakai(m, [1.5, 2.25]))
+    wok(m([3, 4], d))
 }
 "#),
     ("`Ok`/`Err` di luar posisi kembali fungsi tanpa anotasi", r#"

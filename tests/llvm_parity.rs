@@ -478,6 +478,28 @@ fn rekursi_dalam_yang_berhenti_tetap_dijawab_llvm() {
     assert_eq!(l.keluaran.trim(), "300000 true");
 }
 
+/// `jvm::` lewat jembatan menjawab seperti acuan (#1372). Tanpa batas memori: JVM memesan ruang kelas 1 GiB dan di bawah
+/// `JRGC_BATAS_MEMORI=2048` mematikan prosesnya sendiri ("Could not allocate compressed class space").
+#[test]
+fn jvm_lewat_jembatan_seperti_acuan() {
+    if !ada_clang() { eprintln!("lewati: clang tidak ada"); return; }
+    let src = "package main\npub fn main() {\n match jvm::baru(\"java.lang.StringBuilder\", \"()V\") {\n  Ok(sb) => {\n   let _ = jvm::panggil(sb, \"append\", \"(Ljava/lang/String;)Ljava/lang/StringBuilder;\", [\"halo \"])\n   let _ = jvm::panggil(sb, \"append\", \"(I)Ljava/lang/StringBuilder;\", [42])\n   wok(jvm::ke_teks(sb), jvm::panggil_statis(\"java.lang.Math\", \"max\", \"(II)I\", [3, 9]))\n   wok(jvm::field_statis(\"java.lang.Integer\", \"MAX_VALUE\", \"I\"), jvm::baru(\"tidak.Ada\", \"()V\").is_err())\n  }\n  Err(_) => wok(\"tanpa jvm\")\n }\n}\n";
+    let dir = dir_uji("jvm");
+    let f = dir.join("uji.jrg");
+    std::fs::write(&f, src).expect("tulis sumber");
+    let jalan = |llvm: bool| {
+        let mut c = Command::new(jrgc());
+        c.arg(&f).env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "");
+        if llvm { c.arg("--emit-llvm").arg("-o").arg(dir.join("uji.bin")); }
+        let o = c.output().expect("jalankan jrgc");
+        (o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string(), String::from_utf8_lossy(&o.stderr).to_string())
+    };
+    let (ia, ka, _) = jalan(false);
+    let (il, kl, gl) = jalan(true);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ia && il && ka == kl, "interpreter {:?} lawan LLVM {:?}\n{}", ka, kl, gl);
+}
+
 /// Galat saat jalan keluar dengan kode yang sama di interpreter dan LLVM (dulu 101 di LLVM).
 #[test]
 fn kode_keluar_galat_sama_dengan_acuan() {
@@ -865,14 +887,14 @@ include!("bersama/paritas_llvm.rs");
 // ───────────────────────────────────────────
 
 const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
+    // #1364: `jawa::alloc()` sah di acuan (isinya `nil`); registri LLVM cuma bilangan bulat — dulu kalimat aritas sendiri.
+    ("jawa::alloc tanpa nilai awal", "package main\npub fn main() {\n let p = jawa::alloc()\n wok(jawa::get(p))\n}",
+     "tanpa nilai awal belum didukung backend `--emit-llvm`"),
     // #1304: tipe field tetap — dict bernilai teks tidak bisa mengisi field `int` (acuan menyimpan `"x"`).
     ("sebar dict berjenis lain ke field struct",
      "package main\nstruct P { pub a: int, pub b: int = 2 }\npub fn main() { let d = {\"a\": \"x\"}\n wok(P { ...d }) }",
      "field `a` dari basis sebar bertipe `string`"),
     // #1300: fungsi di parameter tanpa anotasi dipanggil — dulu "nilai bertipe `<any: ...>` bukan fungsi".
-    ("bawaan HOF lewat parameter tanpa anotasi",
-     "package main\nfn pakai(h, xs) { return h(xs, |x| x * 10) }\nfn m(xs, f) { return arr::map(xs, f) }\npub fn main() { wok(pakai(m, [1, 2])) }",
-     "beri parameternya anotasi `fn(..) -> ..`"),
     // AGI-20261120-05 (#1110): argumen bulat `u64`/`i128` di luar 64 bit bertanda — dulu dibaca -1/0 diam-diam.
     // AGI-20261119-49 (#1106): `**` yang hasilnya tidak muat tipe sempitnya, dan operand di luar 64 bit — dulu dipotong diam-diam.
     ("pangkat uint di atas 64 bit", "package main\npub fn main() { let a: uint = 2\n wok(a ** 64) }",
@@ -1025,6 +1047,11 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
 
 /// `(nama, program, kata-kunci-interpreter, kata-kunci-llvm)`
 const DITOLAK_INTERP_DAN_LLVM: &[(&str, &str, &str, &str)] = &[
+    // #1368: `task::cancel`/`task::id` ditolak semua mesin dengan satu kalimat — LLVM dulu "belum mengimplementasikannya".
+    ("task::cancel dengan kalimat bersama", "package main\npub fn main() {\n let t = Task::spawn(|| 1)\n task::cancel(t)\n}\n",
+     "tidak pernah benar-benar membatalkan", "tidak pernah benar-benar membatalkan"),
+    ("task::id dengan kalimat bersama", "package main\npub fn main() {\n let t = Task::spawn(|| 1)\n wok(task::id(t))\n}\n",
+     "tidak menyimpan nomor yang berarti", "tidak menyimpan nomor yang berarti"),
     // AGI-20261202-01: `spawn |x|` atas nama yang belum ada (interpreter dulu menjalankannya dengan `nil`).
     ("spawn menangkap nama yang belum ada", "package main\npub fn main() {\n    spawn |hantu| { wok(hantu) }\n}\n",
      "`hantu` belum ada di sini", "`hantu` belum ada di sini"),

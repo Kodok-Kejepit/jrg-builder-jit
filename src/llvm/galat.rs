@@ -47,6 +47,8 @@ pub fn pesan_path_acuan(penuh: &str, program_punya_ekor: bool) -> String {
 /// Jelaskan `ns::item` yang tidak ditemukan backend LLVM.
 pub fn jelaskan_path_hilang(ns: &str, item: &str, di_import: bool, item_milik_program: bool) -> String {
     let penuh = format!("{}::{}", ns, item);
+    // Ditolak di semua mesin dengan satu kalimat (`task::cancel`, `task::id`), bukan "belum diimplementasikan".
+    if let Some(alasan) = crate::stdlib::future::alasan_ditolak_dua_backend(&penuh) { return alasan.to_string(); }
 
     // "Ada" diturunkan dari registry yang sedang berjalan — termasuk HOF seperti `arr::map`,
     // yang bukan `def` dan dulu dijawab "tidak ditemukan ... periksa ejaan".
