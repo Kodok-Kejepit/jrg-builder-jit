@@ -401,6 +401,49 @@ impl Codegen {
                 self.emit(format!("{} = and i1 {}, {}", c1, angka[0].0, angka[1].1));
                 self.emit(format!("{} = and i1 {}, {}", c2, angka[0].1, angka[1].0));
                 self.emit(format!("{} = or i1 {}, {}", campur, c1, c2));
+                // Bulat lebar (buram `i128`) lawan pecahan: dibandingkan tepat di 128 bit (dulu tag beda = `false`).
+                let (l_lbr, l_cek) = (self.fresh_label("anyeq.lbr."), self.fresh_label("anyeq.cek."));
+                let lv0 = Val { text: lval.to_string(), ty: JrgType::Any };
+                let rv0 = Val { text: rval.to_string(), ty: JrgType::Any };
+                let (kl, kr) = (self.kotak_lebar(&lv0), self.kotak_lebar(&rv0));
+                let (x1, x2, lbr_flt) = (self.fresh("aqx."), self.fresh("aqx."), self.fresh("aqx."));
+                self.emit(format!("{} = and i1 {}, {}", x1, kl, angka[1].1));
+                self.emit(format!("{} = and i1 {}, {}", x2, angka[0].1, kr));
+                self.emit(format!("{} = or i1 {}, {}", lbr_flt, x1, x2));
+                self.terminate(format!("br i1 {}, label %{}, label %{}", lbr_flt, l_lbr, l_cek));
+                let l_lbrt = format!("{}t", l_lbr);
+                self.start_block(l_lbr);
+                let (ib, fb) = (self.fresh_label("anyeq.lbri."), self.fresh_label("anyeq.lbrf."));
+                let (wi, wf) = (self.alloca_typed("aqwi.", &JrgType::I128), self.alloca_typed("aqwf.", &JrgType::F64));
+                self.terminate(format!("br i1 {}, label %{}, label %{}", x1, ib, fb));
+                for (blok, bulat, pecah) in [(ib, &lv0, &rv0), (fb, &rv0, &lv0)] {
+                    self.start_block(blok);
+                    let a = self.buka_any(bulat, &JrgType::I128, span)?;
+                    let b = self.buka_any(pecah, &JrgType::F64, span)?;
+                    self.emit(format!("store i128 {}, ptr {}", a.text, wi));
+                    self.emit(format!("store double {}, ptr {}", b.text, wf));
+                    self.terminate(format!("br label %{}", l_lbrt));
+                }
+                self.start_block(l_lbrt);
+                self.ensure_extern("declare double @llvm.trunc.f64(double)", "llvm.trunc.f64");
+                let (a, d, t, bul, lo, hi, ok1, ok, c, e, r) = (self.fresh("aql."), self.fresh("aql."), self.fresh("aql."),
+                    self.fresh("aql."), self.fresh("aql."), self.fresh("aql."), self.fresh("aql."), self.fresh("aql."),
+                    self.fresh("aql."), self.fresh("aql."), self.fresh("aql."));
+                self.emit(format!("{} = load i128, ptr {}", a, wi));
+                self.emit(format!("{} = load double, ptr {}", d, wf));
+                self.emit(format!("{} = call double @llvm.trunc.f64(double {})", t, d));
+                self.emit(format!("{} = fcmp oeq double {}, {}", bul, t, d));
+                self.emit(format!("{} = fcmp oge double {}, -1.7014118346046923e38", lo, d));
+                self.emit(format!("{} = fcmp olt double {}, 1.7014118346046923e38", hi, d));
+                self.emit(format!("{} = and i1 {}, {}", ok1, bul, lo));
+                self.emit(format!("{} = and i1 {}, {}", ok, ok1, hi));
+                self.emit(format!("{} = fptosi double {} to i128", c, d));
+                self.emit(format!("{} = icmp eq i128 {}, {}", e, a, c));
+                self.emit(format!("{} = select i1 {}, i1 {}, i1 false", r, ok, e));
+                let r8 = self.from_i1(&r);
+                self.dan_ke_slot(slot, &r8);
+                self.terminate(format!("br label %{}", l_gab));
+                self.start_block(l_cek);
                 let (l_camp, l_biasa) = (self.fresh_label("anyeq.camp."), self.fresh_label("anyeq.biasa."));
                 self.terminate(format!("br i1 {}, label %{}, label %{}", campur, l_camp, l_biasa));
                 self.start_block(l_camp);

@@ -5456,6 +5456,8 @@ pub fn main() {
     let g: i128 = future::await(f)
     wok(g, [5 as i128, "kecil"], typeof([5 as i128, "k"][0]))
     wok(xs[0] + 1.5, 0.5 * xs[0], xs[0] < 2.5, xs[0] > 1.0e19, xs[2] + 0.5)
+    let fl = 18446744073709551616.0
+    wok(xs[0] == fl, fl == xs[0], xs[0] == 1.5, xs[0] != fl, [a, "x"] == [fl, "x"], xs[0] == 0.0 / 0.0)
 }
 "#),
     ("contains dan index_of beda tanda (fase 6b)", r#"
