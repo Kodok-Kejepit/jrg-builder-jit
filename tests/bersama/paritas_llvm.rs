@@ -5361,6 +5361,18 @@ pub fn main() {
     coba(|| (if true { Some(5) } else { None }).is_some(1))
 }
 "#),
+    ("larik uint dibanding larik int (fase 6b)", r#"
+package main
+pub fn main() {
+    let a: uint = 18446744073709551615
+    let b: uint = 5
+    let n = -1
+    let m = 5
+    let xs: []uint = [b, a]
+    let ys = [5, n]
+    wok(xs == ys, xs > ys, [b] == [5], xs != [b, a], [b] == [n], [b] == [m], [b] < [m])
+}
+"#),
     ("uint dipangkat dan literal lebar di cast (fase 6b)", r#"
 package main
 pub fn main() {

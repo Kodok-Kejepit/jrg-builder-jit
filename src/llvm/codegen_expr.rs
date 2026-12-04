@@ -374,6 +374,15 @@ impl Codegen {
         matches!(e, Expr::Array { .. }) && beda(e, petunjuk)
     }
 
+    /// `[a] == [n]` dengan `a: uint`, `n: int`: petunjuk `[]uint` dari kiri dulu memaksa `n` ke `u64` (`-1` gagal "tidak
+    /// muat"); tanpa petunjuk kedua larik dibandingkan per elemen lewat jalur kotak, seperti acuan.
+    fn elemen_bertanda_ke_tak_bertanda(&self, op: &BinaryOp, e: &Expr, petunjuk: &JrgType) -> bool {
+        let banding = matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge);
+        let (Expr::Array { elems, .. }, JrgType::Array(el, _) | JrgType::Slice(el)) = (e, petunjuk) else { return false };
+        banding && el.is_int() && !el.is_signed_int() && elems.iter().any(|x| !matches!(x, Expr::Literal(..))
+            && self.peek_expr_type(x).is_some_and(|t| t.is_int() && t.is_signed_int()))
+    }
+
     fn codegen_binary(&mut self, op: &BinaryOp, lhs: &Expr, rhs: &Expr, span: Span) -> Result<Val, String> {
         if matches!(op, BinaryOp::And | BinaryOp::Or) {
             return self.codegen_short_circuit(op, lhs, rhs, span);
@@ -399,7 +408,7 @@ impl Codegen {
             let lv = if (Self::punya_penunjuk(&lv.ty) || self.isi_dalam_perlu_salin(&lv.ty))
                 && self.akar_var_modul(lhs) && self.bisa_menulis_modul(rhs) { self.salin_dalam(&lv) } else { lv };
             let h = Self::petunjuk_biner(&lv.ty);
-            let h = h.filter(|t| !Self::literal_larik_lain(op, rhs, t));
+            let h = h.filter(|t| !Self::literal_larik_lain(op, rhs, t) && !self.elemen_bertanda_ke_tak_bertanda(op, rhs, t));
             let rv = self.codegen_expr(rhs, h.as_ref())?;
             let rv = if rhs_malleable {
                 self.koersi_dengan_lawan(op, rhs, rv, &lv.ty, h.is_some())
@@ -733,8 +742,21 @@ impl Codegen {
             JrgType::Array(e, _) | JrgType::Slice(e) => Some(JrgType::Slice(Box::new(super::codegen_any::luruh(e)))),
             _ => None,
         };
+        let elemen = |t: &JrgType| match t { JrgType::Slice(e) => Some((**e).clone()), _ => None };
         let (lv, rv) = match (sebagai_slice(&lv.ty), sebagai_slice(&rv.ty)) {
             (Some(a), Some(b)) if a == b && lv.ty != rv.ty => (self.coerce_longgar(&lv, &a), self.coerce_longgar(&rv, &b)),
+            // Elemen bulat beda lebar/tanda (`[]uint` lawan `[]int`): dilebarkan per elemen ke tipe yang memuat keduanya,
+            // seperti operator banding atas dua bulat; jalur kotak di bawah menolak `u64` di atas 2^63.
+            (Some(a), Some(b)) if matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge)
+                && elemen(&a).zip(elemen(&b)).and_then(|(x, y)| Self::int_bersama(&x, &y)).is_some() => {
+                let (ea, eb) = (elemen(&a).unwrap(), elemen(&b).unwrap());
+                let t = Self::int_bersama(&ea, &eb).unwrap();
+                let (la, rb) = (self.coerce_longgar(&lv, &a), self.coerce_longgar(&rv, &b));
+                match (self.ubah_tiap_elemen(&la, &ea, &t), self.ubah_tiap_elemen(&rb, &eb, &t)) {
+                    (Some(x), Some(y)) => (x, y),
+                    _ => (self.coerce(&lv, &JrgType::Any), self.coerce(&rv, &JrgType::Any)),
+                }
+            }
             // Elemen berjenis lain (`[2] > [1.5]`, `[1] != ["a"]`): dibandingkan lewat jalur kotak per elemen, seperti
             // acuan — dulu ditolak saat kompilasi ("`float` sebagai `int`").
             (Some(a), Some(b)) if a != b && matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le
