@@ -5429,6 +5429,38 @@ pub fn main() {
     wok(v)
 }
 "#),
+    ("`Ok`/`Err` di luar posisi kembali fungsi tanpa anotasi", r#"
+package main
+fn a() {
+    let x = Ok(1)
+    wok(x, Result::unwrap(Result::Ok(2)), Ok(3).unwrap())
+}
+fn b() {
+    let x = Ok(1)
+    wok(x.is_ok())
+    return
+}
+fn c() {
+    wok(Ok(1))
+}
+fn d(n) {
+    if n > 0 {
+        let t = Ok(9)
+        wok(t)
+        Ok(n)
+    } else { Err("neg") }
+}
+fn e(xs) {
+    wok(xs.map(|x| Ok(x)))
+}
+pub fn main() {
+    a()
+    b()
+    c()
+    wok(d(1), d(-1))
+    e([1, 2])
+}
+"#),
     ("bulat lebar sebagai indeks/jumlah dijenuhkan (fase 8b)", r#"
 package main
 pub fn main() {

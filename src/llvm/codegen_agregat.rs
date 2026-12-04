@@ -944,10 +944,13 @@ impl Codegen {
                     Some(JrgType::Enum(en)) => self.result_args.get(en).cloned().map(|(t, e)| (Some(t), Some(e))).unwrap_or((None, None)),
                     _ => (None, None),
                 };
-                let v = self.codegen_expr(&args[0], t_hint.as_ref())?;
+                let kembali = std::mem::replace(&mut self.di_kembali, false);
+                let v = self.codegen_expr(&args[0], t_hint.as_ref());
+                self.di_kembali = kembali;
+                let v = v?;
                 let t = t_hint.unwrap_or_else(|| v.ty.clone());
                 let v = self.coerce(&v, &t);
-                if e_hint.is_none() && self.mode_duga {
+                if e_hint.is_none() && self.mode_duga && kembali {
                     Self::catat_separuh(&mut self.separuh_duga.0, t);
                     return Ok(Self::nilai_belum_tahu());
                 }
@@ -964,10 +967,13 @@ impl Codegen {
                     Some(JrgType::Enum(en)) => self.result_args.get(en).cloned().map(|(t, e)| (Some(t), Some(e))).unwrap_or((None, None)),
                     _ => (None, None),
                 };
-                let v = self.codegen_expr(&args[0], e_hint.as_ref())?;
+                let kembali = std::mem::replace(&mut self.di_kembali, false);
+                let v = self.codegen_expr(&args[0], e_hint.as_ref());
+                self.di_kembali = kembali;
+                let v = v?;
                 let e = e_hint.unwrap_or_else(|| v.ty.clone());
                 let v = self.coerce(&v, &e);
-                if t_hint.is_none() && self.mode_duga {
+                if t_hint.is_none() && self.mode_duga && kembali {
                     Self::catat_separuh(&mut self.separuh_duga.1, e);
                     return Ok(Self::nilai_belum_tahu());
                 }

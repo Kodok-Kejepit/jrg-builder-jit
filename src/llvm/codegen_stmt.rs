@@ -16,8 +16,11 @@ impl Codegen {
     /// Pembungkus statement — pasangan dari `codegen_expr`.
     pub fn codegen_stmt(&mut self, stmt: &Stmt) -> Result<(), String> {
         let lama = self.masuk_span(stmt.span());
+        // Pernyataan bukan nilai kembalian (`return` memasangnya sendiri).
+        let kembali = std::mem::replace(&mut self.di_kembali, false);
         let hasil = self.codegen_stmt_dalam(stmt)
             .map_err(|e| crate::llvm::galat::beri_span_bila_kosong(e, stmt.span()));
+        self.di_kembali = kembali;
         self.pulih_span(lama);
         hasil
     }
@@ -946,7 +949,10 @@ impl Codegen {
             // Tipe kembalian TEBAKAN `()`: nilainya diturunkan tanpa harapan, supaya penjaga
             // melihat tipe aslinya — dengan harapan `()` ternary dan `match` sudah jadi `()`.
             let harapan = if self.ret_ditebak { None } else { Some(&ret_ty) };
-            let v = self.codegen_expr(&r.values[0], harapan)?;
+            let lama = std::mem::replace(&mut self.di_kembali, true);
+            let v = self.codegen_expr(&r.values[0], harapan);
+            self.di_kembali = lama;
+            let v = v?;
             let v = self.lepas_dari_self(&r.values[0], v);
             self.emit_return(&v, &ret_ty);
             return Ok(());

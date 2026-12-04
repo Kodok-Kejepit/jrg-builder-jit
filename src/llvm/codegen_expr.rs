@@ -86,6 +86,20 @@ fn expr_dari_lit_pola(lit: &LitKind, span: Span) -> Expr {
     }
 }
 
+/// Ekspresi yang nilainya adalah nilai salah satu anaknya, atau konstruktor `Ok`/`Err` itu sendiri.
+fn meneruskan_kembali(e: &Expr) -> bool {
+    match e {
+        Expr::If(_) | Expr::Match { .. } | Expr::Ternary { .. } | Expr::Block(_) => true,
+        Expr::Call { func, .. } => match &**func {
+            Expr::Ident(n, _) => matches!(n.as_str(), "Ok" | "Err"),
+            Expr::PathExpr { segments, .. } =>
+                segments.len() == 2 && segments[0] == "Result" && matches!(segments[1].as_str(), "Ok" | "Err"),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 impl Codegen {
     /// Pembungkus: jalankan lowering-nya, lalu kalau gagal TANPA lokasi, tandai
     /// dengan span ekspresi ini.
@@ -94,8 +108,12 @@ impl Codegen {
         // jalur yang mengumpulkan error (`coerce` → `lapor`) tidak lewat
         // `map_err`, jadi ia butuh span yang sedang berlaku.
         let lama = self.masuk_span(expr.span());
+        // Posisi kembali cuma diteruskan ke cabang (`if`/`match`/ternary/blok) dan konstruktor `Ok`/`Err`.
+        let kembali = self.di_kembali;
+        if kembali && !meneruskan_kembali(expr) { self.di_kembali = false; }
         let hasil = self.codegen_expr_dalam(expr, expected)
             .map_err(|e| crate::llvm::galat::beri_span_bila_kosong(e, expr.span()));
+        self.di_kembali = kembali;
         self.pulih_span(lama);
         hasil
     }

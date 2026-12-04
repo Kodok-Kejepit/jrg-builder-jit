@@ -340,14 +340,17 @@ impl Codegen {
                 } else if *ret_ty == JrgType::Unit {
                     // `if … else` di ekor: lewat bentuk ekspresinya kalau tipenya cuma TEBAKAN,
                     // supaya cabang yang menghasilkan nilai terlihat penjaga — dulu `() ()`.
+                    let lama = std::mem::replace(&mut self.di_kembali, true);
                     let t = match tail.as_ref() {
                         Expr::If(i) if self.ret_ditebak && i.else_.is_some() =>
-                            Some(self.codegen_expr(tail, None)?.ty),
+                            self.codegen_expr(tail, None).map(|v| Some(v.ty)),
                         // `match` di ekor sama: lengan yang tipenya tidak terbaca sekilas
                         // (`Some(v) => [v]`) dulu membuat fungsinya menjawab `()` tanpa pesan.
-                        Expr::Match { .. } if self.ret_ditebak => Some(self.codegen_expr(tail, None)?.ty),
-                        _ => self.codegen_expr_discarding_tipe(tail)?,
+                        Expr::Match { .. } if self.ret_ditebak => self.codegen_expr(tail, None).map(|v| Some(v.ty)),
+                        _ => self.codegen_expr_discarding_tipe(tail),
                     };
+                    self.di_kembali = lama;
+                    let t = t?;
                     self.periksa_nilai_terbuang(t.as_ref());
                     self.lepas_titipan(&lepas);
                     self.emit_void_return();

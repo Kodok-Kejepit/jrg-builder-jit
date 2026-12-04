@@ -382,6 +382,8 @@ pub struct Codegen {
     pub(crate) hasil_duga: Option<JrgType>,
     /// Separuh `Result` yang sudah terlihat penduga: (`T` dari `Ok(..)`, `E` dari `Err(..)`).
     pub(crate) separuh_duga: (Option<JrgType>, Option<JrgType>),
+    /// Sedang menurunkan nilai yang DIKEMBALIKAN (`return e`, ekor badan): cuma `Ok`/`Err` di sini separuh hasil.
+    pub(crate) di_kembali: bool,
     /// Galat PERTAMA yang menghentikan penduga per simbol fungsi: sebab sebenarnya ketika
     /// `None`/`Ok`/`Err` di fungsi itu lalu terlihat "butuh anotasi".
     pub(crate) galat_duga: HashMap<String, String>,
@@ -530,6 +532,7 @@ impl Codegen {
             mode_duga: false,
             hasil_duga: None,
             separuh_duga: (None, None),
+            di_kembali: false,
             galat_duga: HashMap::new(),
             galat_duga_kini: None,
             sedang_duga: HashSet::new(),
