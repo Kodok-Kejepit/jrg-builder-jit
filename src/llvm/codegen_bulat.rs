@@ -105,7 +105,7 @@ impl Codegen {
         let lit = |v: u128| Expr::Literal(LitKind::bulat(v), span);
         let min = Expr::Binary { op: BinaryOp::Sub, lhs: Box::new(Expr::Unary { op: UnaryOp::Neg,
             expr: Box::new(lit(9223372036854775807)), span }), rhs: Box::new(lit(1)), span };
-        let mut stmts: Vec<Stmt> = semua.iter().enumerate().map(|(i, e)| Stmt::Let(LetStmt {
+        let stmts: Vec<Stmt> = semua.iter().enumerate().map(|(i, e)| Stmt::Let(LetStmt {
             is_mut: false, ownership: None,
             pattern: Pattern::Ident { name: format!("$jenuh{}_{}", nomor, i), is_mut: false, span },
             ty: None, init: Box::new(e.clone()), lifetime: None, span })).collect();

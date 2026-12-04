@@ -54,7 +54,7 @@ impl Codegen {
     /// Bulat yang mengalir ke tempat bertipe bulat lain (anotasi, parameter, kembalian, field, elemen) harus muat di
     /// sana: dulu dipotong atau dibaca ulang tandanya diam-diam (`-1` di `uint` jadi 18446744073709551615, `300` di
     /// `u8` jadi 44). Konversi tertulis (`as`, `int()`) lewat `coerce_longgar` dan aturan konversinya sendiri.
-    fn periksa_muat_bulat(&mut self, v: &Val, target: &JrgType) {
+    pub(crate) fn periksa_muat_bulat(&mut self, v: &Val, target: &JrgType) {
         let (fb, tb) = (v.ty.int_bits().unwrap_or(64), target.int_bits().unwrap_or(64));
         let (fs, ts) = (v.ty.is_signed_int(), target.is_signed_int());
         if (fs == ts && tb >= fb) || (!fs && ts && tb > fb) { return; }

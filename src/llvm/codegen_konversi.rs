@@ -567,14 +567,19 @@ impl Codegen {
                 // Titipan `jrgc` (tag 9) atau buram `i128`: bilangan di luar 64 bit.
                 let kata = cg.kata_buram(&JrgType::I128);
                 cg.pakai_buram = true;
-                let (titipan, w, lebar, salah) = (cg.fresh("bkt."), cg.fresh("bkt."), cg.fresh("bkt."), cg.fresh("bkt."));
+                let (titipan, w, lebar) = (cg.fresh("bkt."), cg.fresh("bkt."), cg.fresh("bkt."));
                 cg.emit(format!("{} = icmp eq i32 {}, 9", titipan, tag_v));
                 let slot = cg.alloca_typed("bkt.", &JrgType::Any);
                 cg.emit(format!("store %JrgAny {}, ptr {}", kotak.text, slot));
                 cg.emit(format!("{} = load i32, ptr {}", w, slot));
                 cg.emit(format!("{} = icmp eq i32 {}, {}", lebar, w, kata));
-                cg.emit(format!("{} = or i1 {}, {}", salah, titipan, lebar));
-                cg.gagal_bila(&salah, |cg| cg.panik("bilangan bulat ini tidak muat di 64 bit backend `--emit-llvm` \
+                // Buram `i128`: kalimat "nilai X tidak muat di `T`" yang sama dengan aliran bulat lain, angkanya disebut.
+                let tujuan_b = tujuan.clone();
+                cg.gagal_bila(&lebar, |cg| {
+                    if let Ok(w) = cg.buka_any(&kotak, &JrgType::I128, nol) { cg.periksa_muat_bulat(&w, &tujuan_b); }
+                    cg.panik("bilangan bulat ini tidak muat di 64 bit backend `--emit-llvm` (dua mesin lain menyimpannya di 128 bit)");
+                });
+                cg.gagal_bila(&titipan, |cg| cg.panik("bilangan bulat ini tidak muat di 64 bit backend `--emit-llvm` \
                     (dua mesin lain menyimpannya di 128 bit)"));
             }
             match cg.typeof_any(&kotak) {

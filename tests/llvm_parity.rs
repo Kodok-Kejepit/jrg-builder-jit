@@ -883,6 +883,9 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "hasil `(-3) ** 21` = -10460353203 tidak muat di bilangan bulat 32 bit bertanda"),
     // AGI-20261119-47 (#1105): `u64`/`i128` di wadah campur jalan sejak Fase 7c-3 (buram `i128`); yang di atas `i128::MAX`
     // (`u128`) tidak punya padanan di nilai JRG mana pun.
+    // Fase 8c: bulat lebar bertag ke tempat `int` disebut angkanya, kalimat sama dengan aliran bulat lain.
+    ("bulat lebar bertag ke tempat int", "package main\npub fn main() {\n let a: i128 = 18446744073709551616\n let xs = [a, \"x\"]\n let n: int = xs[0]\n wok(n)\n}",
+     "nilai 18446744073709551616 tidak muat di `int`"),
     ("u128 di atas i128::MAX masuk wadah campur", "package main\npub fn main() {\n let b: u128 = 170141183460469231731687303715884105727\n let xs = [b + 1, \"x\"]\n wok(xs)\n}",
      "tidak muat di nilai bertag"),
     // AGI-20261120-21 (#1089): method warisan atas field yang dibayangi anak dengan tipe lain — celah, disebut sebabnya.
