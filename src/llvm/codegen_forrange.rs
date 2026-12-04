@@ -277,7 +277,16 @@ impl Codegen {
                 cg.emit(format!("{} = {} {} {} to i64", r, op, ity.llvm_ty(), t));
                 r
             };
-            let idx = if lo.text == "0" && (ity == JrgType::I64 || ity == JrgType::U64) { curv2.text.clone() } else {
+            let lebar128 = ity.int_bits().is_some_and(|b| b > 64);
+            let idx = if lo.text == "0" && (ity == JrgType::I64 || ity == JrgType::U64) { curv2.text.clone() } else if lebar128 {
+                // `i128`/`u128`: selisih dihitung di 128 bit lalu dipotong — melewati 2^63 butuh 2^63 putaran, jadi
+                // selalu muat (dulu `sext i128 to i64` membuat clang gagal).
+                let d = self.fresh("fri.");
+                self.emit(format!("{} = sub {} {}, {}", d, ity.llvm_ty(), curv2.text, lo.text));
+                let t = self.fresh("fri.");
+                self.emit(format!("{} = trunc {} {} to i64", t, ity.llvm_ty(), d));
+                t
+            } else {
                 let (c, l) = (lebar(self, &curv2.text), lebar(self, &lo.text));
                 let d = self.fresh("fri.");
                 self.emit(format!("{} = sub i64 {}, {}", d, c, l));

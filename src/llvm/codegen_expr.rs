@@ -43,6 +43,22 @@ fn is_malleable_literal(e: &Expr) -> bool {
     }
 }
 
+/// Operator aritmetika/bit atas literal bulat saja, dengan setidaknya satu literal di luar `i64`.
+fn pohon_literal_lebar(e: &Expr) -> bool {
+    fn pohon(e: &Expr, lebar: &mut bool) -> bool {
+        match e {
+            Expr::Literal(LitKind::Int(n, _), _) => { if *n > i64::MAX as u128 { *lebar = true; } true }
+            Expr::Unary { op: UnaryOp::Neg, expr, .. } => pohon(expr, lebar),
+            Expr::Binary { op, lhs, rhs, .. } => matches!(op, BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul
+                | BinaryOp::Div | BinaryOp::Rem | BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor)
+                && pohon(lhs, lebar) && pohon(rhs, lebar),
+            _ => false,
+        }
+    }
+    let mut lebar = false;
+    pohon(e, &mut lebar) && lebar
+}
+
 /// Eksponen bulat negatif yang DITULIS (`2 ** -1`): hasilnya pecahan, seperti di dua mesin
 /// lain, dan tipenya bisa diputuskan saat kompilasi karena tandanya terlihat di sumber.
 pub(crate) fn eksponen_negatif_tertulis(e: &Expr) -> Option<f64> {
@@ -89,6 +105,13 @@ impl Codegen {
             Expr::Literal(lit, span) => self.codegen_literal(lit, expected, *span),
             Expr::Ident(name, span) => self.codegen_ident(name, expected, *span),
             Expr::Unary { op, expr, span } => self.codegen_unary(op, expr, expected, *span),
+            Expr::Binary { op, lhs, rhs, span } if expected.is_some_and(|t| t.is_int() && *t != JrgType::int_bawaan()) && pohon_literal_lebar(expr) => {
+                // Pohon literal bulat yang memuat literal di luar 64 bit (`f(18446744073709551616 / 2)` ke `i128`):
+                // dihitung di tipe petunjuknya — dulu literalnya ditolak sebagai `int` walau tempatnya lebih lebar.
+                let lv = self.codegen_expr(lhs, expected)?;
+                let rv = self.codegen_expr(rhs, expected)?;
+                self.gabung_biner_nilai(op, lv, Some(lhs), rv, Some(rhs), true, *span)
+            }
             Expr::Binary { op, lhs, rhs, span } => self.codegen_binary(op, lhs, rhs, *span),
             Expr::Ternary { cond, then, else_, span } => self.codegen_ternary(cond, then, else_, expected, *span),
             Expr::Pipe { lhs, rhs, span } => self.codegen_pipe(lhs, rhs, expected, *span),
@@ -946,12 +969,14 @@ impl Codegen {
         let ok = self.fresh_label("muat.");
         self.terminate_unlikely_true(&both, &bad, &ok);
         self.start_block(bad);
+        if bit > 64 { self.panik_luber128(lv, rv, 3); } else {
         let (a, b) = (self.ke_i64_tampil(lv), self.ke_i64_tampil(rv));
         self.ensure_extern(
             "declare void @jrg_panic_luber(i64, i64, i32, i32, i32) cold nounwind noreturn",
             "jrg_panic_luber",
         );
         self.emit(format!("call void @jrg_panic_luber(i64 {}, i64 {}, i32 3, i32 {}, i32 1)", a, b, bit));
+        }
         self.terminate("unreachable".to_string());
         self.start_block(ok);
         rv.text.clone()
@@ -994,6 +1019,15 @@ impl Codegen {
         let ok = self.fresh_label("muat.");
         self.terminate_unlikely_true(&o, &bad, &ok);
         self.start_block(bad);
+        if lv.ty.int_bits().unwrap_or(64) > 64 && awal.is_empty() {
+            self.panik_luber128(lv, rv, kode);
+            self.terminate("unreachable".to_string());
+            self.start_block(ok);
+            let f = self.fresh("i.");
+            self.emit(format!("{} = {} {} {} {}, {}", f, nama, if bertanda { "nsw" } else { "nuw" }, t, lv.text, rv.text));
+            let _ = r;
+            return Val { text: f, ty: lv.ty.clone() };
+        }
         let (a, b) = (self.ke_i64_tampil(lv), self.ke_i64_tampil(rv));
         let ekor = format!("i64 {}, i64 {}, i32 {}, i32 {}, i32 {}",
             a, b, kode, lv.ty.int_bits().unwrap_or(64), if bertanda { 1 } else { 0 });
@@ -1058,6 +1092,28 @@ impl Codegen {
     }
 
     /// Perlebar bilangan bulat ke `i64` untuk dicetak di kalimat galat.
+    /// Luapan 128 bit: operan dikirim utuh ke `@jrg_panic_luber128` (dulu dipotong ke 64 bit, `MAX + 1` tertulis `-1 + 1`).
+    fn panik_luber128(&mut self, lv: &Val, rv: &Val, kode: i32) {
+        self.ensure_extern("declare void @jrg_panic_luber128(i64, i64, i64, i64, i32, i32) cold nounwind noreturn",
+            "jrg_panic_luber128");
+        let mut kata = Vec::new();
+        for v in [lv, rv] {
+            let w = if v.ty.int_bits().unwrap_or(64) > 64 { v.text.clone() } else {
+                let r = self.fresh("lbr.");
+                let cara = if v.ty.is_signed_int() { "sext" } else { "zext" };
+                self.emit(format!("{} = {} {} {} to i128", r, cara, v.ty.llvm_ty(), v.text));
+                r
+            };
+            let (lo, sh, hi) = (self.fresh("lo."), self.fresh("sh."), self.fresh("hi."));
+            self.emit(format!("{} = trunc i128 {} to i64", lo, w));
+            self.emit(format!("{} = lshr i128 {}, 64", sh, w));
+            self.emit(format!("{} = trunc i128 {} to i64", hi, sh));
+            kata.push(format!("i64 {}, i64 {}", lo, hi));
+        }
+        let bertanda = if lv.ty.is_signed_int() { 1 } else { 0 };
+        self.emit(format!("call void @jrg_panic_luber128({}, {}, i32 {}, i32 {})", kata[0], kata[1], kode, bertanda));
+    }
+
     fn ke_i64_tampil(&mut self, v: &Val) -> String {
         let t = v.ty.llvm_ty();
         if t == "i64" { return v.text.clone(); }
@@ -1236,6 +1292,18 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
             let situs = self.situs_untuk_runtime();
             self.emit(format!("{} = call i64 @jrg.upow(i64 {}, i64 {}, i32 {})", r, lv.text, r64.text, situs));
             return Ok(Val { text: r, ty: JrgType::U64 });
+        }
+        if lv.ty == JrgType::I128 && rv.ty.is_int() {
+            // `i128 ** n` di 128 bit (dulu alasnya dipotong ke 64 bit, `3 ** 70` ditolak).
+            self.ensure_extern("declare void @jrg_ipow_i128(i64, i64, i64, ptr)", "jrg_ipow_i128");
+            let r64 = self.ke_i64_terperiksa(rv, "**");
+            let (lo, sh, hi) = (self.fresh("lo."), self.fresh("sh."), self.fresh("hi."));
+            self.emit(format!("{} = trunc i128 {} to i64", lo, lv.text));
+            self.emit(format!("{} = lshr i128 {}, 64", sh, lv.text));
+            self.emit(format!("{} = trunc i128 {} to i64", hi, sh));
+            let keluar = self.alloca_raw("ipw128.", "i128", Some(16));
+            self.emit(format!("call void @jrg_ipow_i128(i64 {}, i64 {}, i64 {}, ptr {})", lo, hi, r64.text, keluar));
+            return Ok(self.load_place(&keluar, &JrgType::I128));
         }
         if lv.ty.is_int() {
             self.pastikan_ipow();

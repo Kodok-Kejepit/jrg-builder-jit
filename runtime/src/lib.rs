@@ -1707,6 +1707,35 @@ fn luber(awal: &str, a: i64, b: i64, op: i32, bit: i32, bertanda: i32) -> ! {
     mati()
 }
 
+/// Luapan `i128`/`u128`: operan dikirim utuh (dua kata per operan). `i128` bertanda meluap di titik yang sama dengan acuan,
+/// jadi kalimatnya kalimat acuan (`pesan_luber`); `u128` tetap kalimat backend.
+#[no_mangle]
+pub extern "C" fn jrg_panic_luber128(alo: u64, ahi: u64, blo: u64, bhi: u64, op: i32, bertanda: i32) -> ! {
+    let gabung = |lo: u64, hi: u64| ((hi as u128) << 64) | lo as u128;
+    let (ua, ub) = (gabung(alo, ahi), gabung(blo, bhi));
+    let simbol = match op { 0 => "+", 1 => "-", 3 => "/", 4 | 5 => "", _ => "*" };
+    let (x, y) = if bertanda != 0 { ((ua as i128).to_string(), (ub as i128).to_string()) } else { (ua.to_string(), ub.to_string()) };
+    let tulisan = match op { 4 => format!("-({})", y), 5 => format!("math::abs({})", y), _ => format!("{} {} {}", x, simbol, y) };
+    flush_stdout();
+    if bertanda != 0 && op <= 3 {
+        eprint_line(format_args!(
+            "hasil `{}` kelewat besar buat integer — integer JRG maksimal 128 bit (kira-kira 1.7e38). Kalau memang butuh \
+             angka sebesar itu, pakai float (mis. `{}.0 {} {}.0`), tapi ingat float tidak eksak untuk bilangan bulat besar",
+            tulisan, x, simbol, y));
+    } else if bertanda != 0 && op == 4 {
+        eprint_line(format_args!("hasil `-({})` kelewat besar buat integer — tidak ada lawan positifnya di integer 128 \
+             bit, karena batas bawahnya memang satu lebih jauh dari batas atasnya", y));
+    } else if bertanda != 0 && op == 5 {
+        eprint_line(format_args!("math::abs({}): tidak ada lawan positifnya di integer 128 bit — batas bawahnya memang \
+             satu lebih jauh dari batas atasnya", y));
+    } else if bertanda != 0 {
+        eprint_line(format_args!("hasil `{}` kelewat besar buat bilangan bulat 128 bit bertanda backend LLVM", tulisan));
+    } else {
+        eprint_line(format_args!("hasil `{}` kelewat besar buat bilangan bulat 128 bit tak bertanda backend LLVM", tulisan));
+    }
+    mati()
+}
+
 #[no_mangle]
 pub extern "C" fn jrg_panic_unwrap_none() -> ! {
     flush_stdout();
@@ -1964,6 +1993,43 @@ pub extern "C" fn jrg_ipow_i64(base: i64, exp: i64) -> i64 {
             mati()
         }
     }
+}
+
+/// `i128 ** int` (Fase 7): dihitung di 128 bit, luapan dengan kalimat acuan; hasil ditulis ke `keluar` (dua kata).
+#[no_mangle]
+pub extern "C" fn jrg_ipow_i128(blo: u64, bhi: u64, exp: i64, keluar: *mut u64) {
+    let base = (((bhi as u128) << 64) | blo as u128) as i128;
+    if exp < 0 {
+        flush_stdout();
+        eprint_line(format_args!(
+            "`{} ** {}`: pangkat negatif menjawab pecahan, sedangkan di backend LLVM `int ** int` \
+             bertipe `int` kecuali eksponennya ditulis negatif langsung (`2 ** -1`) — tulis \
+             `(x as float) ** n` (dua mesin lain menjawab pecahan di sini)", base, exp));
+        mati()
+    }
+    let hasil: i128 = match base {
+        0 | 1 => if exp == 0 { 1 } else { base },
+        -1 => if exp % 2 == 0 { 1 } else { -1 },
+        _ => {
+            let mut acc: i128 = 1;
+            for _ in 0..exp {
+                match acc.checked_mul(base) {
+                    Some(v) => acc = v,
+                    None => {
+                        flush_stdout();
+                        eprint_line(format_args!(
+                            "hasil `{} ** {}` kelewat besar buat integer — integer JRG maksimal 128 bit \
+                             (kira-kira 1.7e38). Kalau memang butuh angka sebesar itu, pakai float \
+                             (mis. `{}.0 ** {}.0`), tapi ingat float tidak eksak untuk bilangan bulat besar",
+                            base, exp, base, exp));
+                        mati()
+                    }
+                }
+            }
+            acc
+        }
+    };
+    unsafe { *keluar = hasil as u128 as u64; *keluar.add(1) = ((hasil as u128) >> 64) as u64; }
 }
 
 /// `u64 ** int` yang luapannya dicurigai `@jrg.upow`: kalimat yang sama dengan `jrg_ipow_i64`, lebar tak bertanda.

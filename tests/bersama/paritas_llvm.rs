@@ -5361,6 +5361,21 @@ pub fn main() {
     coba(|| (if true { Some(5) } else { None }).is_some(1))
 }
 "#),
+    ("i128: rentang, pangkat, literal lebar (fase 7)", r#"
+package main
+fn f(x: i128) -> i128 { x * x }
+pub fn main() {
+    let a: i128 = 18446744073709551616
+    for i, v in a..(a + 3) { wok(i, v) }
+    let b: i128 = 3
+    let m: i128 = -2
+    wok(b ** 70, b ** 0, m ** 127, (m + 1) ** 7)
+    let c: i128 = 18446744073709551616 * 3 - 1
+    let d: uint = 18446744073709551615 - 5
+    let e: i32 = 2147483647 + 1 - 5
+    wok(f(18446744073709551616 / 2), c, d, e)
+}
+"#),
     ("contains dan index_of beda tanda (fase 6b)", r#"
 package main
 pub fn main() {

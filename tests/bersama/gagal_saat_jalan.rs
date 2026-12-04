@@ -290,6 +290,15 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
      "sebelum", "index [18446744073709551615] di luar batas"),
     ("indeks i128 di bawah 64 bit bertanda", "package main\npub fn main() {\n let s = \"abc\"\n let b: i128 = -18446744073709551617\n wok(\"sebelum\")\n wok(s[b])\n}",
      "sebelum", "index [-18446744073709551617] di luar batas"),
+    // Fase 7b: luapan `i128` menyebut operan utuh dan memakai kalimat acuan — dulu operannya dipotong 64 bit (`-1 + 1`).
+    ("luapan i128 tambah", "package main\npub fn main() {\n let a: i128 = 170141183460469231731687303715884105727\n wok(\"sebelum\")\n wok(a + 1)\n}",
+     "sebelum", "hasil `170141183460469231731687303715884105727 + 1` kelewat besar buat integer"),
+    ("luapan i128 bagi MIN", "package main\npub fn main() {\n let a: i128 = -170141183460469231731687303715884105728\n wok(\"sebelum\")\n wok(a / -1)\n}",
+     "sebelum", "hasil `-170141183460469231731687303715884105728 / -1` kelewat besar buat integer"),
+    ("negasi i128 MIN", "package main\npub fn main() {\n let a: i128 = -170141183460469231731687303715884105728\n wok(\"sebelum\")\n wok(-a)\n}",
+     "sebelum", "tidak ada lawan positifnya di integer 128 bit"),
+    ("pangkat i128 meluap", "package main\npub fn main() {\n let a: i128 = 2\n wok(\"sebelum\")\n wok(a ** 127)\n}",
+     "sebelum", "hasil `2 ** 127` kelewat besar buat integer"),
     // AGI-20261203-12: LLVM dulu tanpa batas elemen, dan kapasitas `u64`/`i128` dipotong ke 64 bit bawahnya (jadi `1`).
     ("Chan::new di atas batas elemen", "package main\npub fn main() { let n = 20000000\n wok(\"sebelum\")\n let c = Chan::new(n)\n wok(c.cap()) }",
      "sebelum", "Chan::new: minta 20000000 elemen sekaligus, batasnya 16777216"),
