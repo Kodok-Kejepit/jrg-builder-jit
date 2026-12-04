@@ -577,6 +577,19 @@ impl Codegen {
                 }
             }
             JrgType::Enum(en) => self.enum_ke_json(en, &t, nol)?,
+            // Bulat lebar: kotak bulat bertanda lebar (bit 8), dua kata — dibaca penyandi runtime sebagai 128 bit.
+            JrgType::I128 => {
+                let (v, lo, sh, hi) = (self.fresh("jl."), self.fresh("jl."), self.fresh("jl."), self.fresh("jl."));
+                self.emit(format!("{} = load i128, ptr %p", v));
+                self.emit(format!("{} = trunc i128 {} to i64", lo, v));
+                self.emit(format!("{} = lshr i128 {}, 64", sh, v));
+                self.emit(format!("{} = trunc i128 {} to i64", hi, sh));
+                let (a, b, c) = (self.fresh("jl."), self.fresh("jl."), self.fresh("jl."));
+                self.emit(format!("{} = insertvalue %JrgAny zeroinitializer, i32 {}, 0", a, super::codegen_any::TAG_INT | 1 << 8));
+                self.emit(format!("{} = insertvalue %JrgAny {}, i64 {}, 1, 0", b, a, lo));
+                self.emit(format!("{} = insertvalue %JrgAny {}, i64 {}, 1, 1", c, b, hi));
+                Val { text: c, ty: JrgType::Any }
+            }
             lain => {
                 let (apa, jalan) = match lain {
                     JrgType::Fn(..) => ("fungsi".to_string(), crate::json_inti::JALAN_FUNGSI),

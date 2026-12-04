@@ -271,29 +271,10 @@ impl Codegen {
             self.emit(format!("store ptr {}, ptr {}", buf, mp));
             return Ok(self.load_place(&slot, &JrgType::Any));
         }
-        // Bulat bertag 64 bit bertanda: `u64`/`i128` di luar itu dulu terpotong diam-diam (`u64::MAX` jadi `-1`).
+        // Bulat di luar 64 bit bertanda (`u64`/`i128`/`u128`): kotak buram ber-tipe `i128` — penunjuk ke salinannya, jadi
+        // tampil, `typeof`, `==` dan buka ke `i128` lewat jalur buram; yang muat tetap `TAG_INT` biasa.
         if tag == TAG_INT && matches!(v.ty, JrgType::U64 | JrgType::I128 | JrgType::U128) {
-            let t = v.ty.llvm_ty();
-            let syarat = if v.ty == JrgType::U64 {
-                let c = self.fresh("anyb.");
-                self.emit(format!("{} = icmp ugt i64 {}, 9223372036854775807", c, v.text));
-                c
-            } else {
-                let (a, b, c) = (self.fresh("anyb."), self.fresh("anyb."), self.fresh("anyb."));
-                let besar = if v.ty == JrgType::U128 { "ugt" } else { "sgt" };
-                self.emit(format!("{} = icmp {} {} {}, 9223372036854775807", a, besar, t, v.text));
-                let kecil = if v.ty == JrgType::U128 { "false".to_string() } else {
-                    self.emit(format!("{} = icmp slt {} {}, -9223372036854775808", b, t, v.text));
-                    b.clone()
-                };
-                self.emit(format!("{} = or i1 {}, {}", c, a, kecil));
-                c
-            };
-            let pesan = format!("bilangan {} tidak muat di nilai bertag backend `--emit-llvm` (64 bit bertanda) — \
-                simpan di tempat bertipe `{}` sendiri, bukan di wadah campur",
-                super::codegen_konversi::PENANDA, v.ty.display_name());
-            let vv = v.clone();
-            self.gagal_bila(&syarat, |cg| cg.panik_sisip(&pesan, &super::codegen_konversi::Cetak::Bulat(vv)));
+            return self.kotak_bulat_lebar(v, span);
         }
         let nilai = match tag {
             TAG_INT => self.coerce_longgar(v, &JrgType::int_bawaan()),
@@ -368,6 +349,7 @@ impl Codegen {
             return Ok(self.buka_agregat(v, tujuan, kata, None));
         }
         if tag_untuk(tujuan) == Some(TAG_BURAM) { return Ok(self.buka_buram(v, tujuan)); }
+        if matches!(tujuan, JrgType::U64 | JrgType::I128 | JrgType::U128) { return Ok(self.buka_bulat_lebar(v, tujuan)); }
         let slot = self.alloca_typed("anyunbox.", &JrgType::Any);
         self.emit(format!("store %JrgAny {}, ptr {}", v.text, slot));
         let mp = self.fresh("anym.");
@@ -387,6 +369,113 @@ impl Codegen {
                 Ok(self.coerce(&v, tujuan))
             }
         }
+    }
+
+    /// `i1`: kedua kotak bulat (`TAG_INT` atau buram `i128`) dan paling sedikit satu buram `i128`.
+    pub(crate) fn dua_bulat_lebar(&mut self, l: &Val, r: &Val, lt: &Val, rt: &Val) -> String {
+        let kata = self.kata_buram(&JrgType::I128);
+        self.pakai_buram = true;
+        let mut bagian = Vec::new();
+        for (v, t) in [(l, lt), (r, rt)] {
+            let slot = self.alloca_typed("anykw.", &JrgType::Any);
+            self.emit(format!("store %JrgAny {}, ptr {}", v.text, slot));
+            let (w, lb, bi, ok) = (self.fresh("anykw."), self.fresh("anykw."), self.fresh("anykw."), self.fresh("anykw."));
+            self.emit(format!("{} = load i32, ptr {}", w, slot));
+            self.emit(format!("{} = icmp eq i32 {}, {}", lb, w, kata));
+            self.emit(format!("{} = icmp eq i32 {}, {}", bi, t.text, TAG_INT));
+            self.emit(format!("{} = or i1 {}, {}", ok, lb, bi));
+            bagian.push((lb, ok));
+        }
+        let (a, b, c) = (self.fresh("anykw."), self.fresh("anykw."), self.fresh("anykw."));
+        self.emit(format!("{} = and i1 {}, {}", a, bagian[0].1, bagian[1].1));
+        self.emit(format!("{} = or i1 {}, {}", b, bagian[0].0, bagian[1].0));
+        self.emit(format!("{} = and i1 {}, {}", c, a, b));
+        c
+    }
+
+    /// Kotak ke bulat lebar: `TAG_INT` (64 bit) atau buram `i128`; selain itu gagal menyebut tipe aslinya.
+    fn buka_bulat_lebar(&mut self, v: &Val, tujuan: &JrgType) -> Val {
+        let slot = self.alloca_typed("anylb.", &JrgType::Any);
+        self.emit(format!("store %JrgAny {}, ptr {}", v.text, slot));
+        let w = self.fresh("anylbw.");
+        self.emit(format!("{} = load i32, ptr {}", w, slot));
+        let mp = self.fresh("anym.");
+        self.emit(format!("{} = getelementptr %JrgAny, ptr {}, i32 0, i32 1", mp, slot));
+        let kata = self.kata_buram(&JrgType::I128);
+        self.pakai_buram = true;
+        let (lebar, bawah, a, b) = (self.fresh("anylb."), self.fresh("anylb."), self.fresh("anylb."), self.fresh("anylb."));
+        self.emit(format!("{} = icmp eq i32 {}, {}", lebar, w, kata));
+        self.emit(format!("{} = and i32 {}, 255", bawah, w));
+        self.emit(format!("{} = icmp eq i32 {}, {}", a, bawah, TAG_INT));
+        self.emit(format!("{} = or i1 {}, {}", b, a, lebar));
+        let c = self.fresh("anylb.");
+        self.emit(format!("{} = xor i1 {}, true", c, b));
+        let kotak = v.clone();
+        let nama = tujuan.nama_typeof();
+        self.gagal_bila(&c, |cg| cg.panik_tipe_any(&kotak, |t| format!(
+            "nilai bertipe `{}` tidak bisa mengisi tempat yang bertipe `{}` — di backend `--emit-llvm` \
+             tipe sebuah tempat tetap (interpreter dan `--vm` menyimpan tipe bersama nilainya)", t, nama)));
+        let (p, x, y, r) = (self.fresh("anylb."), self.fresh("anylb."), self.fresh("anylb."), self.fresh("anylb."));
+        // Dua bacaan tanpa cabang: penunjuk cuma dibaca kalau katanya buram (`select` atas alamatnya).
+        self.emit(format!("{} = load ptr, ptr {}", p, mp));
+        self.emit(format!("{} = select i1 {}, ptr {}, ptr {}", x, lebar, p, mp));
+        self.emit(format!("{} = load i128, ptr {}, align 8", y, x));
+        let k = self.fresh("anylb.");
+        self.emit(format!("{} = load i64, ptr {}", k, mp));
+        let ks = self.fresh("anylb.");
+        self.emit(format!("{} = sext i64 {} to i128", ks, k));
+        self.emit(format!("{} = select i1 {}, i128 {}, i128 {}", r, lebar, y, ks));
+        let v128 = Val { text: r, ty: JrgType::I128 };
+        self.coerce(&v128, tujuan)
+    }
+
+    /// Bulat lebar ke kotak: `TAG_INT` kalau muat 64 bit bertanda, selain itu buram `i128`.
+    fn kotak_bulat_lebar(&mut self, v: &Val, span: Span) -> Result<Val, String> {
+        let t = v.ty.llvm_ty();
+        let (a, b, c) = (self.fresh("anyb."), self.fresh("anyb."), self.fresh("anyb."));
+        let besar = if v.ty == JrgType::I128 { "sgt" } else { "ugt" };
+        self.emit(format!("{} = icmp {} {} {}, 9223372036854775807", a, besar, t, v.text));
+        if v.ty == JrgType::I128 {
+            self.emit(format!("{} = icmp slt i128 {}, -9223372036854775808", b, v.text));
+        } else {
+            self.emit(format!("{} = or i1 false, false", b));
+        }
+        self.emit(format!("{} = or i1 {}, {}", c, a, b));
+        if v.ty == JrgType::U128 {
+            // Di atas `i128::MAX` tidak punya padanan di nilai JRG mana pun.
+            let d = self.fresh("anyb.");
+            self.emit(format!("{} = icmp ugt i128 {}, 170141183460469231731687303715884105727", d, v.text));
+            let pesan = format!("bilangan {} tidak muat di nilai bertag backend `--emit-llvm` (128 bit bertanda) — \
+                simpan di tempat bertipe `u128` sendiri, bukan di wadah campur", super::codegen_konversi::PENANDA);
+            let vv = v.clone();
+            self.gagal_bila(&d, |cg| cg.panik_sisip(&pesan, &super::codegen_konversi::Cetak::Bulat(vv)));
+        }
+        let hasil = self.alloca_typed("anylbr.", &JrgType::Any);
+        let (l_bur, l_int, l_gab) = (self.fresh_label("anylbr.b."), self.fresh_label("anylbr.i."), self.fresh_label("anylbr.g."));
+        self.terminate(format!("br i1 {}, label %{}, label %{}, !prof !0", c, l_bur, l_int));
+        self.start_block(l_bur);
+        let w = self.coerce_longgar(v, &JrgType::I128);
+        self.ensure_extern("declare ptr @jrg_alloc(i64, i64)", "jrg_alloc");
+        let buf = self.fresh("anybur.");
+        self.emit(format!("{} = call ptr @jrg_alloc(i64 16, i64 16)", buf));
+        self.emit(format!("store i128 {}, ptr {}", w.text, buf));
+        let kata = self.kata_buram(&JrgType::I128);
+        let tp = self.fresh("anyt.");
+        self.emit(format!("{} = getelementptr %JrgAny, ptr {}, i32 0, i32 0", tp, hasil));
+        self.emit(format!("store i32 {}, ptr {}", kata, tp));
+        let mp = self.fresh("anym.");
+        self.emit(format!("{} = getelementptr %JrgAny, ptr {}, i32 0, i32 1", mp, hasil));
+        self.emit(format!("store [2 x i64] zeroinitializer, ptr {}", mp));
+        self.emit(format!("store ptr {}, ptr {}", buf, mp));
+        self.pakai_buram = true;
+        self.terminate(format!("br label %{}", l_gab));
+        self.start_block(l_int);
+        let kecil = self.coerce_longgar(v, &JrgType::int_bawaan());
+        let k = self.kotak_any(&kecil, span)?;
+        self.emit(format!("store %JrgAny {}, ptr {}", k.text, hasil));
+        self.terminate(format!("br label %{}", l_gab));
+        self.start_block(l_gab);
+        Ok(self.load_place(&hasil, &JrgType::Any))
     }
 
     /// Kata-tag sebuah tipe buram: `TAG_BURAM` + nomor urutnya di `tipe_buram`.
@@ -898,10 +987,16 @@ impl Codegen {
         // `a + b` atas dua array bertag menyambung isinya (`c = c + [2]` sesudah `c` bertag).
         let l_arr = (*op == BinaryOp::Add).then(|| self.fresh_label("aany.arr."));
         self.start_block(cek_int);
+        // Bulat lebar (buram `i128`) bersama bulat lain: dihitung di 128 bit (dulu "tidak bisa `+` antara `int` dan `int`").
+        let l_lebar = self.fresh_label("aany.lebar.");
+        let cek_lebar = self.fresh_label("aany.ceklbr.");
+        let lebar_ok = self.dua_bulat_lebar(&l, &r, &lt, &rt);
+        self.terminate(format!("br i1 {}, label %{}, label %{}", dua_int, l_int, cek_lebar));
+        self.start_block(cek_lebar);
         match &l_arr {
             Some(la) => {
                 let cek_arr = self.fresh_label("aany.cekarr.");
-                self.terminate(format!("br i1 {}, label %{}, label %{}", dua_int, l_int, cek_arr));
+                self.terminate(format!("br i1 {}, label %{}, label %{}", lebar_ok, l_lebar, cek_arr));
                 self.start_block(cek_arr);
                 let (la_, ra_, dua) = (self.fresh("aanyla."), self.fresh("aanyra."), self.fresh("aanyda."));
                 self.emit(format!("{} = icmp eq i32 {}, {}", la_, lt.text, TAG_SLICE));
@@ -917,8 +1012,17 @@ impl Codegen {
                 self.emit(format!("store %JrgAny {}, ptr {}", k.text, slot));
                 self.terminate(format!("br label %{}", gab));
             }
-            None => self.terminate(format!("br i1 {}, label %{}, label %{}", dua_int, l_int, l_tolak)),
+            None => self.terminate(format!("br i1 {}, label %{}, label %{}", lebar_ok, l_lebar, l_tolak)),
         }
+
+        // ── Cabang BULAT LEBAR ──
+        self.start_block(l_lebar);
+        let la = self.buka_any(&l, &JrgType::I128, span)?;
+        let ra = self.buka_any(&r, &JrgType::I128, span)?;
+        let hasil = if *op == BinaryOp::Pow { self.pow_binop(&la, &ra, span)? } else { self.arith_binop(op, &la, &ra, span)? };
+        let kotak = self.kotak_any(&hasil, span)?;
+        self.emit(format!("store %JrgAny {}, ptr {}", kotak.text, slot));
+        self.terminate(format!("br label %{}", gab));
 
         // ── Cabang STRING ──
         self.start_block(l_str);
@@ -1122,7 +1226,20 @@ impl Codegen {
         self.start_block(cek_num);
         self.terminate(format!("br i1 {}, label %{}, label %{}", pakai_flt, b_flt, cek_int));
         self.start_block(cek_int);
-        self.terminate(format!("br i1 {}, label %{}, label %{}", dua_int, b_int, b_tolak));
+        let b_lebar = self.fresh_label("uany.lebar.");
+        let cek_lebar = self.fresh_label("uany.ceklbr.");
+        let lebar_ok = self.dua_bulat_lebar(&l, &r, &lt, &rt);
+        self.terminate(format!("br i1 {}, label %{}, label %{}", dua_int, b_int, cek_lebar));
+        self.start_block(cek_lebar);
+        self.terminate(format!("br i1 {}, label %{}, label %{}", lebar_ok, b_lebar, b_tolak));
+
+        // Bulat lebar (buram `i128`) lawan bulat: dibandingkan di 128 bit.
+        self.start_block(b_lebar);
+        let la = self.buka_any(&l, &JrgType::I128, span)?;
+        let ra = self.buka_any(&r, &JrgType::I128, span)?;
+        let h = self.cmp_binop_pub_entry(op, &la, &ra, span)?;
+        self.emit(format!("store i8 {}, ptr {}", h.text, slot));
+        self.terminate(format!("br label %{}", gab));
 
         self.start_block(b_str);
         let lsv = self.buka_any(&l, &JrgType::Str, span)?;

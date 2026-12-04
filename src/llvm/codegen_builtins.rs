@@ -1475,6 +1475,14 @@ impl Codegen {
     fn builtin_json_tulis(&mut self, e: &Expr, indent: Option<Option<&Expr>>, span: Span) -> Result<Val, String> {
         if let Some(r) = self.json_tulis_lebar(e, indent, span) { return r; }
         let v = self.codegen_expr(e, None)?;
+        // Literal larik yang tipenya baru diketahui sesudah dihitung (`[a, 3]`, `a: uint`): dihitung SEKALI, lalu
+        // larik bulat lebar lewat lapis atas lokal sementaranya (dulu elemen pertama ditebak, `[a, "x"]` salah diam).
+        if matches!(e, Expr::Array { .. })
+            && matches!(&v.ty, JrgType::Slice(el) | JrgType::Array(el, _) if matches!(**el, JrgType::I128 | JrgType::U128 | JrgType::U64)) {
+            let tempat = self.spill_to_place(&v);
+            let sementara = self.lokal_sementara(tempat, v.ty.clone(), span);
+            if let Some(r) = self.json_tulis_lebar(&sementara, indent, span) { return r; }
+        }
         let v = super::codegen_any::samakan_dict(&v);
         // Bulat selain `i64` (`[]i32`, `[]uint`, `u8`) dilebarkan dulu: kotak bertag cuma memuat `i64` — dulu `[]i32`
         // dijawab "array tidak punya padanan JSON". `u64` di atas 2^63 gagal keras di pelebaran itu.
@@ -1524,11 +1532,7 @@ impl Codegen {
     /// indentasi cuma literal, selain itu jalur biasa.
     fn json_tulis_lebar(&mut self, e: &Expr, indent: Option<Option<&Expr>>, span: Span) -> Option<Result<Val, String>> {
         let lebar_int = |t: &JrgType| matches!(t, JrgType::I128 | JrgType::U128 | JrgType::U64);
-        let tipe = self.peek_expr_type(e).or_else(|| match e {
-            Expr::Array { elems, .. } => elems.first().and_then(|x| self.peek_expr_type(x))
-                .map(|t| JrgType::Slice(Box::new(t))),
-            _ => None,
-        })?;
+        let tipe = self.peek_expr_type(e)?;
         let varian = match tipe {
             JrgType::Array(el, _) | JrgType::Slice(el) if lebar_int(&el) => "json_tulis__larik",
             JrgType::Dict(el) if lebar_int(&el) => "json_tulis__dict",

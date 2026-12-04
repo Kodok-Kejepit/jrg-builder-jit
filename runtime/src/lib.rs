@@ -3101,6 +3101,8 @@ pub(crate) mod json_llvm {
         }
         Some(match a.tag & 255 {
             1 => Json::Bool(a.a & 255 != 0),
+            // Bit 8: bulat lebar dari kait buram `i128` (`a` bawah, `b` atas).
+            2 if a.tag >> 8 & 1 == 1 => Json::Int((((a.b as u128) << 64) | a.a as u128) as i128),
             2 => Json::Int(a.a as i64 as i128),
             3 => Json::Float(f64::from_bits(a.a)),
             4 => Json::Str(char::from_u32(a.a as u32).map(|c| c.to_string()).unwrap_or_default()),

@@ -548,6 +548,8 @@ impl Codegen {
     pub(crate) fn buka_terperiksa(&mut self, v: &Val, tujuan: &JrgType) -> Option<Val> {
         let tag = super::codegen_any::tag_untuk(tujuan)?;
         let nol = Span { lo: crate::lexer::BytePos(0), hi: crate::lexer::BytePos(0), file_id: 0 };
+        // Bulat lebar: `TAG_INT` atau buram `i128`, diperiksa `buka_any` sendiri.
+        if matches!(tujuan, JrgType::U64 | JrgType::I128 | JrgType::U128) { return self.buka_any(v, tujuan, nol).ok(); }
         let t = self.tag_any(v);
         let c = self.fresh("bkt.");
         self.emit(format!("{} = icmp ne i32 {}, {}", c, t.text, tag));
@@ -562,9 +564,17 @@ impl Codegen {
         self.gagal_bila(&c, |cg| {
             // Titipan `jrgc` (tag 9) menuju bulat cuma mungkin bilangan di luar 64 bit: sebut itu, bukan "`int` ke `int`".
             if bulat {
-                let titipan = cg.fresh("bkt.");
+                // Titipan `jrgc` (tag 9) atau buram `i128`: bilangan di luar 64 bit.
+                let kata = cg.kata_buram(&JrgType::I128);
+                cg.pakai_buram = true;
+                let (titipan, w, lebar, salah) = (cg.fresh("bkt."), cg.fresh("bkt."), cg.fresh("bkt."), cg.fresh("bkt."));
                 cg.emit(format!("{} = icmp eq i32 {}, 9", titipan, tag_v));
-                cg.gagal_bila(&titipan, |cg| cg.panik("bilangan bulat ini tidak muat di 64 bit backend `--emit-llvm` \
+                let slot = cg.alloca_typed("bkt.", &JrgType::Any);
+                cg.emit(format!("store %JrgAny {}, ptr {}", kotak.text, slot));
+                cg.emit(format!("{} = load i32, ptr {}", w, slot));
+                cg.emit(format!("{} = icmp eq i32 {}, {}", lebar, w, kata));
+                cg.emit(format!("{} = or i1 {}, {}", salah, titipan, lebar));
+                cg.gagal_bila(&salah, |cg| cg.panik("bilangan bulat ini tidak muat di 64 bit backend `--emit-llvm` \
                     (dua mesin lain menyimpannya di 128 bit)"));
             }
             match cg.typeof_any(&kotak) {

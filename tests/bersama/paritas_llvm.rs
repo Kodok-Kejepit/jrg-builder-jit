@@ -5429,6 +5429,34 @@ pub fn main() {
     wok(v)
 }
 "#),
+    ("bulat lebar di nilai bertag (fase 7c)", r#"
+package main
+pub fn main() {
+    let a: i128 = 18446744073709551616
+    let u: u64 = 18446744073709551615
+    let xs = [a, "x", 5]
+    wok(xs, [u, 1.5], typeof(xs[0]), [-a, true])
+    let b: i128 = xs[0]
+    let c: i128 = xs[2]
+    let w: uint = [u, "y"][0]
+    wok(b + c, b * 2, w - 1)
+    wok(xs[0] + 1, xs[0] * xs[2], xs[0] - xs[0], xs[0] > xs[2], xs[2] < xs[0], xs[0] == a, [a, "x"] == [a, "x"], [a, "x"] == [a + 1, "x"])
+    var d = dict::new()
+    d["a"] = a
+    d["b"] = "t"
+    let v: i128 = d["a"]
+    wok(d, v - 1, str(xs[0]), «${xs[0]}»)
+    wok(json::stringify(xs), json::stringify([u, 3]))
+    wok(json::pretty(d))
+    let c2 = Chan::new(2)
+    spawn { c2 <- a * 2 }
+    let r: i128 = <-c2
+    wok(r)
+    let f = Future::new(|| a * 3)
+    let g: i128 = future::await(f)
+    wok(g, [5 as i128, "kecil"], typeof([5 as i128, "k"][0]))
+}
+"#),
     ("contains dan index_of beda tanda (fase 6b)", r#"
 package main
 pub fn main() {
