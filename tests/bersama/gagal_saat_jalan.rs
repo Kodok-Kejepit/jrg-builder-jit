@@ -144,6 +144,12 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
      "a", "tidak bisa `-` antara `string` dan `int`"),
     ("bertag: string % int", "package main\npub fn main() {\n var x = nil\n x = \"ab\"\n wok(\"a\")\n wok(x % 5)\n}",
      "a", "di JRG `%` cuma sisa bagi"),
+    // Fase 7c-3: pecahan lawan nilai bertag yang bukan bilangan — LLVM dulu membaca bit kotaknya sebagai `double`
+    // dan menjawab `1.5`/`0.0` diam-diam.
+    ("bertag: bool + float", "package main\npub fn main() {\n let xs = [true, \"x\"]\n wok(\"a\")\n wok(xs[0] + 1.5)\n}",
+     "a", "tidak bisa `+` antara `bool` dan `float`"),
+    ("bertag: array * float", "package main\npub fn main() {\n let xs = [[1], \"x\"]\n wok(\"a\")\n wok(xs[0] * 2.0)\n}",
+     "a", "tidak bisa `*` antara `array` dan `float`"),
     // Fase AMAN-29 (#908): masukan berbaris baru tidak memalsukan baris pesan, yang panjang dipotong.
     ("pesan: teks berbaris baru di-escape", "package main\npub fn main() {\n wok(\"a\")\n wok(str::to_int(\"12\\nPALSU: x\"))\n}", "a", "teks `12\\u{a}PALSU: x` bukan bilangan bulat"),
     // Fase AMAN-37 (#927): array bertag yang isinya tak sebanding: `sort` menyebut `array`, `<` menyebut daunnya.

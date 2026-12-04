@@ -371,6 +371,29 @@ impl Codegen {
         }
     }
 
+    /// `i1`: kotak berisi buram `i128`.
+    pub(crate) fn kotak_lebar(&mut self, v: &Val) -> String {
+        let kata = self.kata_buram(&JrgType::I128);
+        self.pakai_buram = true;
+        let slot = self.alloca_typed("anykl.", &JrgType::Any);
+        self.emit(format!("store %JrgAny {}, ptr {}", v.text, slot));
+        let (w, r) = (self.fresh("anykl."), self.fresh("anykl."));
+        self.emit(format!("{} = load i32, ptr {}", w, slot));
+        self.emit(format!("{} = icmp eq i32 {}, {}", r, w, kata));
+        r
+    }
+
+    /// `i1`: kotak berisi bilangan — bulat, pecahan, atau buram `i128`.
+    pub(crate) fn kotak_bilangan(&mut self, v: &Val, tag: &Val) -> String {
+        let lebar = self.kotak_lebar(v);
+        let (a, b, c, d) = (self.fresh("anykn."), self.fresh("anykn."), self.fresh("anykn."), self.fresh("anykn."));
+        self.emit(format!("{} = icmp eq i32 {}, {}", a, tag.text, TAG_INT));
+        self.emit(format!("{} = icmp eq i32 {}, {}", b, tag.text, TAG_FLOAT));
+        self.emit(format!("{} = or i1 {}, {}", c, a, b));
+        self.emit(format!("{} = or i1 {}, {}", d, c, lebar));
+        d
+    }
+
     /// `i1`: kedua kotak bulat (`TAG_INT` atau buram `i128`) dan paling sedikit satu buram `i128`.
     pub(crate) fn dua_bulat_lebar(&mut self, l: &Val, r: &Val, lt: &Val, rt: &Val) -> String {
         let kata = self.kata_buram(&JrgType::I128);
@@ -866,7 +889,17 @@ impl Codegen {
         self.emit(format!("store double {}, ptr {}", fv.text, slot));
         self.terminate(format!("br label %{}", gab));
 
+        // Bukan `TAG_INT`: pecahan, atau buram `i128` (dibaca 128 bit lalu jadi pecahan).
         self.start_block(b_flt);
+        let lebar = self.kotak_lebar(v);
+        let (b_lbr, b_f) = (self.fresh_label("f64.lbr."), self.fresh_label("f64.f."));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", lebar, b_lbr, b_f));
+        self.start_block(b_lbr);
+        let w = self.buka_any(v, &JrgType::I128, span)?;
+        let fw = self.coerce_longgar(&w, &JrgType::F64);
+        self.emit(format!("store double {}, ptr {}", fw.text, slot));
+        self.terminate(format!("br label %{}", gab));
+        self.start_block(b_f);
         let fv2 = self.buka_any(v, &JrgType::F64, span)?;
         self.emit(format!("store double {}, ptr {}", fv2.text, slot));
         self.terminate(format!("br label %{}", gab));
@@ -978,11 +1011,17 @@ impl Codegen {
         let dua_int = self.fresh("aanydi.");
         self.emit(format!("{} = and i1 {}, {}", dua_int, li, ri));
 
+        // Pecahan cuma kalau sisi LAIN juga bilangan: dulu `[true, "x"][0] + 1.5` membaca bit kotaknya sebagai `double`
+        // dan menjawab `1.5` (juga struct dan larik) — acuan menolak.
+        let (ln, rn) = (self.kotak_bilangan(&l, &lt), self.kotak_bilangan(&r, &rt));
+        let (dua_num, pakai_flt) = (self.fresh("aanydn."), self.fresh("aanypf."));
+        self.emit(format!("{} = and i1 {}, {}", dua_num, ln, rn));
+        self.emit(format!("{} = and i1 {}, {}", pakai_flt, dua_num, ada_flt));
         let cek_flt = self.fresh_label("aany.cekflt.");
         let cek_int = self.fresh_label("aany.cekint.");
         self.terminate(format!("br i1 {}, label %{}, label %{}", ada_str, l_str, cek_flt));
         self.start_block(cek_flt);
-        self.terminate(format!("br i1 {}, label %{}, label %{}", ada_flt, l_flt, cek_int));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", pakai_flt, l_flt, cek_int));
         use crate::parser::BinaryOp;
         // `a + b` atas dua array bertag menyambung isinya (`c = c + [2]` sesudah `c` bertag).
         let l_arr = (*op == BinaryOp::Add).then(|| self.fresh_label("aany.arr."));
@@ -1209,10 +1248,8 @@ impl Codegen {
         self.emit(format!("{} = icmp eq i32 {}, {}", li, lt.text, TAG_INT));
         let ri = self.fresh("uanyri.");
         self.emit(format!("{} = icmp eq i32 {}, {}", ri, rt.text, TAG_INT));
-        let lnum = self.fresh("uanyln.");
-        self.emit(format!("{} = or i1 {}, {}", lnum, lf, li));
-        let rnum = self.fresh("uanyrn.");
-        self.emit(format!("{} = or i1 {}, {}", rnum, rf, ri));
+        let lnum = self.kotak_bilangan(&l, &lt);
+        let rnum = self.kotak_bilangan(&r, &rt);
         let dua_num = self.fresh("uanydn.");
         self.emit(format!("{} = and i1 {}, {}", dua_num, lnum, rnum));
         let dua_int = self.fresh("uanydi.");
