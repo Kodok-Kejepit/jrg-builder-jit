@@ -5361,6 +5361,21 @@ pub fn main() {
     coba(|| (if true { Some(5) } else { None }).is_some(1))
 }
 "#),
+    ("json atas bulat selain int (fase 6b)", r#"
+package main
+pub fn main() {
+    let a: uint = 18446744073709551615
+    let b: i128 = -170141183460469231731687303715884105728
+    let x: i32 = -4
+    wok(json::stringify(a), json::stringify(b), json::pretty(x))
+    let xs: []i32 = [1, 2]
+    let ys: []uint = [3, 9223372036854775807]
+    var e: map[string]i32 = dict::new()
+    e["a"] = 3
+    let d: map[string]uint = dict::new()
+    wok(json::stringify(xs), json::stringify(ys), json::stringify(e), json::pretty(e), json::stringify(d))
+}
+"#),
     ("larik uint dibanding larik int (fase 6b)", r#"
 package main
 pub fn main() {

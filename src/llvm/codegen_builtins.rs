@@ -1475,6 +1475,19 @@ impl Codegen {
     fn builtin_json_tulis(&mut self, e: &Expr, indent: Option<Option<&Expr>>, span: Span) -> Result<Val, String> {
         let v = self.codegen_expr(e, None)?;
         let v = super::codegen_any::samakan_dict(&v);
+        // Bulat selain `i64` (`[]i32`, `[]uint`, `u8`) dilebarkan dulu: kotak bertag cuma memuat `i64` — dulu `[]i32`
+        // dijawab "array tidak punya padanan JSON". `u64` di atas 2^63 gagal keras di pelebaran itu.
+        let bulat_lain = |t: &JrgType| t.is_int() && *t != JrgType::int_bawaan();
+        // Bulat tunggal di JSON cuma angka desimalnya: lewat `str`, jadi `u64`/`i128` berapa pun tertulis utuh.
+        if bulat_lain(&v.ty) { return self.val_to_str(&v); }
+        let v = match v.ty.clone() {
+            JrgType::Dict(nil) if bulat_lain(&nil) => self.ubah_tiap_nilai(&v, &nil, &JrgType::int_bawaan()).unwrap_or(v),
+            JrgType::Array(el, _) | JrgType::Slice(el) if bulat_lain(&el) => {
+                let s = self.coerce_longgar(&v, &JrgType::Slice(el.clone()));
+                self.ubah_tiap_elemen(&s, &el, &JrgType::int_bawaan()).unwrap_or(v)
+            }
+            _ => v,
+        };
         // Struct/enum/tuple milik program (juga di dalam wadah): penyandi `jrgc` lewat jembatan, yang
         // sama dengan acuan — dulu ditolak saat kompilasi.
         let cadangan = !matches!(v.ty, JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Tuple(_))
