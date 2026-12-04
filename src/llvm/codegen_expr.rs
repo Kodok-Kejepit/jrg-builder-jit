@@ -1345,10 +1345,14 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
                 self.emit(format!("{} = icmp slt i64 {}, {}", a, out.text, lo.max(i64::MIN as i128)));
                 self.emit(format!("{} = icmp sgt i64 {}, {}", b, out.text, hi.min(i64::MAX as i128)));
                 self.emit(format!("{} = or i1 {}, {}", c, a, b));
-                let pesan = format!("hasil `**` = {} tidak muat di `{}` backend LLVM (dua mesin lain menghitung di 128 bit) \
-                    — jalankan tanpa `--emit-llvm`, atau pakai `int`", super::codegen_konversi::PENANDA, lv.ty.display_name());
-                let o = out.clone();
-                self.gagal_bila(&c, |cg| cg.panik_sisip(&pesan, &super::codegen_konversi::Cetak::Bulat(o)));
+                // Kalimat luapan bersama `+ - * /`, dengan kedua operannya (dulu cuma hasilnya).
+                let (bit, bertanda) = (lv.ty.int_bits().unwrap_or(64), lv.ty.is_signed_int() as i32);
+                let (l, r) = (l64.text.clone(), r64.text.clone());
+                self.gagal_bila(&c, |cg| {
+                    cg.ensure_extern("declare void @jrg_panic_luber(i64, i64, i32, i32, i32) cold nounwind noreturn", "jrg_panic_luber");
+                    cg.emit(format!("call void @jrg_panic_luber(i64 {}, i64 {}, i32 6, i32 {}, i32 {})", l, r, bit, bertanda));
+                    cg.terminate("unreachable".to_string());
+                });
             }
             return Ok(self.coerce_longgar(&out, &lv.ty));
         }

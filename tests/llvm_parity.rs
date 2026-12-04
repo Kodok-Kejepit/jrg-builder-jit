@@ -879,7 +879,10 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
     // AGI-20261119-49 (#1106): `**` yang hasilnya tidak muat tipe sempitnya, dan operand di luar 64 bit — dulu dipotong diam-diam.
     ("pangkat uint di atas 64 bit", "package main\npub fn main() { let a: uint = 2\n wok(a ** 64) }",
      "hasil `2 ** 64` = 18446744073709551616 tidak muat di bilangan bulat 64 bit tak bertanda"),
-    ("pangkat yang tidak muat u8", "package main\npub fn main() { wok((2 as u8) ** (8 as u8)) }", "tidak muat di `u8`"),
+    ("pangkat yang tidak muat u8", "package main\npub fn main() { wok((2 as u8) ** (8 as u8)) }",
+     "hasil `2 ** 8` = 256 tidak muat di bilangan bulat 8 bit tak bertanda"),
+    ("pangkat i32 beralas negatif yang tidak muat", "package main\npub fn main() { let a: i32 = -3\n wok(a ** 21) }",
+     "hasil `(-3) ** 21` = -10460353203 tidak muat di bilangan bulat 32 bit bertanda"),
     // AGI-20261119-47 (#1105): bulat di luar 64 bit bertanda di wadah campur — dulu terpotong diam-diam (`u64::MAX` jadi -1).
     ("u64 di luar 64 bit bertanda masuk wadah campur", "package main\npub fn main() {\n let b: u64 = 18446744073709551615\n let xs = [b, \"x\"]\n wok(xs)\n}",
      "tidak muat di nilai bertag"),

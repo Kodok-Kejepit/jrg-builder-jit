@@ -1687,11 +1687,14 @@ fn luber(awal: &str, a: i64, b: i64, op: i32, bit: i32, bertanda: i32) -> ! {
         3 => ("/", x.checked_div(y)),
         // Negasi dan `math::abs` diturunkan sebagai `0 - y`, tapi disebut seperti yang ditulis (kalimat acuan).
         4 | 5 => ("", 0i128.checked_sub(y)),
+        6 => ("**", u32::try_from(y).ok().and_then(|e| x.checked_pow(e))),
         _ => ("*", x.checked_mul(y)),
     };
     let tulisan = match op {
         4 => format!("-({})", y),
         5 => format!("math::abs({})", y),
+        // `-3 ** 2` dibaca `-(3 ** 2)`: alas negatif dikurung.
+        6 if x < 0 => format!("({}) ** {}", x, y),
         _ => format!("{} {} {}", x, simbol, y),
     };
     // Ekor kalimat ditulis utuh per jenis: tabel terjemahan biner cuma memuat potongan yang ada sebagai literal.
