@@ -818,7 +818,10 @@ impl Codegen {
         };
 
         if let Some(v) = Self::banding_beda_golongan(op, &lv.ty, &rv.ty) { return Ok(v); }
-        if lv.ty != rv.ty && !(*op == BinaryOp::Pow && lv.ty == JrgType::U64 && rv.ty.is_int()) {
+        // `<<`/`>>`: jumlah bulat bertipe apa pun — `geser_terperiksa` memeriksanya di tipenya sendiri (dulu `a >> n` atas
+        // `a: i128`, `n: int` ditolak saat kompilasi).
+        let geser_bulat = matches!(op, BinaryOp::Shl | BinaryOp::Shr) && lv.ty.is_int() && rv.ty.is_int();
+        if lv.ty != rv.ty && !geser_bulat && !(*op == BinaryOp::Pow && lv.ty == JrgType::U64 && rv.ty.is_int()) {
             // Kalimat BERSAMA, dan tipenya ditulis dengan nama BAHASA (`int`, bukan
             // `i64`).
             let (mut ki, mut ka) = (lv.ty.nama_typeof(), rv.ty.nama_typeof());
@@ -1157,7 +1160,8 @@ impl Codegen {
         self.emit(format!("{} = select i1 {}, {} {}, {} {}", jepit, lebar, t, bit - 1, t, y.text));
         let instr = if ke_kiri { "shl" } else if signed { "ashr" } else { "lshr" };
         self.emit(format!("{} = {} {} {}, {}", mentah, instr, t, lv.text, jepit));
-        if ke_kiri {
+        // `i128` selebar acuan, dan acuan menggeser pola bitnya apa adanya (`3 << 127` = MIN): cuma jumlahnya diperiksa.
+        if ke_kiri && lv.ty != JrgType::I128 {
             // Ke kiri sah cuma kalau tidak ada bit yang dibuang: digeser balik harus sama lagi.
             let (ada, luber, b2) = (self.fresh("gs.ada."), self.fresh("gs.lbh."), self.fresh("gs.brk."));
             self.emit(format!("{} = icmp ne {} {}, 0", ada, t, lv.text));
@@ -1173,15 +1177,36 @@ impl Codegen {
         let ok = self.fresh_label("geser.ok.");
         self.terminate_unlikely_true(&buruk, &bad, &ok);
         self.start_block(bad);
-        self.ensure_extern(
-            "declare void @jrg_panic_geser(i64, i64, i32, i32) cold nounwind noreturn",
-            "jrg_panic_geser",
-        );
-        let (x64, y64) = (self.ke_i64_tampil(lv), self.ke_i64_tampil(rv));
         // Bit 1 `ke_kiri`: jumlahnya tak bertanda, jadi dicetak sebagai `u64`.
-        let bendera = (if ke_kiri { 1 } else { 0 }) | (if rsigned { 0 } else { 2 });
-        self.emit(format!("call void @jrg_panic_geser(i64 {}, i64 {}, i32 {}, i32 {})",
-            x64, y64, bendera, if signed { bit as i32 } else { -(bit as i32) }));
+        let bendera = (if ke_kiri { 1 } else { 0 }) | (if rsigned || rbit > 64 { 0 } else { 2 });
+        let lebar_bit = if signed { bit as i32 } else { -(bit as i32) };
+        if bit > 64 || rbit > 64 {
+            // Kiri atau jumlah 128 bit: keduanya dikirim utuh (dulu dipotong, `2^64` tertulis `0`).
+            self.ensure_extern("declare void @jrg_panic_geser128(i64, i64, i64, i64, i32, i32) cold nounwind noreturn",
+                "jrg_panic_geser128");
+            let mut kata = Vec::new();
+            for v in [lv, rv] {
+                let w = if v.ty.int_bits().unwrap_or(64) > 64 { v.text.clone() } else {
+                    let r = self.fresh("lbr.");
+                    self.emit(format!("{} = {} {} {} to i128", r, if v.ty.is_signed_int() { "sext" } else { "zext" }, v.ty.llvm_ty(), v.text));
+                    r
+                };
+                let (lo, sh, hi) = (self.fresh("lo."), self.fresh("sh."), self.fresh("hi."));
+                self.emit(format!("{} = trunc i128 {} to i64", lo, w));
+                self.emit(format!("{} = lshr i128 {}, 64", sh, w));
+                self.emit(format!("{} = trunc i128 {} to i64", hi, sh));
+                kata.push(format!("i64 {}, i64 {}", lo, hi));
+            }
+            self.emit(format!("call void @jrg_panic_geser128({}, {}, i32 {}, i32 {})", kata[0], kata[1], bendera & 1, lebar_bit));
+        } else {
+            let y64 = self.ke_i64_tampil(rv);
+            self.ensure_extern(
+                "declare void @jrg_panic_geser(i64, i64, i32, i32) cold nounwind noreturn",
+                "jrg_panic_geser",
+            );
+            let x64 = self.ke_i64_tampil(lv);
+            self.emit(format!("call void @jrg_panic_geser(i64 {}, i64 {}, i32 {}, i32 {})", x64, y64, bendera, lebar_bit));
+        }
         self.terminate("unreachable".to_string());
         self.start_block(ok);
         // `ashr` yang dijepit sudah benar (semua bit jadi bit tanda); dua lainnya jadi nol.

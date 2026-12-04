@@ -47,9 +47,11 @@ impl Codegen {
         self.chan_baru(ety, cap.as_deref(), false)
     }
 
-    /// `Chan::new(cap?)` / `chan::make(cap?)`: channel tanpa tipe elemen, isinya nilai bertag.
-    pub(crate) fn chan_bertag(&mut self, args: &[Expr]) -> Result<Val, String> {
-        self.chan_baru(JrgType::Any, args.first(), true)
+    /// `Chan::new(cap?)` / `chan::make(cap?)`: channel tanpa tipe elemen, isinya nilai bertag — kecuali tempatnya
+    /// menyebut tipe elemennya (`let c: chan i128 = Chan::new(2)`; dulu ditolak "`chan<nilai bertag>` sebagai `chan<i128>`").
+    pub(crate) fn chan_bertag(&mut self, args: &[Expr], expected: Option<&JrgType>) -> Result<Val, String> {
+        let ety = match expected { Some(JrgType::Chan(e)) if **e != JrgType::Never => (**e).clone(), _ => JrgType::Any };
+        self.chan_baru(ety, args.first(), true)
     }
 
     fn chan_dari(&mut self, chan: &Expr, apa: &str, span: Span) -> Result<(Val, JrgType), String> {

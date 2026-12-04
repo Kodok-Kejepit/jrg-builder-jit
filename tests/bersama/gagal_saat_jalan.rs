@@ -299,6 +299,10 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
      "sebelum", "tidak ada lawan positifnya di integer 128 bit"),
     ("pangkat i128 meluap", "package main\npub fn main() {\n let a: i128 = 2\n wok(\"sebelum\")\n wok(a ** 127)\n}",
      "sebelum", "hasil `2 ** 127` kelewat besar buat integer"),
+    ("geser i128 kebanyakan", "package main\npub fn main() {\n let a: i128 = 18446744073709551616\n let n: i128 = 18446744073709551616\n wok(\"sebelum\")\n wok(a << n)\n}",
+     "sebelum", "`18446744073709551616 << 18446744073709551616` — integer JRG cuma 128 bit"),
+    ("geser dengan jumlah i128 negatif", "package main\npub fn main() {\n let a = 5\n let n: i128 = -18446744073709551616\n wok(\"sebelum\")\n wok(a << n)\n}",
+     "sebelum", "`5 << -18446744073709551616` — jumlah geseran tidak boleh negatif"),
     // AGI-20261203-12: LLVM dulu tanpa batas elemen, dan kapasitas `u64`/`i128` dipotong ke 64 bit bawahnya (jadi `1`).
     ("Chan::new di atas batas elemen", "package main\npub fn main() { let n = 20000000\n wok(\"sebelum\")\n let c = Chan::new(n)\n wok(c.cap()) }",
      "sebelum", "Chan::new: minta 20000000 elemen sekaligus, batasnya 16777216"),

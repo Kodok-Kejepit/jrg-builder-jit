@@ -5407,6 +5407,28 @@ pub fn main() {
     wok(f(d), [w, 3], [b, 1, -2])
 }
 "#),
+    ("i128: geser, sort_by, reduce (fase 7c)", r#"
+package main
+pub fn main() {
+    let a: i128 = 1
+    wok(a << 100, (a << 127) >> 120, -a >> 1, (a + 2) << 127)
+    let b: i128 = -18446744073709551616
+    let n = 3
+    let k: u8 = 2
+    let c: i32 = -8
+    let u: uint = 18446744073709551615
+    wok(b >> n, b << k, c >> a, c << n, n << a, u >> n, n << k)
+    let xs: []i128 = [18446744073709551616, -1, 5]
+    wok(arr::sort_by(xs, |p, q| q - p), xs.sort_by(|p, q| p - q), xs.map(|x| x / 2), xs.filter(|x| x > 0))
+    wok(arr::reduce(xs, |p, q| p + q, 0), xs.fold(0, |p, q| p + q))
+    let ys: []uint = [18446744073709551615, 1]
+    wok(arr::reduce(ys, |p, q| p + q, 0))
+    let ch: chan i128 = Chan::new(2)
+    spawn { ch <- b * 2 }
+    let v: i128 = <-ch
+    wok(v)
+}
+"#),
     ("contains dan index_of beda tanda (fase 6b)", r#"
 package main
 pub fn main() {

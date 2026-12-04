@@ -1,7 +1,7 @@
 // src/llvm/codegen_hof.rs — llvm/codegen_hof.rs — method tingkat-tinggi atas array dan slice.
 
 use crate::lexer::Span;
-use crate::parser::Expr;
+use crate::parser::{Expr, LitKind, UnaryOp};
 
 use super::codegen::{Codegen, Val};
 use super::types::JrgType;
@@ -43,7 +43,12 @@ impl Codegen {
         // `reduce(f, awal)` dan `fold(awal, f)`: letak nilai awal dan fungsinya bertukar.
         let (i_fungsi, i_awal) = if method == "fold" { (1, 0) } else { (0, 1) };
         let awal = if matches!(method, "reduce" | "fold") {
-            Some(self.codegen_expr(&args[i_awal], None)?)
+            let a = self.codegen_expr(&args[i_awal], None)?;
+            // Awal literal bulat atas elemen bulat lain (`reduce(xs, f, 0)` dengan `xs: []i128`): akumulator di tipe yang
+            // memuat keduanya — dulu `int`, jadi jumlah di atas 64 bit ditolak walau acuan menjawabnya.
+            let literal = matches!(&args[i_awal], Expr::Literal(LitKind::Int(..), _))
+                || matches!(&args[i_awal], Expr::Unary { op: UnaryOp::Neg, expr, .. } if matches!(&**expr, Expr::Literal(LitKind::Int(..), _)));
+            Some(match Self::int_bersama(&a.ty, elem) { Some(t) if literal => self.coerce_longgar(&a, &t), _ => a })
         } else {
             None
         };

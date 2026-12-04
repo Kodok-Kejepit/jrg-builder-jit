@@ -355,7 +355,8 @@ pub fn arr_sort_by_key<T, K>(a: []T, f: fn(T) -> K) -> []T {
     return keluar
 }
 
-pub fn arr_sort_by<T>(a: []T, f: fn(T, T) -> int) -> []T {
+// Pembanding boleh menjawab bulat apa pun (`i128` dari `b - a` atas `[]i128`), seperti acuan.
+pub fn arr_sort_by<T, R>(a: []T, f: fn(T, T) -> R) -> []T {
     var keluar: []T = []
     for _, x in a {
         var lo = 0

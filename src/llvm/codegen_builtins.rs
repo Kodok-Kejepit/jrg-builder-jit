@@ -108,7 +108,7 @@ impl Codegen {
             "math::atan2" => self.builtin_libm2(args, "atan2", span),
             "math::hypot" => self.builtin_libm2(args, "hypot", span),
             "dict::is_dict" if args.len() == 1 => self.builtin_is_dict(&args[0]),
-            "Chan::new" | "chan::make" if args.len() <= 1 => self.chan_bertag(args),
+            "Chan::new" | "chan::make" if args.len() <= 1 => self.chan_bertag(args, expected),
             "Atomic::new" | "Mutex::new" | "atomic::get" | "atomic::set" | "atomic::add" | "atomic::sub" | "atomic::cas"
             | "mutex::lock" | "mutex::unlock" | "mutex::with_lock" => self.panggil_sinkron(name, args, span),
             "Future::new" => self.masa_baru(args, false, span),

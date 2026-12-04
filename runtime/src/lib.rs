@@ -1626,10 +1626,22 @@ pub extern "C" fn jrg_panic_div_by_zero(kiri: i64, sisa: i32) -> ! {
 /// yang ketiga milik backend ini: hasilnya ada di 128 bit acuan, tidak di lebar di sini.
 #[no_mangle]
 pub extern "C" fn jrg_panic_geser(x: i64, y: i64, bendera: i32, bit: i32) -> ! {
+    let xs = if bit < 0 { x as u64 as i128 } else { x as i128 };
+    let y: i128 = if bendera & 2 != 0 { y as u64 as i128 } else { y as i128 };
+    geser_pesan(xs, y, bendera, bit)
+}
+
+/// Sama, dengan kiri dan jumlah 128 bit (dua kata masing-masing): dulu dipotong ke 64 bit di kalimatnya.
+#[no_mangle]
+pub extern "C" fn jrg_panic_geser128(xlo: u64, xhi: u64, ylo: u64, yhi: u64, bendera: i32, bit: i32) -> ! {
+    let gabung = |lo: u64, hi: u64| (((hi as u128) << 64) | lo as u128) as i128;
+    geser_pesan(gabung(xlo, xhi), gabung(ylo, yhi), bendera, bit)
+}
+
+fn geser_pesan(xs: i128, y: i128, bendera: i32, bit: i32) -> ! {
     flush_stdout();
     // Bit 0: ke kiri; bit 1: jumlah geserannya tak bertanda (dicetak sebagai `u64`).
     let ke_kiri = bendera & 1;
-    let y: i128 = if bendera & 2 != 0 { y as u64 as i128 } else { y as i128 };
     let (op, balik) = if ke_kiri != 0 { ("<<", ">>") } else { (">>", "<<") };
     // `bit` negatif berarti tipe tak bertanda; hasilnya dihitung seperti acuan, di 128 bit.
     let (lebar, ekor) = if bit < 0 {
@@ -1637,7 +1649,6 @@ pub extern "C" fn jrg_panic_geser(x: i64, y: i64, bendera: i32, bit: i32) -> ! {
     } else {
         (bit, " bit bertanda backend LLVM (dua mesin lain menghitung di 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float")
     };
-    let xs = if bit < 0 { x as u64 as i128 } else { x as i128 };
     if y < 0 {
         eprint_line(format_args!(
             "`{} {} {}` — jumlah geseran tidak boleh negatif; kalau maksudnya menggeser ke arah sebaliknya, pakai `{}` dengan jumlah positif",
