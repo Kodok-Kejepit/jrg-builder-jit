@@ -16,6 +16,7 @@ impl Codegen {
     /// once it's committed to handling it (success or a specific error).
     pub fn try_builtin_call(&mut self, name: &str, args: &[Expr], expected: Option<&JrgType>, span: Span) -> Option<Result<Val, String>> {
         if let Some(r) = self.slot_bulat_pecahan(name, args, expected, span) { return Some(r); }
+        if let Some(r) = self.slot_bulat_jenuh(name, args, expected, span) { return Some(r); }
         // `fs::chmod(p, 4.5)`: penurun C-nya menolak saat kompilasi; jembatan menjawab kalimat acuan saat jalan.
         if let Some(("fs", item)) = name.split_once("::") {
             if args.iter().any(|a| self.pasti_pecahan(a)) {

@@ -36,6 +36,15 @@ pub fn kalimat_slot(nama: &str, pos: usize, p: &str) -> String {
     crate::interpreter::pesan_bukan_bulat(nama, "float", Some(p))
 }
 
+/// Posisi bulat yang jawabannya di luar 64 bit SAMA dengan di batasnya (`arr::get(a, 2^64)` = `None`, seperti
+/// `i64::MAX`): bulat lebar di sana dijenuhkan, bukan ditolak. `true` = dua arah; `false` = cuma ke atas, karena di
+/// bawah nol acuan gagal sambil menyebut angkanya, jadi yang negatif tetap gagal keras di pintu `int`.
+pub const SLOT_JENUH: &[(&str, usize, bool)] = &[
+    ("arr::get", 1, true), ("arr::get_or", 1, true), ("arr::chunks", 1, false), ("arr::windows", 1, false),
+    ("arr::take", 1, false), ("arr::drop", 1, false), ("arr::skip", 1, false), ("arr::sample", 1, false),
+    ("str::substr", 2, false),
+];
+
 impl Codegen {
     pub(crate) fn pasti_pecahan(&self, e: &Expr) -> bool {
         match e {
@@ -78,6 +87,38 @@ impl Codegen {
         Some(self.codegen_expr(&Expr::Block(Block { stmts, tail: None, span }), expected))
     }
 
+    /// `{ let $b0 = a0; …; nama($b0, …, int(math::clamp($bk, MIN, MAX)), …) }` untuk bulat lebar di `SLOT_JENUH`:
+    /// semua argumen dievaluasi urut tulis lebih dulu, seperti di acuan.
+    pub(crate) fn slot_bulat_jenuh(&mut self, nama: &str, semua: &[Expr], expected: Option<&JrgType>, span: Span)
+        -> Option<Result<Val, String>> {
+        let lebar = |cg: &Self, e: &Expr| matches!(cg.peek_expr_type(e), Some(JrgType::U64 | JrgType::I128 | JrgType::U128));
+        // Tak bertanda tidak punya sisi bawah: `math::clamp` di sana akan menolak batas negatifnya.
+        let jenuh: Vec<(usize, bool)> = SLOT_JENUH.iter().filter(|(n, k, _)| *n == nama && semua.get(*k).map_or(false, |e| lebar(self, e)))
+            .map(|(_, k, dua)| (*k, *dua && self.peek_expr_type(&semua[*k]).map_or(false, |t| t.is_signed_int()))).collect();
+        if jenuh.is_empty() { return None; }
+        self.penerima_lapis += 1;
+        let nomor = self.penerima_lapis;
+        let id = |i: usize| Expr::Ident(format!("$jenuh{}_{}", nomor, i), span);
+        let bawaan = |n: &[&str], a: Vec<Expr>| Expr::Call { func: Box::new(Expr::PathExpr {
+            segments: std::iter::once(String::new()).chain(n.iter().map(|x| x.to_string())).collect(), span }), args: a, span };
+        let lit = |v: u128| Expr::Literal(LitKind::bulat(v), span);
+        let min = Expr::Binary { op: BinaryOp::Sub, lhs: Box::new(Expr::Unary { op: UnaryOp::Neg,
+            expr: Box::new(lit(9223372036854775807)), span }), rhs: Box::new(lit(1)), span };
+        let mut stmts: Vec<Stmt> = semua.iter().enumerate().map(|(i, e)| Stmt::Let(LetStmt {
+            is_mut: false, ownership: None,
+            pattern: Pattern::Ident { name: format!("$jenuh{}_{}", nomor, i), is_mut: false, span },
+            ty: None, init: Box::new(e.clone()), lifetime: None, span })).collect();
+        let args: Vec<Expr> = (0..semua.len()).map(|i| match jenuh.iter().find(|(k, _)| *k == i) {
+            Some((_, true)) => bawaan(&["int"], vec![bawaan(&["math", "clamp"], vec![id(i), min.clone(),
+                lit(9223372036854775807)])]),
+            Some((_, false)) => bawaan(&["int"], vec![bawaan(&["math", "min"], vec![id(i), lit(9223372036854775807)])]),
+            None => id(i),
+        }).collect();
+        let jalur: Vec<&str> = nama.split("::").collect();
+        let panggil = bawaan(&jalur, args);
+        Some(self.codegen_expr(&Expr::Block(Block { stmts, tail: Some(Box::new(panggil)), span }), expected))
+    }
+
     /// Bentuk method (`a.get(1.5)`): penerimanya argumen ke-0 builtin namespace-nya.
     pub(crate) fn slot_bulat_metode(&mut self, obj: &Expr, method: &str, args: &[Expr], expected: Option<&JrgType>, span: Span)
         -> Option<Result<Val, String>> {
@@ -91,7 +132,8 @@ impl Codegen {
         let mut semua = Vec::with_capacity(args.len() + 1);
         semua.push(obj.clone());
         semua.extend(args.iter().cloned());
-        self.slot_bulat_pecahan(&nama, &semua, expected, span)
+        if let Some(r) = self.slot_bulat_pecahan(&nama, &semua, expected, span) { return Some(r); }
+        self.slot_bulat_jenuh(&nama, &semua, expected, span)
     }
 }
 

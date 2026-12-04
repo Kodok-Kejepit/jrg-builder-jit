@@ -5429,6 +5429,17 @@ pub fn main() {
     wok(v)
 }
 "#),
+    ("bulat lebar sebagai indeks/jumlah dijenuhkan (fase 8b)", r#"
+package main
+pub fn main() {
+    let x: i128 = 18446744073709551616
+    let n: i128 = -18446744073709551616
+    let u: uint = 18446744073709551615
+    wok(arr::get([1, 2, 3], x), arr::get([1, 2, 3], n), arr::get_or([1, 2, 3], u, 9), [1, 2, 3].get(x))
+    wok(arr::chunks([1, 2, 3], x), arr::windows([1, 2, 3], u), arr::take([1, 2, 3], x), arr::drop([1, 2, 3], x))
+    wok(arr::skip([1, 2, 3], u), arr::sample([1, 2, 3], x).len(), str::substr("abcdef", 2, x), "abcdef".substr(1, u))
+}
+"#),
     ("bulat lebar di nilai bertag (fase 7c)", r#"
 package main
 pub fn main() {
