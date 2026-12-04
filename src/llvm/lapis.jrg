@@ -1474,3 +1474,32 @@ fn json_tulis__dict<T>(d: map[string]T, rapi: bool, lebar: int) -> string {
     if rapi { s += "\n" }
     return s + "}"
 }
+
+// `math::gcd`/`lcm` atas bulat lebar (`i128`/`u64`): dihitung di 128 bit seperti acuan, kalimatnya kalimat acuan.
+fn _abs_128(n: i128, nama: string) -> i128 {
+    let min: i128 = -170141183460469231731687303715884105727 - 1
+    if n == min { panik(nama + ": `" + str(n) + "` tidak punya lawan positif di integer 128 bit") }
+    if n < 0 { return -n }
+    return n
+}
+
+fn math_gcd__lebar(a0: i128, b0: i128) -> i128 {
+    var a = _abs_128(a0, "math::gcd")
+    var b = _abs_128(b0, "math::gcd")
+    while b != 0 {
+        let t = b
+        b = a % b
+        a = t
+    }
+    return a
+}
+
+fn math_lcm__lebar(a0: i128, b0: i128) -> i128 {
+    let a = _abs_128(a0, "math::lcm")
+    let b = _abs_128(b0, "math::lcm")
+    if a == 0 || b == 0 { return 0 }
+    let q = a / math_gcd__lebar(a, b)
+    let maks: i128 = 170141183460469231731687303715884105727
+    if q > maks / b { panik("math::lcm: hasilnya kelewat besar buat integer 128 bit") }
+    return q * b
+}

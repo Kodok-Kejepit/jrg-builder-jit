@@ -874,8 +874,6 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "package main\nfn pakai(h, xs) { return h(xs, |x| x * 10) }\nfn m(xs, f) { return arr::map(xs, f) }\npub fn main() { wok(pakai(m, [1, 2])) }",
      "beri parameternya anotasi `fn(..) -> ..`"),
     // AGI-20261120-05 (#1110): argumen bulat `u64`/`i128` di luar 64 bit bertanda — dulu dibaca -1/0 diam-diam.
-    ("math::gcd atas u64 di luar 64 bit bertanda", "package main\npub fn main() {\n let b = (9223372036854775807 as u64) * 2 + 1\n wok(math::gcd(b, 3))\n}",
-     "di luar 64 bit bertanda belum didukung"),
     // AGI-20261119-49 (#1106): `**` yang hasilnya tidak muat tipe sempitnya, dan operand di luar 64 bit — dulu dipotong diam-diam.
     ("pangkat uint di atas 64 bit", "package main\npub fn main() { let a: uint = 2\n wok(a ** 64) }",
      "hasil `2 ** 64` = 18446744073709551616 tidak muat di bilangan bulat 64 bit tak bertanda"),

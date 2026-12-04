@@ -149,6 +149,8 @@ impl Codegen {
             "math::is_inf" => self.builtin_is_inf(args, span),
             "math::sign" => self.builtin_sign(args, span),
             "math::factorial" => self.builtin_runtime_i64_1(args, "jrg_fact_i64", span),
+            "math::gcd" if self.ada_bulat_lebar(args) => self.lapis_internal("math_gcd__lebar", args, span),
+            "math::lcm" if self.ada_bulat_lebar(args) => self.lapis_internal("math_lcm__lebar", args, span),
             "math::gcd" => self.builtin_runtime_i64_2(args, "jrg_gcd_i64", span),
             "math::wrap_add" => self.builtin_bungkus(args, "add", name, span),
             "math::wrap_sub" => self.builtin_bungkus(args, "sub", name, span),
@@ -1527,6 +1529,19 @@ impl Codegen {
             "nilai bertipe `{}` belum bisa disandikan jadi JSON di backend `--emit-llvm` — baru nil, bool, \
              angka, teks, array dan dict", v.ty.display_name())))?;
         self.json_tulis_kotak(&kotak, indent, span)
+    }
+
+    /// Ada argumen bertipe bulat lebar (`u64`/`i128`/`u128`)?
+    pub(crate) fn ada_bulat_lebar(&self, args: &[Expr]) -> bool {
+        args.iter().any(|a| matches!(self.peek_expr_type(a), Some(JrgType::U64 | JrgType::I128 | JrgType::U128)))
+    }
+
+    /// Fungsi lapis internal (`ns_item__varian`) dengan argumen apa adanya.
+    pub(crate) fn lapis_internal(&mut self, varian: &str, args: &[Expr], span: Span) -> Result<Val, String> {
+        let kunci = self.unit_lapis.map(|u| super::modul::kunci(u, varian))
+            .filter(|k| self.tables.functions.contains_key(k))
+            .ok_or_else(|| super::galat::tandai(span, format!("bug di jrgc: lapis `{}` tidak ada", varian)))?;
+        self.call_named_function(&kunci, args, None, span)
     }
 
     /// Larik/dict datar berisi `i128`/`u64`/`u128` lewat lapis `json_tulis__*` (angka utuh lewat `str`); lebar

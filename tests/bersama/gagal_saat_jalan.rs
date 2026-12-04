@@ -146,6 +146,11 @@ const GAGAL_SAAT_JALAN: &[(&str, &str, &str, &str)] = &[
      "a", "di JRG `%` cuma sisa bagi"),
     // Fase 7c-3: pecahan lawan nilai bertag yang bukan bilangan — LLVM dulu membaca bit kotaknya sebagai `double`
     // dan menjawab `1.5`/`0.0` diam-diam.
+    // Fase 8b-2: `math::gcd`/`lcm` atas bulat lebar dihitung di 128 bit, kalimat gagalnya kalimat acuan.
+    ("gcd i128 MIN", "package main\npub fn main() {\n let m: i128 = -170141183460469231731687303715884105727 - 1\n wok(\"a\")\n wok(math::gcd(m, 6))\n}",
+     "a", "math::gcd: `-170141183460469231731687303715884105728` tidak punya lawan positif di integer 128 bit"),
+    ("lcm i128 meluap", "package main\npub fn main() {\n let m: i128 = 170141183460469231731687303715884105727\n wok(\"a\")\n wok(math::lcm(m, 2))\n}",
+     "a", "math::lcm: hasilnya kelewat besar buat integer 128 bit"),
     ("bertag: bool + float", "package main\npub fn main() {\n let xs = [true, \"x\"]\n wok(\"a\")\n wok(xs[0] + 1.5)\n}",
      "a", "tidak bisa `+` antara `bool` dan `float`"),
     ("bertag: array * float", "package main\npub fn main() {\n let xs = [[1], \"x\"]\n wok(\"a\")\n wok(xs[0] * 2.0)\n}",
