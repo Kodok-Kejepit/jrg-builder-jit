@@ -929,10 +929,6 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
     ("json::merge mengganti jenis field",
      "package main\nstruct P { pub x: int, pub y: int }\npub fn main() { wok(json::merge(P { x: 1, y: 0 }, dict { y: \"t\" })) }",
      "kunci `y` di dict bernilai `string`, sedangkan field `P.y` bertipe `int`"),
-    // Fase SEBAR-TIPE: dua mesin lain menyimpan `2` di field `string`; di LLVM tipe field tetap.
-    ("sebar membawa field berjenis lain dari sasarannya",
-     "package main\nstruct A { pub x: int, pub y: string }\nstruct B { pub x: int, pub y: int }\npub fn main() { let b = B { x: 1, y: 2 }\n let a = A { x: 5, ...b }\n wok(a.y) }",
-     "field `y` dari basis sebar bertipe `int`"),
     // Fase KEPUTUSAN-1: dulu literalnya diam-diam jadi `2.0` (dua mesin lain menyimpan `2`).
     ("literal bulat di let beranotasi float",
      "package main\npub fn main() { let x: float = 7\n wok(x / 2) }",

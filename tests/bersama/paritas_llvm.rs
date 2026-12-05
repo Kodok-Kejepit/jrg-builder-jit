@@ -5503,6 +5503,17 @@ pub fn main() {
     wok([T { a: true, b: "q", c: [] }][0].a)
 }
 "#),
+    ("sebar membawa field berjenis lain dari sasarannya (fase 9, dulu BELUM_DIDUKUNG_LLVM)", r#"
+package main
+struct A { pub x: int, pub y: string }
+struct B { pub x: int, pub y: int }
+pub fn main() {
+    let b = B { x: 1, y: 2 }
+    let a = A { x: 5, ...b }
+    wok(a.y)
+    wok(typeof(a.y))
+}
+"#),
     ("cast ke pointer mentah: alamat, `nil` untuk nol, tampil, typeof, ==, field (fase 9)", r#"
 package main
 struct K { pub p: *const int, n: int }

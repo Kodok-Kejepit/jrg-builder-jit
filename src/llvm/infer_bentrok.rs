@@ -1212,8 +1212,11 @@ impl Codegen {
         // Literal struct (`K { n: "x" }`) juga menulis field-nya, di mana pun ia muncul di ekspresi.
         fn literal(cg: &Codegen, e: &Expr, lokal: &Lokal, subst: &TypeSubst, out: &mut HashMap<String, Vec<JrgType>>) {
             match e {
-                Expr::Struct { fields, spread, .. } => {
+                Expr::Struct { ty, fields, spread, .. } => {
+                    // `dict { .. }` juga Expr::Struct, tapi kuncinya bukan field struct mana pun.
+                    let struct_nyata = matches!(ty, TypeExpr::Named(nt) if cg.tables.structs.contains_key(&nt.name));
                     for f in fields {
+                        if !struct_nyata { literal(cg, &f.value, lokal, subst, out); continue; }
                         if let Some(t) = cg.tipe_ekspresi(&f.value, lokal, subst, "") {
                             let e = out.entry(f.name.clone()).or_default();
                             if !e.contains(&t) { e.push(t); }
