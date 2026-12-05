@@ -54,6 +54,19 @@ int64_t jrg_rune_utf8(int32_t cp, char *buf) {
     return 4;
 }
 
+// Tampilan pointer mentah (`x as *const T`): `<ptr 0x..>` heksadesimal huruf kecil, seperti `{:x}` acuan.
+void jrg_tampil_alamat(uint64_t a, const char **op, int64_t *ol) {
+    char tmp[32];
+    int n = 0;
+    do { tmp[n++] = "0123456789abcdef"[a & 15]; a >>= 4; } while (a != 0);
+    char *p = jrg_alloc(n + 8, 1);
+    memcpy(p, "<ptr 0x", 7);
+    for (int i = 0; i < n; i++) p[7 + i] = tmp[n - 1 - i];
+    p[7 + n] = '>';
+    *op = p;
+    *ol = n + 8;
+}
+
 // `str::join(isi, pemisah)`: satu alokasi sebesar hasilnya, lalu disalin berurutan.
 void jrg_gabung_kegedean(int64_t n, const char *sp, int64_t sl, int64_t total);
 void jrg_str_join(const JrgStr *isi, int64_t n, const char *sp, int64_t sl, const char **op, int64_t *ol) {

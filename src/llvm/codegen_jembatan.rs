@@ -591,6 +591,7 @@ impl Codegen {
                     JrgType::Fn(..) => ("fungsi".to_string(), crate::json_inti::JALAN_FUNGSI),
                     JrgType::Chan(_) => ("channel".to_string(), crate::json_inti::JALAN_CHANNEL),
                     JrgType::Sinkron(m) => ((if *m { "mutex" } else { "atomic" }).to_string(), crate::json_inti::JALAN_PEGANGAN),
+                    JrgType::Alamat => ("ptr".to_string(), crate::stdlib::json::JALAN_PTR),
                     JrgType::Masa(_, tugas) => ((if *tugas { "Task" } else { "Future" }).to_string(),
                         "kirim hasilnya (`future::await`, `task::join`), bukan tugasnya"),
                     lain => (lain.display_name(), "kirim datanya, bukan handle-nya"),

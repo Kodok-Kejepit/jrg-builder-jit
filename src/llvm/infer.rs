@@ -526,6 +526,10 @@ impl Codegen {
                 }
             },
 
+            Expr::Cast { expr, ty, .. } if super::codegen_konversi::sasaran_alamat(ty) => {
+                let operan = self.tipe_ekspresi(expr, lokal, subst, nama_diri);
+                Some(super::codegen_konversi::tipe_cast_alamat(expr, operan.as_ref()))
+            }
             Expr::Cast { ty, .. } => self.tipe_dari_anotasi(ty, subst),
 
             Expr::Array { elems, span: _ } => {

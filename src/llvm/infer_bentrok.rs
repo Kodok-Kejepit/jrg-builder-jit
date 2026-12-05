@@ -1209,9 +1209,40 @@ impl Codegen {
                 daun(cg, rhs, lokal, subst, out);
             }
         }
+        // Literal struct (`K { n: "x" }`) juga menulis field-nya, di mana pun ia muncul di ekspresi.
+        fn literal(cg: &Codegen, e: &Expr, lokal: &Lokal, subst: &TypeSubst, out: &mut HashMap<String, Vec<JrgType>>) {
+            match e {
+                Expr::Struct { fields, spread, .. } => {
+                    for f in fields {
+                        if let Some(t) = cg.tipe_ekspresi(&f.value, lokal, subst, "") {
+                            let e = out.entry(f.name.clone()).or_default();
+                            if !e.contains(&t) { e.push(t); }
+                        }
+                        literal(cg, &f.value, lokal, subst, out);
+                    }
+                    if let Some(x) = spread { literal(cg, x, lokal, subst, out); }
+                }
+                Expr::Call { func, args, .. } => { literal(cg, func, lokal, subst, out); for a in args { literal(cg, a, lokal, subst, out) } }
+                Expr::Method { obj, args, .. } => { literal(cg, obj, lokal, subst, out); for a in args { literal(cg, a, lokal, subst, out) } }
+                Expr::Array { elems, .. } | Expr::Tuple { elems, .. } => for x in elems { literal(cg, x, lokal, subst, out) },
+                Expr::Binary { lhs, rhs, .. } => { literal(cg, lhs, lokal, subst, out); literal(cg, rhs, lokal, subst, out) }
+                Expr::Unary { expr, .. } | Expr::Cast { expr, .. } | Expr::Field { obj: expr, .. } => literal(cg, expr, lokal, subst, out),
+                Expr::Index { obj, idx, .. } => { literal(cg, obj, lokal, subst, out); literal(cg, idx, lokal, subst, out) }
+                Expr::Ternary { cond, then, else_, .. } => for x in [cond, then, else_] { literal(cg, x, lokal, subst, out) },
+                _ => {}
+            }
+        }
         fn jelajah(cg: &Codegen, b: &Block, lokal: &mut Lokal, subst: &TypeSubst,
                    out: &mut HashMap<String, Vec<JrgType>>) {
             for s in &b.stmts {
+                match s {
+                    Stmt::Let(l) => literal(cg, &l.init, lokal, subst, out),
+                    Stmt::Var(v) => if let Some(x) = &v.init { literal(cg, x, lokal, subst, out) },
+                    Stmt::Assign(a) => for x in &a.values { literal(cg, x, lokal, subst, out) },
+                    Stmt::Expr(x) => literal(cg, x, lokal, subst, out),
+                    Stmt::Return(r) => for x in &r.values { literal(cg, x, lokal, subst, out) },
+                    _ => {}
+                }
                 match s {
                     Stmt::Let(l) => if let Some(n) = super::codegen::pattern_simple_name(&l.pattern) {
                         if let Some(t) = cg.tipe_ekspresi(&l.init, lokal, subst, "") { lokal.insert(n, t); }
@@ -1239,6 +1270,7 @@ impl Codegen {
                     _ => {}
                 }
             }
+            if let Some(t) = b.tail.as_deref() { literal(cg, t, lokal, subst, out) }
             if let Some(Expr::If(i)) = b.tail.as_deref() { cabang(cg, i, lokal, subst, out) }
         }
         fn cabang(cg: &Codegen, i: &crate::parser::IfStmt, lokal: &Lokal, subst: &TypeSubst,

@@ -1055,6 +1055,7 @@ impl Codegen {
                 JrgType::Str => "str",
                 JrgType::Rune => "rune",
                 JrgType::Array(..) | JrgType::Slice(_) => "larik",
+                JrgType::Alamat => "alamat",
                 _ => return None,
             })
         }

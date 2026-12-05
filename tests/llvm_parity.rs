@@ -1201,7 +1201,7 @@ const DITOLAK_INTERP_DAN_LLVM: &[(&str, &str, &str, &str)] = &[
     ("pangkat bulat yang meluap (llvm)", "wok(2 ** 4294967296)\n",
      "kelewat besar buat integer", "kelewat besar buat integer"),
     ("alamat pointer negatif (llvm)", "package main\npub fn main() { wok((-1) as *const int) }",
-     "angka negatif tidak punya padanan", "cast ke tipe pointer belum didukung"),
+     "angka negatif tidak punya padanan", "angka negatif tidak punya padanan"),
     ("import std/ yang tidak ada (llvm)", "package main\nimport \"std/hantu\"\npub fn main() { wok(1) }",
      "modul standar 'std/hantu' tidak ada", "modul standar 'std/hantu' tidak ada"),
     ("factorial yang meluap (llvm)", "package main\npub fn main() { wok(math::factorial(40)) }",

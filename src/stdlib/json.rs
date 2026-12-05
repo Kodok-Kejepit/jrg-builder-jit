@@ -299,8 +299,7 @@ fn tulis_json(v: &VmValue, out: &mut String) -> Result<(), String> {
                                       `php::to_jrg`), bukan handle-nya"),
         VmValue::Canvas(_)   => return tolak("canvas",
             "simpan gambarnya (`canvas::save_png`) lalu kirim nama berkasnya"),
-        VmValue::Ptr(_)      => return tolak("ptr",
-            "kirim nilai yang ditunjuknya (`ptr::get(p)`), bukan pointernya"),
+        VmValue::Ptr(_)      => return tolak("ptr", JALAN_PTR),
         // Sel binding closure tidak pernah sampai ke sini lewat jalur
         // normal, tapi kalau sampai, yang harus di-serialisasi adalah NILAI
         // di dalam binding-nya.
@@ -362,3 +361,6 @@ fn stringify_pretty(v: &VmValue, depth: usize, indent: usize) -> Result<String, 
 }
 
 fn json_escape(s: &str) -> String { crate::json_inti::sandi_teks(s) }
+
+/// Jalan keluar pointer mentah di kalimat JSON — dipakai juga backend LLVM.
+pub const JALAN_PTR: &str = "kirim nilai yang ditunjuknya (`ptr::get(p)`), bukan pointernya";

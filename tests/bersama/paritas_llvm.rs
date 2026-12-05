@@ -5492,6 +5492,34 @@ pub fn main() {
     wok(p, typeof(p.xs[1]))
 }
 "#),
+    ("literal struct yang mengisi field beranotasi dengan golongan lain (fase 9)", r#"
+package main
+struct T { pub a: int, pub b: string, pub c: []int }
+fn buat(x) { return T { a: x, b: "b", c: [1] } }
+fn ubah(t: T) -> T { return T { a: t.a, b: 5, c: ["x"] } }
+pub fn main() {
+    let u = ubah(buat(1))
+    wok(u, typeof(u.b), u.c[0] + "y")
+    wok([T { a: true, b: "q", c: [] }][0].a)
+}
+"#),
+    ("cast ke pointer mentah: alamat, `nil` untuk nol, tampil, typeof, ==, field (fase 9)", r#"
+package main
+struct K { pub p: *const int, n: int }
+fn alamat(n: int) { return n as *const int }
+pub fn main() {
+    wok(5 as *const int, 0 as *mut int, typeof(5 as raw<int>), 18446744073709551615 as *const int)
+    let p = 255 as *const int
+    let q = alamat(255)
+    let z = alamat(0)
+    wok(p, q, z, typeof(q), typeof(z))
+    wok(p == q, p == 5 as *const int, p == 1, z == nil, q != p)
+    wok(p as int, q as int + 1, p as u16, [p, 16 as *mut u8], str(p), «${p}»)
+    if q { wok("q truthy") }
+    if z { wok("z?") } else { wok("z falsy") }
+    wok(K { p: 8 as *const int, n: 1 })
+}
+"#),
     ("`Ok`/`Err` di luar posisi kembali fungsi tanpa anotasi", r#"
 package main
 fn a() {

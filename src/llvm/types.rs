@@ -44,6 +44,8 @@ pub enum JrgType {
     Masa(Box<JrgType>, bool),
     /// Pegangan `Atomic` (`false`) atau `Mutex` (`true`): penunjuk ke keadaannya di heap.
     Sinkron(bool),
+    /// Pointer mentah dari `x as *const T`/`*mut T`/`raw<T>`: alamatnya sebagai `i64`, bukan nol (alamat 0 jadi `nil`).
+    Alamat,
     /// Field yang menutup siklus tipe rekursif (`enum L { Isi(int, L) }`): penunjuk ke salinan
     /// MILIKNYA di heap. Cuma ada di tata letak; `load_place`/`get_field_place` membukanya.
     Kotak(Box<JrgType>),
@@ -139,6 +141,7 @@ impl JrgType {
             JrgType::Enum(name)   => format!("%\"{}\"", name),
             JrgType::Fn(..) => "%JrgFn".to_string(),
             JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Sinkron(_) | JrgType::Kotak(_) => "ptr".to_string(),
+            JrgType::Alamat => "i64".to_string(),
             JrgType::Never => "void".to_string(),
         }
     }
@@ -190,6 +193,7 @@ impl JrgType {
             JrgType::Chan(e) => format!("chan${}", e.mangle_frag()),
             JrgType::Masa(e, _) => format!("masa${}", e.mangle_frag()),
             JrgType::Sinkron(k) => if *k { "kunci".into() } else { "atom".into() },
+            JrgType::Alamat => "alamat".into(),
             JrgType::Kotak(t) => format!("kotak${}", t.mangle_frag()),
             JrgType::Never => "never".into(),
         }
@@ -223,6 +227,7 @@ impl JrgType {
             JrgType::Chan(e) => format!("chan<{}>", e.display_name()),
             JrgType::Masa(e, t) => format!("{}<{}>", if *t { "Task" } else { "Future" }, e.display_name()),
             JrgType::Sinkron(k) => if *k { "Mutex".into() } else { "Atomic".into() },
+            JrgType::Alamat => "ptr".into(),
             JrgType::Kotak(t) => t.display_name(),
             JrgType::Never => "!".into(),
         }
@@ -261,6 +266,7 @@ impl JrgType {
             JrgType::Chan(_) => "channel".into(),
             JrgType::Masa(_, t) => if *t { "struct:Task".into() } else { "struct:Future".into() },
             JrgType::Sinkron(k) => if *k { "mutex".into() } else { "atomic".into() },
+            JrgType::Alamat => "ptr".into(),
             JrgType::Kotak(t) => t.nama_typeof(),
             JrgType::Never => "unit".into(),
         }
@@ -544,6 +550,7 @@ impl TypeTable {
             // `{ ptr, ptr }` dan penunjuk telanjang: ikut lebar penunjuk sasaran.
             JrgType::Fn(..) => 2 * self.lebar_ptr,
             JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Sinkron(_) | JrgType::Kotak(_) => self.lebar_ptr,
+            JrgType::Alamat => 8,
             JrgType::Never => 0,
         }
     }
@@ -575,6 +582,7 @@ impl TypeTable {
             },
             JrgType::Fn(..) => self.lebar_ptr,
             JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Sinkron(_) | JrgType::Kotak(_) => self.lebar_ptr,
+            JrgType::Alamat => 8,
             JrgType::Never => 1,
         }
     }
