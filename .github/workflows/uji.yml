@@ -68,7 +68,7 @@ jobs:
 
       # Kernel `--bebas` (tanpa sistem operasi) boot di QEMU: `tests/bebas.rs`.
       - name: QEMU (--bebas)
-        run: sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf grub-efi-amd64-bin grub-common
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf grub-efi-amd64-bin grub-common
 
       # `JRG_SOPAN` sengaja tidak diset: `tests/nada.rs` menguji sapaan yang
       # variabel itu matikan.
