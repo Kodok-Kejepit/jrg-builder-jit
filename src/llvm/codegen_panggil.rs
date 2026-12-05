@@ -760,9 +760,11 @@ impl Codegen {
                     continue;
                 }
                 // Anotasi yang diisi golongan lain (`fn cek(b: bool)` lewat `cek(0)`): parameternya bertag di salinan ini.
+                // Tidak di lapis: anotasinya kontrak builtin, yang salah jenis ditolak dengan kalimat acuan.
+                let di_lapis = self.unit_lapis.is_some_and(|u| super::modul::unit_dari(name) == u);
                 if let Some(buka) = self.peek_expr_type(&args[i])
                     .or_else(|| tipe_literal_dalam(&args[i]))
-                    .and_then(|at| Self::tempat_dibuka(&at, &t)) {
+                    .and_then(|at| Self::tempat_dibuka(&at, &t)).filter(|_| !di_lapis) {
                     subst.insert(format!("$turunan{}", i), buka.clone());
                     concrete_tys[i] = Some(buka);
                     continue;
