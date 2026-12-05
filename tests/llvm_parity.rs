@@ -888,6 +888,9 @@ include!("bersama/paritas_llvm.rs");
 
 const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
     // #1364: `jawa::alloc()` sah di acuan (isinya `nil`); registri LLVM cuma bilangan bulat — dulu kalimat aritas sendiri.
+    // Keputusan Agus 2026-12-05: isi dalam `Task`/`Future` (`t._ch`) bukan bagian bahasa, sengaja tidak ditiru.
+    ("isi dalam Task", "package main\npub fn main() {\n let t = Task::spawn(|| 5)\n wok(typeof(t._ch))\n}",
+     "backend LLVM sengaja tidak menirunya"),
     ("jawa::alloc tanpa nilai awal", "package main\npub fn main() {\n let p = jawa::alloc()\n wok(jawa::get(p))\n}",
      "tanpa nilai awal belum didukung backend `--emit-llvm`"),
     // #1304: tipe field tetap — dict bernilai teks tidak bisa mengisi field `int` (acuan menyimpan `"x"`).
@@ -933,6 +936,10 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
     // Fase KEPUTUSAN-1: dulu literalnya diam-diam jadi `2.0` (dua mesin lain menyimpan `2`).
     ("literal bulat di let beranotasi float",
      "package main\npub fn main() { let x: float = 7\n wok(x / 2) }",
+     "ditulis `7.0`"),
+    // Fase 9 (Agus 2026-12-05): anotasi lain dibuka jadi bertag, literal bulat di tempat `float` TETAP ditolak.
+    ("literal bulat ke parameter dan larik float",
+     "package main\nfn f(x: float) { return x / 2 }\nfn g(k: []float) { return k }\npub fn main() { wok(f(7))\n wok(g([1, 2])) }",
      "ditulis `7.0`"),
     // Fase SUBSTR: eksponen negatif yang baru diketahui saat jalan; `int ** int` bertipe `int`
     // di LLVM, dua mesin lain menjawab `0.5`.

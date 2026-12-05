@@ -5477,6 +5477,21 @@ pub fn main() {
     wok(b, e, m, r.is_err())
 }
 "#),
+    ("anotasi yang diisi golongan lain jadi bertag: parameter dan field struct (fase 9)", r#"
+package main
+struct P { pub xs: []int, pub s: string }
+fn cek(b: bool) -> string { return b $ "T" : "F" }
+fn tiga(k: []bool) { return len(k) }
+pub fn main() {
+    var n: f64 = math::NAN
+    wok(cek(true), cek(0), cek(-1), cek(0.0), cek(n), cek(""), cek("0"))
+    wok(tiga([1, 2, 3]), tiga([true]))
+    var p = P { xs: [1], s: "a" }
+    p.s = p.s + 5
+    p.xs = p.xs + [1.5] + [2]
+    wok(p, typeof(p.xs[1]))
+}
+"#),
     ("`Ok`/`Err` di luar posisi kembali fungsi tanpa anotasi", r#"
 package main
 fn a() {

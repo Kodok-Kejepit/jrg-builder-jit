@@ -1009,6 +1009,13 @@ impl Codegen {
             let v = self.load_place(&ptr, &oty);
             return self.field_titipan(&v, field, span);
         }
+        // Isi dalam `Future`/`Task` (`t._ch`) adalah tata letak mesin acuan, bukan bagian bahasa: sengaja tidak ditiru.
+        if let JrgType::Masa(_, tugas) = &oty {
+            return Err(crate::llvm::galat::tandai(span, format!(
+                "`.{}` adalah isi dalam `{}` milik mesin acuan, bukan bagian bahasa — backend LLVM sengaja tidak \
+                 menirunya\nbantuan: ambil hasilnya lewat `{}`", field,
+                if *tugas { "Task" } else { "Future" }, if *tugas { "task::join(t)" } else { "future::await(f)" })));
+        }
         // Field yang tidak ada, di jalur BACA: kalimat method/field acuan (jalur tulis punya kalimatnya sendiri).
         if let JrgType::Struct(n) = &oty {
             let tak_ada = self.types.structs.get(n).is_some_and(|l| l.field_index(field).is_none());

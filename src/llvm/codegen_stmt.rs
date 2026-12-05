@@ -1042,4 +1042,30 @@ impl Codegen {
             _ => false,
         }
     }
+
+    /// Tipe tempat beranotasi yang menerima nilai BERLAINAN golongan (`b: bool` diisi `0`, `xs: []int` diisi
+    /// `[1.5]`): acuan tidak menegakkan anotasi, jadi tempatnya jadi bertag — `[]any` untuk larik, `any` untuk
+    /// sisanya. Bulat ke pecahan tetap ditolak (Fase KEPUTUSAN-1); golongan yang tak dikenal tidak dibuka.
+    pub(crate) fn tempat_dibuka(nilai: &JrgType, anotasi: &JrgType) -> Option<JrgType> {
+        fn gol(t: &JrgType) -> Option<&'static str> {
+            Some(match t {
+                JrgType::Bool => "bool",
+                t if t.is_int() => "int",
+                JrgType::F32 | JrgType::F64 => "float",
+                JrgType::Str => "str",
+                JrgType::Rune => "rune",
+                JrgType::Array(..) | JrgType::Slice(_) => "larik",
+                _ => return None,
+            })
+        }
+        fn elem(t: &JrgType) -> Option<&JrgType> {
+            match t { JrgType::Array(e, _) | JrgType::Slice(e) => Some(e), _ => None }
+        }
+        let (a, b) = (gol(nilai)?, gol(anotasi)?);
+        if a == "larik" && b == "larik" {
+            let (x, y) = (elem(nilai)?, elem(anotasi)?);
+            return Self::tempat_dibuka(x, y).map(|_| JrgType::Slice(Box::new(JrgType::Any)));
+        }
+        (a != b && !(a == "int" && b == "float")).then_some(JrgType::Any)
+    }
 }

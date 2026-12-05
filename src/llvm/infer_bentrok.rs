@@ -1195,3 +1195,66 @@ fn kumpul_panggilan(e: &crate::parser::Expr, nama: &[String], keluar: &mut Vec<(
         _ => {}
     }
 }
+
+impl Codegen {
+    /// Tipe yang DITULIS ke field bernama lewat `x.f = e` / `x.f += e` di badan mana pun (fungsi dan method),
+    /// per nama field. Rantai `+` dicatat per daun yang terbaca, karena `p.xs + [1.5]` tak terbaca utuh tanpa
+    /// tahu `p`; daun teks membuat hasilnya teks. Bahan [`Codegen::tempat_dibuka`] untuk tata letak struct.
+    pub(crate) fn field_ditulis(&self) -> HashMap<String, Vec<JrgType>> {
+        use crate::parser::{AssignOp, BinaryOp, Block, Expr, Stmt};
+        fn daun(cg: &Codegen, e: &Expr, lokal: &Lokal, subst: &TypeSubst, out: &mut Vec<JrgType>) {
+            if let Some(t) = cg.tipe_ekspresi(e, lokal, subst, "") { out.push(t); return; }
+            if let Expr::Binary { op: BinaryOp::Add, lhs, rhs, .. } = e {
+                daun(cg, lhs, lokal, subst, out);
+                daun(cg, rhs, lokal, subst, out);
+            }
+        }
+        fn jelajah(cg: &Codegen, b: &Block, lokal: &mut Lokal, subst: &TypeSubst,
+                   out: &mut HashMap<String, Vec<JrgType>>) {
+            for s in &b.stmts {
+                match s {
+                    Stmt::Let(l) => if let Some(n) = super::codegen::pattern_simple_name(&l.pattern) {
+                        if let Some(t) = cg.tipe_ekspresi(&l.init, lokal, subst, "") { lokal.insert(n, t); }
+                    },
+                    Stmt::Var(v) => if let Some(t) = v.init.as_ref().and_then(|e| cg.tipe_ekspresi(e, lokal, subst, "")) {
+                        lokal.insert(v.name.clone(), t);
+                    },
+                    Stmt::Assign(a) if matches!(a.op, AssignOp::Eq | AssignOp::PlusEq) => {
+                        for (t, val) in a.targets.iter().zip(a.values.iter()) {
+                            let Expr::Field { field, .. } = t else { continue };
+                            let mut ts = Vec::new();
+                            daun(cg, val, lokal, subst, &mut ts);
+                            if ts.iter().any(|t| *t == JrgType::Str) { ts = vec![JrgType::Str]; }
+                            let e = out.entry(field.clone()).or_default();
+                            for t in ts { if !e.contains(&t) { e.push(t); } }
+                        }
+                    }
+                    Stmt::Block(bb) => jelajah(cg, bb, &mut lokal.clone(), subst, out),
+                    Stmt::While(w) => jelajah(cg, &w.body, &mut lokal.clone(), subst, out),
+                    Stmt::Loop(l) => jelajah(cg, &l.body, &mut lokal.clone(), subst, out),
+                    Stmt::For(crate::parser::ForStmt::Classic { body, .. })
+                    | Stmt::For(crate::parser::ForStmt::Range { body, .. }) => jelajah(cg, body, &mut lokal.clone(), subst, out),
+                    Stmt::If(i) => cabang(cg, i, lokal, subst, out),
+                    Stmt::Expr(e) => if let Expr::If(i) = &**e { cabang(cg, i, lokal, subst, out) },
+                    _ => {}
+                }
+            }
+            if let Some(Expr::If(i)) = b.tail.as_deref() { cabang(cg, i, lokal, subst, out) }
+        }
+        fn cabang(cg: &Codegen, i: &crate::parser::IfStmt, lokal: &Lokal, subst: &TypeSubst,
+                  out: &mut HashMap<String, Vec<JrgType>>) {
+            jelajah(cg, &i.then, &mut lokal.clone(), subst, out);
+            for (_, _, bb) in &i.else_ifs { jelajah(cg, bb, &mut lokal.clone(), subst, out); }
+            if let Some(e) = &i.else_ { jelajah(cg, e, &mut lokal.clone(), subst, out); }
+        }
+        let subst = TypeSubst::new();
+        let mut out = HashMap::new();
+        let mut fungsi: Vec<_> = self.tables.functions.values().cloned().collect();
+        for m in self.tables.impls.values() { fungsi.extend(m.values().cloned()); }
+        for f in &fungsi {
+            let FnBody::Block(b) = &*f.body else { continue };
+            jelajah(self, b, &mut Lokal::new(), &subst, &mut out);
+        }
+        out
+    }
+}

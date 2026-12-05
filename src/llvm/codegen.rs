@@ -904,6 +904,8 @@ impl Codegen {
     pub fn register_all_struct_enum_layouts(&mut self) {
         let mut structs: Vec<StructDecl> = self.tables.structs.values().cloned().collect();
         structs.sort_by(|a, b| a.name.cmp(&b.name));
+        // Field beranotasi yang ditulis golongan lain jadi bertag (acuan tidak menegakkan anotasi).
+        let ditulis = self.field_ditulis();
         for s in &structs {
             if !s.generics.params.is_empty() { continue; } // rejected lazily at first use
             // Leluhur generik (dulu ditolak di sini): parameternya tidak disebut, jadi field
@@ -923,7 +925,11 @@ impl Codegen {
                     continue;
                 }
                 match self.resolve_type_with_subst(&f.ty, &subst) {
-                    Ok(t) => fields.push((f.name.clone(), t)),
+                    Ok(t) => {
+                        let buka = ditulis.get(&f.name).into_iter().flatten()
+                            .find_map(|w| Self::tempat_dibuka(w, &t));
+                        fields.push((f.name.clone(), buka.unwrap_or(t)))
+                    }
                     Err(e) => {
                         // Konteksnya ditambahkan sebagai `catatan:`, bukan ditempelkan di DEPAN
                         // pesan: `e` bisa sudah membawa penanda `[lo:hi]`, dan menempel di depan …
