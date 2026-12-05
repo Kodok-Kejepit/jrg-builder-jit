@@ -159,6 +159,11 @@ pub fn lokal_skalar_bentrok(
         }
         for st in &b.stmts {
             match st {
+                Stmt::Let(l) => di_closure(cg, &l.init, lokal, subst, lahir, tipe),
+                Stmt::Var(v) => if let Some(i) = &v.init { di_closure(cg, i, lokal, subst, lahir, tipe) },
+                _ => {}
+            }
+            match st {
                 Stmt::Var(v) if v.ty.is_none() => {
                     if let Some(init) = &v.init {
                         let t = tipe_di_lokal(cg, init, lokal, subst, None);
@@ -227,6 +232,7 @@ pub fn lokal_skalar_bentrok(
         lahir: &mut Vec<String>, tipe: &mut HashMap<String, Vec<JrgType>>,
     ) {
         use crate::parser::{Expr, MatchBody};
+        di_closure(cg, e, lokal, subst, lahir, tipe);
         match e {
             Expr::If(i) => {
                 jelajah(cg, &i.then, lokal, subst, lahir, tipe);
@@ -241,6 +247,42 @@ pub fn lokal_skalar_bentrok(
                         MatchBody::Expr(x) => di_ekspr(cg, x, lokal, subst, lahir, tipe),
                     }
                 }
+            }
+            _ => {}
+        }
+    }
+
+    /// Badan closure (argumen panggilan, nilai `let`) yang menugasi lokal luar: `tangkap(|| { b = b[0] })`
+    /// juga pergantian jenis `b`. Nama yang dibayangi parameter atau `var` di dalamnya tidak ikut.
+    pub(crate) fn di_closure(
+        cg: &Codegen, e: &crate::parser::Expr, lokal: &Lokal, subst: &TypeSubst,
+        lahir: &[String], tipe: &mut HashMap<String, Vec<JrgType>>,
+    ) {
+        use crate::parser::Expr;
+        match e {
+            Expr::Closure { params, body, .. } => {
+                let bayang: Vec<String> = params.iter().filter_map(|p| pola_nama(&p.pattern)).collect();
+                let mut dalam_lahir: Vec<String> = lahir.iter().filter(|n| !bayang.contains(n)).cloned().collect();
+                let n_luar = dalam_lahir.len();
+                let (mut dalam_lokal, mut dalam_tipe) = (lokal.clone(), HashMap::new());
+                match &**body {
+                    Expr::Block(bb) => jelajah(cg, bb, &mut dalam_lokal, subst, &mut dalam_lahir, &mut dalam_tipe),
+                    x => di_ekspr(cg, x, &mut dalam_lokal, subst, &mut dalam_lahir, &mut dalam_tipe),
+                }
+                let baru = &dalam_lahir[n_luar..];
+                for (n, ts) in dalam_tipe {
+                    if !dalam_lahir[..n_luar].contains(&n) || baru.contains(&n) { continue; }
+                    let e = tipe.entry(n).or_default();
+                    for t in ts { if !e.contains(&t) { e.push(t); } }
+                }
+            }
+            Expr::Call { func, args, .. } => {
+                di_closure(cg, func, lokal, subst, lahir, tipe);
+                for a in args { di_closure(cg, a, lokal, subst, lahir, tipe); }
+            }
+            Expr::Method { obj, args, .. } => {
+                di_closure(cg, obj, lokal, subst, lahir, tipe);
+                for a in args { di_closure(cg, a, lokal, subst, lahir, tipe); }
             }
             _ => {}
         }
@@ -270,7 +312,11 @@ pub fn lokal_skalar_bentrok(
 pub fn dict_ditulis_jenis_lain(cg: &Codegen, b: &crate::parser::Block, subst: &TypeSubst) -> Vec<(String, JrgType)> {
     let (mut lahir, mut tulis) = (Vec::new(), Vec::new());
     tulisan_dict(b, &mut lahir, &mut tulis);
-    let lokal = Lokal::new();
+    // Tipe awal tiap lokal dikenal, supaya nilai yang ditulis boleh menyebutnya: `m[i] = m[i].push([5])`.
+    let mut lokal = Lokal::new();
+    for (n, init) in &lahir {
+        if let Some(t) = cg.tipe_ekspresi(init, &lokal, subst, "") { lokal.entry(n.clone()).or_insert(t); }
+    }
     let mut hasil: Vec<(String, JrgType)> = Vec::new();
     for (n, init) in &lahir {
         if hasil.iter().any(|(h, _)| h == n) { continue; }

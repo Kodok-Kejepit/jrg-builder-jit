@@ -632,6 +632,13 @@ impl Codegen {
                     }
                     ("filter", Some(JrgType::Array(e, _))) => Some(JrgType::Slice(e.clone())),
                     ("filter", Some(JrgType::Slice(e))) => Some(JrgType::Slice(e.clone())),
+                    // Method array yang mengembalikan array sejenis: `b = b.reverse()[0]` terbaca sebagai pergantian jenis.
+                    ("reverse" | "sort" | "sort_desc" | "unique" | "rotate" | "take" | "skip" | "shuffle",
+                     Some(JrgType::Array(e, _) | JrgType::Slice(e))) => Some(JrgType::Slice(e.clone())),
+                    ("push", Some(JrgType::Array(e, _) | JrgType::Slice(e))) if args.len() == 1 => {
+                        let x = self.tipe_ekspresi(&args[0], lokal, subst, nama_diri)?;
+                        Some(JrgType::Slice(Box::new(super::codegen_any::satukan_jenis(e, &super::codegen_any::luruh(&x)))))
+                    }
                     _ => None,
                 }
             }

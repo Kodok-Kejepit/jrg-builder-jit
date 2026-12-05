@@ -5455,6 +5455,28 @@ pub fn main() {
     wok(m([3, 4], d))
 }
 "#),
+    ("truthiness nilai bertag, bawaan HOF dan `terap` sebagai nilai, var berganti jenis di closure (fase 9)", r#"
+package main
+fn f(x) { if x { return "y" } return "n" }
+fn pakai(h, xs) { return h(xs, |x| x * 10) }
+fn tambah(a, b) { return a + b }
+fn g(h, v) { return h(...v) }
+pub fn main() {
+    for _, v in [1, "x", 0, "", 0.0, nil, [1]] { wok(f(v), v && true) }
+    wok(pakai(arr::map, [1, 2]), pakai(arr::filter, [1, 0, 2]))
+    let c = arr::count
+    wok(c([1, 2, 3], |x| x > 1))
+    let t = terap
+    wok(t(tambah, [1, 1]), terap(|x| x * 3, [7]), g(tambah, [2, 3]))
+    var b = [1, 2, 3]
+    let r = tangkap(|| { b = b.reverse()[99] })
+    var e = [1, 2, 3]
+    e = e.reverse()[0]
+    var m = [[1], [1]]
+    m[1] = m[1].push([5])
+    wok(b, e, m, r.is_err())
+}
+"#),
     ("`Ok`/`Err` di luar posisi kembali fungsi tanpa anotasi", r#"
 package main
 fn a() {

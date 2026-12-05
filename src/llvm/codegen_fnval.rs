@@ -166,7 +166,8 @@ impl Codegen {
                 default: None, lifetime: None, span });
             args.push(Expr::Ident(p, span));
         }
-        let func = if nama.contains("::") {
+        // `terap`/`terap_bernama` cuma dilayani bentuk `::nama` (bawaan bahasa), seperti gula `f(...v)` yang diturunkan parser.
+        let func = if nama.contains("::") || matches!(nama, "terap" | "terap_bernama") {
             let mut segments = vec![String::new()];
             segments.extend(nama.split("::").map(str::to_string));
             Expr::PathExpr { segments, span }
@@ -185,7 +186,11 @@ impl Codegen {
         // Aritas tidak tetap (`wok`, `eprint`): aritas tempat tujuannya, atau satu argumen (`let f = wok; f(x)`,
         // `arr::each(xs, wok)`); panggilan dengan jumlah lain ditolak seperti nilai fungsi beraritas tetap.
         let closure = self.closure_bawaan(nama, span, None).or_else(|| {
-            let k = match harap { Some(JrgType::Fn(ps, _)) => ps.len(), _ => 1 };
+            // Tanpa harapan: jumlah argumen situs pemanggilan nama yang mengikatnya (`let g = terap; g(f, [1])`).
+            let k = match harap {
+                Some(JrgType::Fn(ps, _)) => ps.len(),
+                _ => self.nama_diikat.as_ref().and_then(|n| self.tipe_argumen.get(n)).map_or(1, |ts| ts.len()),
+            };
             self.closure_bawaan(nama, span, Some(k))
         })?;
         // Harapan yang hasilnya lain dari tanda tangan bawaannya (`[len, typeof]`: elemen kedua diharap

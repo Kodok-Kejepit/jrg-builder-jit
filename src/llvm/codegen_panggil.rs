@@ -58,6 +58,13 @@ impl Codegen {
                     }
                 }
                 if let Some(r) = self.terap_statis(name, args, expected, span) { return r; }
+                // `terap(..)` ditulis langsung (bukan lewat gula `f(...v)`): jalur dinamis yang sama dengan `::terap`.
+                if name == "terap" {
+                    if let Some(r) = self.terap_sebar_dinamis(args, span) { return r; }
+                }
+                if name == "terap_bernama" {
+                    if let Some(r) = self.terap_bernama_dinamis(args, span) { return r; }
+                }
                 if let Some(g) = Self::aritas_bawaan(name, args.len(), span) { return Err(g); }
                 if let Some(r) = self.try_builtin_call(name, args, expected, span) { return r; }
                 // Nama kedua sebuah bawaan (`cetak`, `baca`, `teks`, `sleep`): tabel yang sama dengan VM.

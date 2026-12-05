@@ -136,9 +136,16 @@ impl Codegen {
     pub(crate) fn terap_sebar_dinamis(&mut self, args: &[Expr], span: Span) -> Option<Result<Val, String>> {
         let [f_e, daftar] = args else { return None };
         let f = match self.codegen_expr(f_e, None) { Ok(v) => v, Err(g) => return Some(Err(g)) };
+        // Fungsi di dalam nilai bertag (parameter tanpa anotasi, `let g = terap`): dibuka sebagai `fn(any×n) -> any`
+        // kalau panjang daftarnya pasti; daftar yang panjangnya baru diketahui saat jalan tetap ditolak.
+        let (f, v) = if f.ty == JrgType::Any {
+            let v = match self.codegen_expr(daftar, None) { Ok(v) => v, Err(g) => return Some(Err(g)) };
+            let JrgType::Array(_, n) = v.ty else { return Some(self.terap_bertag_dinamis(f, v, span)) };
+            (self.buka_fungsi_bertag(&f, n as usize), Some(v))
+        } else { (f, None) };
         let JrgType::Fn(ps, _) = f.ty.clone() else { return None };
         let k = ps.len();
-        let v = match self.codegen_expr(daftar, None) { Ok(v) => v, Err(g) => return Some(Err(g)) };
+        let v = match v { Some(v) => v, None => match self.codegen_expr(daftar, None) { Ok(v) => v, Err(g) => return Some(Err(g)) } };
         if !matches!(v.ty, JrgType::Array(..) | JrgType::Slice(_)) { return None; }
         let n = match self.panjang_koleksi(&v, span) { Ok(n) => n, Err(g) => return Some(Err(g)) };
         let ptr = self.spill_to_place(&v);
@@ -205,6 +212,35 @@ impl Codegen {
             akhir.push(x);
         }
         Some(self.panggil_val(&f, &akhir))
+    }
+
+    /// `terap(f, v)` atas fungsi bertag dan daftar yang panjangnya baru diketahui saat jalan: satu lengan per
+    /// jumlah argumen, tiap lengan memanggil `f` lewat pembuka nilai bertag (aritas salah gagal di sana).
+    fn terap_bertag_dinamis(&mut self, f: Val, v: Val, span: Span) -> Result<Val, String> {
+        use crate::parser::{MatchArm, MatchBody, Pattern};
+        const MAKS: usize = 8;
+        let v = match &v.ty {
+            JrgType::Slice(_) | JrgType::Any => v,
+            _ => return Err(Self::celah_turunan("terap", span).unwrap_or_default()),
+        };
+        let pf = self.spill_to_place(&f);
+        let fe = self.lokal_sementara(pf, f.ty.clone(), span);
+        let pv = self.spill_to_place(&v);
+        let isi = self.lokal_sementara(pv, v.ty.clone(), span);
+        let lit = |n: usize| Expr::Literal(LitKind::bulat(n as u128), span);
+        let bawaan = |n: &str, a: Vec<Expr>| Expr::Call {
+            func: Box::new(Expr::PathExpr { segments: vec![String::new(), n.to_string()], span }), args: a, span };
+        let lengan = |pola: Pattern, isi: Expr| MatchArm { patterns: vec![pola], guard: None,
+            body: MatchBody::Expr(Box::new(isi)), span };
+        let mut arms: Vec<MatchArm> = (0..=MAKS).map(|k| {
+            let a = (0..k).map(|i| Expr::Index { obj: Box::new(isi.clone()), idx: Box::new(lit(i)), span }).collect();
+            lengan(Pattern::Literal { lit: LitKind::bulat(k as u128), span }, Expr::Call { func: Box::new(fe.clone()), args: a, span })
+        }).collect();
+        let pesan = format!("spread di pemanggilan (`f(...v)`) dengan lebih dari {} argumen ke fungsi di dalam nilai \
+            bertag belum didukung backend LLVM. Interpreter dan `--vm` mendukungnya", MAKS);
+        arms.push(lengan(Pattern::Wildcard(span), bawaan("panik", vec![Expr::Literal(LitKind::Str(pesan), span)])));
+        let m = Expr::Match { scrutinee: Box::new(bawaan("len", vec![isi])), arms, span };
+        self.codegen_expr(&m, Some(&JrgType::Any))
     }
 
     /// `coerce` yang tidak melapor: pasangan tipe yang mustahil dijawab `None` (galatnya dibuang), karena situs dinamis

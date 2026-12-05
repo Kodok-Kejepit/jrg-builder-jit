@@ -319,7 +319,8 @@ impl Codegen {
                     }
                     return Err(crate::interpreter::pesan_op_unary("!", &v.ty.nama_typeof()));
                 }
-                let v = self.coerce_longgar(&v, &JrgType::Bool);
+                // Nilai bertag dibuka ketat: acuan menolak `!` atas yang bukan bool, jadi truthiness tidak berlaku di sini.
+                let v = if v.ty == JrgType::Any { self.coerce(&v, &JrgType::Bool) } else { self.coerce_longgar(&v, &JrgType::Bool) };
                 let i1 = self.to_i1(&v);
                 let r = self.fresh("not.");
                 self.emit(format!("{} = xor i1 {}, true", r, i1));

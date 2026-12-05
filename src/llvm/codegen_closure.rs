@@ -49,6 +49,10 @@ impl Codegen {
     ) -> Result<Val, String> {
         let harap_fn = match harap {
             Some(JrgType::Fn(ps, r)) if ps.len() == params.len() => Some((ps.clone(), (**r).clone())),
+            // Closure tanpa anotasi yang masuk nilai bertag: bentuknya `fn(any×n) -> any`, bentuk yang dibuka
+            // pemanggilnya (C2). Dulu `|x| x > 1` dikotak sebagai `fn(any) -> bool` lalu gagal saat dibuka.
+            Some(JrgType::Any) if params.iter().all(|p| matches!(p.ty, TypeExpr::Inferred)) =>
+                Some((vec![JrgType::Any; params.len()], JrgType::Any)),
             _ => None,
         };
         self.closure_dgn(params, body, is_move, harap_fn.map(|(p, r)| (p, Some(r))), span)

@@ -308,6 +308,11 @@ impl Codegen {
         if *target == JrgType::Bool && v.ty == JrgType::Nil {
             return Val { text: "0".to_string(), ty: JrgType::Bool };
         }
+        // Nilai bertag di kondisi (`if x`, `&&`, predikat HOF): aturan truthiness acuan dipilih dari tagnya saat jalan.
+        // Aliran nilai biasa (anotasi, parameter) tetap membuka ketat lewat `buka_terperiksa`.
+        if *target == JrgType::Bool && v.ty == JrgType::Any && self.koersi_longgar {
+            return self.kebenaran_any(v);
+        }
         if *target == JrgType::Bool && v.ty.is_int() {
             let r = self.fresh("tri.");
             self.emit(format!("{} = icmp ne {} {}, 0", r, v.ty.llvm_ty(), v.text));
@@ -1170,8 +1175,8 @@ impl Codegen {
                 let k = self.kunci_dict(idx, span)?;
                 return self.dict_baca(&d, &k, span);
             }
-            let iv = self.codegen_expr(idx, Some(&JrgType::int_bawaan()))?;
-            let iv = self.jenuh_i64(&iv);
+            // Indeks pecahan atas array bertag gagal SAAT JALAN dengan kalimat acuan, seperti array biasa.
+            let iv = self.indeks_bulat(idx, &dalam.nama_typeof(), span)?;
             let (tp, tt) = self.get_index_place(&tempat, &dalam, &iv, span)?;
             return Ok(self.load_place(&tp, &tt));
         }
