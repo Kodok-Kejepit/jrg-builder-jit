@@ -352,6 +352,12 @@ impl Codegen {
                 let close = self.intern_string(")");
                 self.str_concat(&result, &close)
             }
+            // Struct hasil `json::merge`: isinya dict bertag, urut kunci seperti struct acuan.
+            JrgType::Struct(_) if self.asal_lebih(&v.ty).is_some() => {
+                let p = self.asal_lebih(&v.ty).unwrap_or_default();
+                let d = self.isi_lebih(v);
+                self.tampilan_dict_awal(&d, &JrgType::Any, &format!("{} {{", super::generik::dasar(&p)))
+            }
             JrgType::Struct(name) => {
                 let layout = self.types.structs.get(name).cloned().ok_or_else(|| format!("struct `{}` tidak dikenal", name))?;
                 let mut sorted: Vec<(usize, String, JrgType)> = layout.fields.iter().enumerate()

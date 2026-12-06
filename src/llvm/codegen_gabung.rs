@@ -1,82 +1,295 @@
-//! `json::merge` antara struct dan dict di backend LLVM. Acuan menjawab struct yang boleh membawa field tambahan; di
-//! sini tata letak struct tetap, jadi yang ditutup cuma yang muat di struct itu, dan sisanya gagal saat jalan.
+//! `json::merge` atas struct di backend LLVM. Acuan menjawab struct yang boleh membawa field tambahan atau berjenis
+//! lain; tata letak struct di sini tetap, jadi hasilnya "struct lebih": struct sintetis yang isinya satu dict bertag.
 
 use super::codegen::{Codegen, Val};
-use super::types::JrgType;
+use super::types::{JrgType, StructLayout};
 use crate::lexer::Span;
 use crate::parser::*;
 
+/// Satu-satunya field struct lebih — nama yang tidak bisa ditulis pemakai, jadi `m.isi` tetap kunci dict biasa.
+pub(crate) const ISI_LEBIH: &str = "\u{1}isi";
+
+/// Label struct lebih untuk struct `p`: nomor label `0` tidak pernah dibagikan `ruang_tipe`, dan `bersih` membuangnya.
+pub(crate) fn nama_lebih(p: &str) -> String { format!("{}{}0", p, crate::ruang_tipe::PENANDA) }
+
+/// Kunci yang dibaca atau ditulis lewat struct lebih: `m.f` (nama tertulis) atau `m[k]` (ekspresi).
+pub(crate) enum KunciLebih<'a> { Field(&'a str), Indeks(&'a Expr) }
+
 impl Codegen {
-    /// `json::merge(d, p)` / `json::merge(p, d)` dengan `p` struct dan `d` dict: hasilnya struct `p` dengan nilai dict
-    /// yang datang SESUDAHNYA menimpa field bernama sama. Kunci dict yang bukan field, atau yang jenis nilainya beda
-    /// dengan field-nya, gagal saat jalan (acuan menjawab struct berfield tambahan atau berjenis lain).
+    /// Struct `p` asal sebuah struct lebih, kalau `t` memang struct lebih.
+    pub(crate) fn asal_lebih(&self, t: &JrgType) -> Option<String> {
+        let JrgType::Struct(n) = t else { return None };
+        let p = n.strip_suffix(&format!("{}0", crate::ruang_tipe::PENANDA))?;
+        self.types.structs.get(n)?.field_index(ISI_LEBIH)?;
+        Some(p.to_string())
+    }
+
+    pub(crate) fn tipe_lebih(&mut self, p: &str) -> JrgType {
+        let n = nama_lebih(p);
+        self.types.register_struct(StructLayout { name: n.clone(), fields: vec![(ISI_LEBIH.into(), JrgType::Dict(Box::new(JrgType::Any)))] });
+        JrgType::Struct(n)
+    }
+
+    fn bungkus_lebih(&mut self, d: &Val, p: &str) -> Val {
+        let t = self.tipe_lebih(p);
+        let r = self.fresh("lbh.");
+        self.emit(format!("{} = insertvalue {} undef, %JrgDict {}, 0", r, t.llvm_ty(), d.text));
+        Val { text: r, ty: t }
+    }
+
+    /// Dict bertag sebuah struct lebih (salinan bersama penyimpannya; pemakai yang menulis menyalin lebih dulu).
+    pub(crate) fn isi_lebih(&mut self, v: &Val) -> Val {
+        let r = self.fresh("lbi.");
+        self.emit(format!("{} = extractvalue {} {}, 0", r, v.ty.llvm_ty(), v.text));
+        Val { text: r, ty: JrgType::Dict(Box::new(JrgType::Any)) }
+    }
+
+    /// Struct, struct lebih atau dict sebagai `dict<any>`; `None` untuk yang lain.
+    fn dict_bertag_dari(&mut self, v: &Val, span: Span) -> Option<Result<Val, String>> {
+        if self.asal_lebih(&v.ty).is_some() { return Some(Ok(self.isi_lebih(v))); }
+        let any = JrgType::Dict(Box::new(JrgType::Any));
+        match &v.ty {
+            JrgType::Dict(_) | JrgType::DictCampur(_) => {
+                let d = super::codegen_any::samakan_dict(v);
+                Some(Ok(self.coerce(&d, &any)))
+            }
+            JrgType::Struct(n) => {
+                let field = self.types.structs.get(n)?.fields.clone();
+                if field.is_empty() { return Some(Ok(Val { text: "zeroinitializer".into(), ty: any })); }
+                let tempat = self.spill_to_place(v);
+                let e = self.lokal_sementara(tempat, v.ty.clone(), span);
+                let teks = |t: &str| Expr::Literal(LitKind::Str(t.to_string()), span);
+                let pasangan: Vec<Expr> = field.iter().map(|(f, _)| Expr::Array { elems: vec![teks(f),
+                    Expr::Field { obj: Box::new(e.clone()), field: f.clone(), span }], span }).collect();
+                let ex = Expr::Call { func: Box::new(Expr::PathExpr {
+                    segments: vec![String::new(), "dict".into(), "from_pairs".into()], span }),
+                    args: vec![Expr::Array { elems: pasangan, span }], span };
+                let ruang = std::mem::replace(&mut self.baca_semua_field, true);
+                let d = self.codegen_expr(&ex, None);
+                self.baca_semua_field = ruang;
+                Some(d.map(|d| { let d = super::codegen_any::samakan_dict(&d); self.coerce(&d, &any) }))
+            }
+            _ => None,
+        }
+    }
+
+    /// Struct yang hasilnya ditiru: tanpa field privat (kunci dinamis tidak bisa menegakkan privasi) dan tanpa hook
+    /// tampil (struct lebih ditampilkan sendiri).
+    fn struct_bisa_lebih(&self, p: &str) -> Result<(), String> {
+        let dasar = super::generik::dasar(p);
+        let layout = self.types.structs.get(p).ok_or_else(|| format!("struct `{}` tidak dikenal", p))?;
+        let tampil = super::modul::tampil(dasar).to_string();
+        if let Some((f, _)) = layout.fields.iter().find(|(f, _)| crate::vm::visibilitas::periksa(dasar, f, None).is_err()) {
+            return Err(format!("`json::merge` atas struct `{}` yang punya field privat (`{}`) belum bisa di backend LLVM: \
+                field hasilnya dibaca lewat kunci yang baru diketahui saat jalan, jadi privasinya tidak bisa ditegakkan — \
+                ubah dulu jadi dict, mis. `dict {{ ...p }}`", tampil, f));
+        }
+        if self.punya_hook_tampil(&JrgType::Struct(p.to_string())) {
+            return Err(format!("`json::merge` atas struct `{}` yang punya `to_string` belum bisa di backend LLVM: \
+                hasilnya bisa membawa field tambahan, dan hook-nya tidak bisa dipanggil atasnya", tampil));
+        }
+        Ok(())
+    }
+
+    /// `json::merge(a, b)` dengan sedikitnya satu struct: struct lebih berlabel struct TERAKHIR (acuan: `merge(P, Q)` adalah
+    /// `Q`), isinya `dict::merge` kedua argumen sebagai dict — yang sesudah menimpa yang sebelum.
     pub(crate) fn gabung_json_struct(&mut self, args: &[Expr], span: Span) -> Option<Result<Val, String>> {
         let mut nilai = Vec::new();
         for a in args {
             match self.codegen_expr(a, None) { Ok(v) => nilai.push(v), Err(g) => return Some(Err(g)) }
         }
-        let (s, d) = match (&nilai[0].ty, &nilai[1].ty) {
-            (JrgType::Struct(_), JrgType::Dict(_) | JrgType::DictCampur(_)) => (0, 1),
-            (JrgType::Dict(_) | JrgType::DictCampur(_), JrgType::Struct(_)) => (1, 0),
-            _ => return None,
-        };
-        let JrgType::Struct(nama) = nilai[s].ty.clone() else { return None };
-        let field = self.types.structs.get(&nama)?.fields.clone();
+        let label = |cg: &Self, v: &Val| cg.asal_lebih(&v.ty).or_else(|| match &v.ty {
+            JrgType::Struct(n) if cg.types.structs.contains_key(n) => Some(n.clone()), _ => None });
+        let p = label(self, &nilai[1]).or_else(|| label(self, &nilai[0]))?;
+        if let Err(g) = self.struct_bisa_lebih(&p) { return Some(Err(super::galat::tandai(span, g))); }
+        // Pasangan yang bukan struct/dict: kalimat aritas-tipe acuan, saat jalan sesudah kedua argumen.
+        if nilai.iter().any(|v| self.asal_lebih(&v.ty).is_none()
+            && !matches!(v.ty, JrgType::Struct(_) | JrgType::Dict(_) | JrgType::DictCampur(_))) {
+            let tipe: Vec<String> = nilai.iter().map(|v| v.ty.nama_typeof()).collect();
+            self.panik(&crate::vm::value::perjelas_pesan_native_tipe("json::merge(a, b)".to_string(), &tipe));
+            let l = self.fresh_label("lbg.");
+            self.start_block(l);
+            return Some(Ok(Val::unit()));
+        }
         let mut id = Vec::new();
         for v in &nilai {
-            let ptr = self.spill_to_place(v);
-            id.push(self.lokal_sementara(ptr, v.ty.clone(), span));
+            let d = match self.dict_bertag_dari(v, span)? { Ok(d) => d, Err(g) => return Some(Err(g)) };
+            let tempat = self.spill_to_place(&d);
+            id.push(self.lokal_sementara(tempat, d.ty, span));
         }
-        let (ps, pd) = (id[s].clone(), id[d].clone());
-        let tampil = crate::ruang_tipe::bersih(&nama).to_string();
-        let teks = |t: &str| Expr::Literal(LitKind::Str(t.to_string()), span);
-        let panggil = |jalur: &[&str], a: Vec<Expr>| Expr::Call {
-            func: Box::new(Expr::PathExpr { segments: jalur.iter().map(|s| s.to_string()).collect(), span }), args: a, span };
-        let panik = |t: String| Stmt::Expr(Box::new(panggil(&["", "panik"], vec![teks(&t)])));
-        let blok = |stmts: Vec<Stmt>| Block { stmts, tail: None, span };
-        let jika = |cond: Expr, then: Vec<Stmt>| Stmt::If(IfStmt {
-            init: None, cond: Box::new(cond), then: blok(then), else_ifs: Vec::new(), else_: None, span });
-        let ada = |f: &str| panggil(&["dict", "has"], vec![pd.clone(), teks(f)]);
-        let n = Expr::Ident(format!("$gabung_n{}", self.penerima_lapis), span);
-        let hasil = Expr::Ident(format!("$gabung{}", self.penerima_lapis), span);
-        let ikat = |e: &Expr, init: Expr| {
-            let Expr::Ident(nm, _) = e else { unreachable!() };
-            Stmt::Let(LetStmt { is_mut: true, ownership: None, pattern: Pattern::Ident { name: nm.clone(), is_mut: true, span },
-                ty: None, init: Box::new(init), lifetime: None, span })
-        };
-        let tambah = |e: &Expr| Stmt::Assign(AssignStmt {
-            targets: vec![e.clone()], op: AssignOp::PlusEq, values: vec![Expr::Literal(LitKind::bulat(1), span)], span });
-        let mut stmts = vec![ikat(&hasil, ps.clone()), ikat(&n, Expr::Literal(LitKind::bulat(0), span))];
-        for (f, _) in &field { stmts.push(jika(ada(f), vec![tambah(&n)])); }
-        let daftar: Vec<&str> = field.iter().map(|(f, _)| f.as_str()).collect();
-        let beda = Expr::Binary { op: BinaryOp::Ne, lhs: Box::new(panggil(&["", "len"], vec![pd.clone()])),
-            rhs: Box::new(n.clone()), span };
-        stmts.push(jika(beda, vec![panik(format!(
-            "`json::merge`: dict-nya membawa kunci yang bukan field struct `{}` (field-nya: {}) — di backend LLVM tata \
-             letak struct tetap, jadi field tambahan belum bisa; ubah dulu jadi dict, mis. `dict {{ ...p }}`",
-            tampil, daftar.join(", ")))]));
-        // Dict yang datang sesudah struct menimpa field-nya; yang sebelum struct ditimpa struct itu.
-        if d > s {
-            for (f, ft) in &field {
-                let baca = Expr::Index { obj: Box::new(pd.clone()), idx: Box::new(teks(f)), span };
-                let jenis = match &nilai[d].ty {
-                    JrgType::Dict(v) => Some((**v).clone()),
-                    JrgType::DictCampur(k) => k.iter().find(|(n, _)| n == f).map(|(_, t)| t.clone()),
-                    _ => None,
-                };
-                let isi = match jenis {
-                    Some(t) if t == *ft => Stmt::Assign(AssignStmt {
-                        targets: vec![Expr::Field { obj: Box::new(hasil.clone()), field: f.clone(), span }],
-                        op: AssignOp::Eq, values: vec![baca], span }),
-                    t => panik(format!(
-                        "`json::merge`: kunci `{}` di dict bernilai `{}`, sedangkan field `{}.{}` bertipe `{}` — di backend \
-                         LLVM tipe field struct tetap; ubah dulu jadi dict, mis. `dict {{ ...p }}`",
-                        f, t.map(|t| t.nama_typeof()).unwrap_or_else(|| "nilai".into()), tampil, f, ft.nama_typeof())),
-                };
-                stmts.push(jika(ada(f), vec![isi]));
+        let gabung = Expr::Call { func: Box::new(Expr::PathExpr {
+            segments: vec![String::new(), "dict".into(), "merge".into()], span }), args: id, span };
+        let d = match self.codegen_expr(&gabung, None) { Ok(d) => d, Err(g) => return Some(Err(g)) };
+        let d = super::codegen_any::samakan_dict(&d);
+        let d = self.coerce(&d, &JrgType::Dict(Box::new(JrgType::Any)));
+        // `dict::merge` menyalin pasangan dangkal: isinya disalin supaya tidak berbagi dengan argumennya.
+        let d = self.salin_dalam(&d);
+        Some(Ok(self.bungkus_lebih(&d, &p)))
+    }
+
+    /// Tempat dict isi sebuah struct lebih di `ptr`.
+    fn tempat_isi_lebih(&mut self, ptr: &str, t: &JrgType) -> String {
+        let r = self.fresh("lbt.");
+        self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 0", r, t.llvm_ty(), ptr));
+        r
+    }
+
+    /// Kunci sebagai teks: nama field tertulis, atau bentuk tampil indeksnya (acuan: `m[0]` mencari field `0`).
+    fn kunci_lebih(&mut self, k: &KunciLebih, span: Span) -> Result<Val, String> {
+        match k {
+            KunciLebih::Field(f) => Ok(self.intern_string(f)),
+            KunciLebih::Indeks(e) => self.kunci_dict(e, span),
+        }
+    }
+
+    /// `m.f` / `m[k]` dibaca atas struct lebih: nilai bertag, atau kalimat acuan yang menyebut field yang ADA saat jalan.
+    pub(crate) fn baca_lebih(&mut self, ptr: &str, t: &JrgType, k: KunciLebih, span: Span) -> Result<Val, String> {
+        let p = self.asal_lebih(t).expect("struct lebih");
+        if let KunciLebih::Field(f) = k {
+            if self.tables.find_method(&p, f).is_some() {
+                return Err(super::galat::tandai(span, crate::interpreter::galat_index::metode_tanpa_kurung(&p, f)));
             }
         }
-        let e = Expr::Block(Block { stmts, tail: Some(Box::new(hasil)), span });
-        Some(self.codegen_expr(&e, None))
+        let kv = self.kunci_lebih(&k, span)?;
+        let dp = self.tempat_isi_lebih(ptr, t);
+        let any = JrgType::Any;
+        let d = self.load_place(&dp, &JrgType::Dict(Box::new(any.clone())));
+        let (idx, data, n) = self.cari_kunci(&d, &any, &kv);
+        let ada = self.fresh("lbba.");
+        self.emit(format!("{} = icmp sge i64 {}, 0", ada, idx));
+        let (ok, hilang) = (self.fresh_label("lbbok."), self.fresh_label("lbbhilang."));
+        self.terminate_unlikely_true(&ada, &ok, &hilang);
+        self.start_block(hilang);
+        let uk = self.ukuran_pasangan(&any);
+        let tampil = super::modul::tampil(super::generik::dasar(&p)).to_string();
+        match k {
+            KunciLebih::Field(f) => self.panik_tak_punya_lebih(&data, &n, &p, f),
+            // `m[k]`: `galat_index::field_hilang`.
+            KunciLebih::Indeks(_) => {
+                self.ensure_extern("declare void @jrg_panic_field_hilang(ptr, i64, i64, ptr, i64, ptr, i64) cold nounwind noreturn",
+                                   "jrg_panic_field_hilang");
+                let nm = self.intern_string(&tampil);
+                let ((kp, kl), (np, nl)) = (self.split_str(&kv), self.split_str(&nm));
+                self.emit(format!("call void @jrg_panic_field_hilang(ptr {}, i64 {}, i64 {}, ptr {}, i64 {}, ptr {}, i64 {})",
+                                  data, n, uk, kp, kl, np, nl));
+            }
+        }
+        self.terminate("unreachable".to_string());
+        self.start_block(ok);
+        let pty = self.tipe_pasangan(&any);
+        let (slot, vp) = (self.fresh("lbbs."), self.fresh("lbbv."));
+        self.emit(format!("{} = getelementptr {}, ptr {}, i64 {}", slot, pty, data, idx));
+        self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 1", vp, pty, slot));
+        Ok(self.load_place(&vp, &any))
+    }
+
+    /// `m.q` / `m.q()`: kalimat method/field acuan (`struct P`), daftar field-nya disisipkan runtime.
+    fn panik_tak_punya_lebih(&mut self, data: &str, n: &str, p: &str, f: &str) {
+        let tampil = super::modul::tampil(super::generik::dasar(p)).to_string();
+        let calon: Vec<String> = self.tables.silsilah(super::generik::dasar(p)).iter()
+            .filter_map(|t| self.tables.impls.get(t)).flat_map(|m| m.keys().cloned()).collect();
+        let saran = crate::diag::saran_nama_terdekat(f, calon.iter().map(|s| s.as_str()));
+        let utuh = crate::interpreter::pesan_method_tak_ada(&format!("struct {}", tampil), f, "\u{0}", saran.as_deref());
+        let (a, b) = utuh.split_once('\u{0}').expect("penanda daftar");
+        self.ensure_extern("declare void @jrg_panic_field_dict(ptr, i64, i64, ptr, i64, ptr, i64) cold nounwind noreturn",
+                           "jrg_panic_field_dict");
+        let uk = self.ukuran_pasangan(&JrgType::Any);
+        let (a, b) = (self.intern_string(a), self.intern_string(b));
+        let ((ap, al), (bp, bl)) = (self.split_str(&a), self.split_str(&b));
+        self.emit(format!("call void @jrg_panic_field_dict(ptr {}, i64 {}, i64 {}, ptr {}, i64 {}, ptr {}, i64 {})",
+                          data, n, uk, ap, al, bp, bl));
+    }
+
+    /// `m.f(..)` atas struct lebih tanpa method `f` di struct asalnya: argumen dulu, lalu kalimat acuan.
+    pub(crate) fn metode_tak_ada_lebih(&mut self, ptr: &str, t: &JrgType, f: &str, args: &[Expr]) -> Result<Val, String> {
+        let p = self.asal_lebih(t).expect("struct lebih");
+        for a in args { self.codegen_expr(a, None)?; }
+        let dp = self.tempat_isi_lebih(ptr, t);
+        let d = self.load_place(&dp, &JrgType::Dict(Box::new(JrgType::Any)));
+        let (data, n) = self.bagian_dict(&d);
+        self.panik_tak_punya_lebih(&data, &n, &p, f);
+        self.terminate("unreachable".to_string());
+        let l = self.fresh_label("lbm.");
+        self.start_block(l);
+        Ok(Val::unit())
+    }
+
+    /// TEMPAT `m.f` / `m[k]` di jalur tulis: field yang tidak ada gagal (acuan: menulis tidak menambah field).
+    pub(crate) fn tempat_lebih(&mut self, ptr: &str, t: &JrgType, k: KunciLebih, antara: bool, span: Span)
+        -> Result<(String, JrgType), String>
+    {
+        let p = self.asal_lebih(t).expect("struct lebih");
+        let kv = self.kunci_lebih(&k, span)?;
+        let dp = self.tempat_isi_lebih(ptr, t);
+        let dt = JrgType::Dict(Box::new(JrgType::Any));
+        let d = self.load_place(&dp, &dt);
+        let (idx, data, n) = self.cari_kunci(&d, &JrgType::Any, &kv);
+        let ada = self.fresh("lbta.");
+        self.emit(format!("{} = icmp sge i64 {}, 0", ada, idx));
+        let (ok, hilang) = (self.fresh_label("lbtok."), self.fresh_label("lbthilang."));
+        self.terminate_unlikely_true(&ada, &ok, &hilang);
+        self.start_block(hilang);
+        // Saran ejaan dari field yang ada SAAT JALAN (field tambahan ikut), seperti acuan; kalimatnya templat dari sini.
+        let tampil = super::modul::tampil(super::generik::dasar(&p)).to_string();
+        let tanpa = crate::interpreter::galat_index::field_tak_dideklarasikan(&tampil, "\u{0}", None);
+        let dengan = crate::interpreter::galat_index::field_tak_dideklarasikan(&tampil, "\u{0}", Some("\u{2}"));
+        self.ensure_extern("declare void @jrg_panic_field_tulis(ptr, i64, i64, ptr, i64, ptr, i64, ptr, i64) cold nounwind noreturn",
+                           "jrg_panic_field_tulis");
+        let uk = self.ukuran_pasangan(&JrgType::Any);
+        let (t1, t2) = (self.intern_string(&tanpa), self.intern_string(&dengan));
+        let ((kp, kl), (ap, al), (bp, bl)) = (self.split_str(&kv), self.split_str(&t1), self.split_str(&t2));
+        self.emit(format!("call void @jrg_panic_field_tulis(ptr {}, i64 {}, i64 {}, ptr {}, i64 {}, ptr {}, i64 {}, ptr {}, i64 {})",
+                          data, n, uk, kp, kl, ap, al, bp, bl));
+        self.terminate("unreachable".to_string());
+        self.start_block(ok);
+        let tk = self.spill_to_place(&kv);
+        let kunci = self.lokal_sementara(tk, JrgType::Str, span);
+        let isi = self.lokal_sementara(dp, dt, span);
+        self.tulis_antara = antara;
+        self.get_place(&Expr::Index { obj: Box::new(isi), idx: Box::new(kunci), span })
+    }
+
+    /// Struct lebih ke tempat bertipe `p` (argumen, `self`, anotasi): field tambahan gagal saat jalan, isi tiap field
+    /// dibuka dengan pemeriksaan tagnya.
+    pub(crate) fn lebih_ke_struct(&mut self, v: &Val, p: &str) -> Val {
+        let sty = JrgType::Struct(p.to_string());
+        let layout = self.types.structs.get(p).cloned().map(|l| l.fields).unwrap_or_default();
+        let d = self.isi_lebih(v);
+        let n = self.fresh("lbn.");
+        self.emit(format!("{} = extractvalue %JrgDict {}, 1", n, d.text));
+        let lebih = self.fresh("lbnb.");
+        self.emit(format!("{} = icmp ne i64 {}, {}", lebih, n, layout.len()));
+        let (salah, ok) = (self.fresh_label("lbks."), self.fresh_label("lbkok."));
+        self.terminate_unlikely_true(&lebih, &salah, &ok);
+        self.start_block(salah);
+        let tampil = super::modul::tampil(super::generik::dasar(p)).to_string();
+        let nama: Vec<&str> = layout.iter().map(|(f, _)| f.as_str()).collect();
+        self.panik(&format!("struct `{0}` dari `json::merge` membawa field selain milik `{0}` (field-nya: {1}) — di backend \
+            LLVM tata letak struct tetap, jadi ia tidak bisa masuk tempat bertipe `{0}`; baca field-nya lewat `m.f`/`m[\"f\"]`, \
+            atau ubah dulu jadi dict, mis. `dict {{ ...p }}`", tampil, nama.join(", ")));
+        self.start_block(ok);
+        let tempat = self.spill_to_place(v);
+        let mut kini = "undef".to_string();
+        for (i, (f, ft)) in layout.iter().enumerate() {
+            let sp = Span { lo: crate::lexer::BytePos(0), hi: crate::lexer::BytePos(0), file_id: 0 };
+            let x = match self.baca_lebih(&tempat, &v.ty, KunciLebih::Field(f), sp) {
+                Ok(x) => x,
+                Err(g) => { self.panik(&g); let l = self.fresh_label("lbkx."); self.start_block(l); Val { text: "zeroinitializer".into(), ty: JrgType::Any } }
+            };
+            let x = self.coerce(&x, &ft.tanpa_kotak());
+            let x = if let JrgType::Kotak(t) = ft { self.kotakkan_nilai(t, &x) } else { x };
+            let r = self.fresh("lbk.");
+            self.emit(format!("{} = insertvalue {} {}, {} {}, {}", r, sty.llvm_ty(), kini, ft.llvm_ty(), x.text, i));
+            kini = r;
+        }
+        if layout.is_empty() { kini = "zeroinitializer".into(); }
+        Val { text: kini, ty: sty }
+    }
+
+    /// Struct `p` ke tempat struct lebih (`var m = json::merge(..)` lalu `m = P { .. }`).
+    pub(crate) fn struct_ke_lebih(&mut self, v: &Val, p: &str) -> Option<Val> {
+        let sp = Span { lo: crate::lexer::BytePos(0), hi: crate::lexer::BytePos(0), file_id: 0 };
+        let d = self.dict_bertag_dari(v, sp)?.ok()?;
+        Some(self.bungkus_lebih(&d, p))
     }
 }

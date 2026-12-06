@@ -158,11 +158,14 @@ impl Codegen {
         let bertag = |t: &JrgType| matches!(t, JrgType::Any);
         match e {
             Expr::Index { obj, .. } => match self.peek_expr_type(obj) {
+                // Struct hasil `json::merge`: tiap field-nya nilai bertag di dict isinya.
+                Some(t) if self.asal_lebih(&t).is_some() => true,
                 Some(JrgType::DictCampur(_)) => true,
                 Some(JrgType::Dict(v) | JrgType::Slice(v) | JrgType::Array(v, _)) => bertag(&v),
                 _ => false,
             },
             Expr::Field { obj, field, .. } => match self.peek_expr_type(obj) {
+                Some(t) if self.asal_lebih(&t).is_some() => field != super::codegen_gabung::ISI_LEBIH,
                 Some(JrgType::DictCampur(_)) => true,
                 Some(JrgType::Dict(v)) => bertag(&v),
                 Some(JrgType::Struct(n)) => self.types.structs.get(&n)

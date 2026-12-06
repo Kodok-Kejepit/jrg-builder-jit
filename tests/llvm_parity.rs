@@ -918,13 +918,11 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
     // AGI-20261120-06 (#1083): `?` dulu menulis bit `Err` bertipe lain ke tempat `Err` kembalian (SIGSEGV).
     ("? meneruskan Err berjenis lain", "package main\nfn a() -> Result<int, int> { return Err(42) }\nfn b() -> Result<int, string> { let v = a()?\n return Ok(v) }\npub fn main() { wok(b()) }",
      "meneruskan `Err` bertipe `int`, sedangkan fungsi ini mengembalikan `Err` bertipe `string`"), // CELAH: sisi `Err` kembalian bertipe tetap
-    // `json::merge` struct+dict yang tidak muat di tata letak struct-nya (acuan: struct berfield tambahan/berjenis lain).
-    ("json::merge membawa kunci yang bukan field",
-     "package main\nstruct P { pub x: int, pub y: int }\npub fn main() { wok(json::merge(dict { z: 2 }, P { x: 1, y: 0 })) }",
-     "dict-nya membawa kunci yang bukan field struct `P` (field-nya: x, y)"), // CELAH: 655, sesudah fase 9
-    ("json::merge mengganti jenis field",
-     "package main\nstruct P { pub x: int, pub y: int }\npub fn main() { wok(json::merge(P { x: 1, y: 0 }, dict { y: \"t\" })) }",
-     "kunci `y` di dict bernilai `string`, sedangkan field `P.y` bertipe `int`"), // CELAH: 655, sesudah fase 9
+    // 655: hasil `json::merge` atas struct adalah struct lebih (dict bertag berlabel `P`); yang membawa field tambahan
+    // tidak bisa masuk tempat bertipe `P` (parameter, `self`), acuan menjawab.
+    ("json::merge berfield tambahan ke tempat bertipe struct",
+     "package main\nstruct P { pub x: int, pub y: int }\nfn f(p: P) -> int { p.x }\npub fn main() { wok(f(json::merge(dict { z: 2 }, P { x: 1, y: 0 }))) }",
+     "membawa field selain milik `P`"), // CELAH: tata letak struct tetap, field tambahan cuma hidup di struct lebih
     // Fase KEPUTUSAN-1: dulu literalnya diam-diam jadi `2.0` (dua mesin lain menyimpan `2`).
     ("literal bulat di let beranotasi float",
      "package main\npub fn main() { let x: float = 7\n wok(x / 2) }",

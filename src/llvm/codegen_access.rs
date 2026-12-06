@@ -106,6 +106,13 @@ impl Codegen {
         if let (JrgType::DictCampur(_), JrgType::Dict(e)) = (&v.ty, target) {
             if **e == JrgType::Any { return Val { text: v.text.clone(), ty: target.clone() }; }
         }
+        // Struct hasil `json::merge` lawan struct asalnya: field demi field, diperiksa saat jalan.
+        if let Some(p) = self.asal_lebih(&v.ty) {
+            if *target == JrgType::Struct(p.clone()) { return self.lebih_ke_struct(v, &p); }
+        }
+        if let (Some(p), JrgType::Struct(_)) = (self.asal_lebih(target), &v.ty) {
+            if let Some(r) = self.struct_ke_lebih(v, &p) { return r; }
+        }
         // Instans struct generik ke instans lain dari struct yang sama (`Adegan<Menu>` ke
         // `Adegan<campur>`): field demi field.
         if let (JrgType::Struct(a), JrgType::Struct(b)) = (&v.ty, target) {
@@ -481,6 +488,10 @@ impl Codegen {
                     self.tulis_antara = antara;
                     return self.get_place(&kunci);
                 }
+                // Struct hasil `json::merge`: field-nya kunci di dict isinya.
+                if field != super::codegen_gabung::ISI_LEBIH && self.asal_lebih(&oty).is_some() {
+                    return self.tempat_lebih(&optr, &oty, super::codegen_gabung::KunciLebih::Field(field), antara, *span);
+                }
                 self.get_field_place(&optr, &oty, field, *span)
             }
             Expr::Index { obj, idx, span } => {
@@ -512,6 +523,9 @@ impl Codegen {
                 // diambil dari AST, bukan dari teks operand IR.
                 if let JrgType::Tuple(_) = &oty {
                     return self.tempat_elemen_tuple(&optr, &oty, idx, *span);
+                }
+                if self.asal_lebih(&oty).is_some() {
+                    return self.tempat_lebih(&optr, &oty, super::codegen_gabung::KunciLebih::Indeks(idx), antara, *span);
                 }
                 // `p["x"] = v` atas struct adalah `p.x = v`.
                 if let JrgType::Struct(_) = &oty {
@@ -1016,6 +1030,9 @@ impl Codegen {
                  menirunya\nbantuan: ambil hasilnya lewat `{}`", field,
                 if *tugas { "Task" } else { "Future" }, if *tugas { "task::join(t)" } else { "future::await(f)" })));
         }
+        if field != super::codegen_gabung::ISI_LEBIH && self.asal_lebih(&oty).is_some() {
+            return self.baca_lebih(&ptr, &oty, super::codegen_gabung::KunciLebih::Field(field), span);
+        }
         // Field yang tidak ada, di jalur BACA: kalimat method/field acuan (jalur tulis punya kalimatnya sendiri).
         if let JrgType::Struct(n) = &oty {
             let tak_ada = self.types.structs.get(n).is_some_and(|l| l.field_index(field).is_none());
@@ -1127,6 +1144,9 @@ impl Codegen {
             let v = self.codegen_expr(obj, None)?;
             (self.spill_to_place(&v), v.ty)
         } else { self.get_place(obj)? };
+        if self.asal_lebih(&oty).is_some() {
+            return self.baca_lebih(&ptr, &oty, super::codegen_gabung::KunciLebih::Indeks(idx), span);
+        }
         // Dict: kuncinya string, dan hasilnya nilai — bukan alamat, karena
         // pasangannya dicari saat jalan.
         if let JrgType::Dict(_) = &oty {

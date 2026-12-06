@@ -369,6 +369,14 @@ impl Codegen {
         let Some(layout) = self.types.structs.get(nama) else { return e.clone() };
         let teks = |t: &str| Expr::Literal(LitKind::Str(t.to_string()), span);
         let pasang = |k: Expr, v: Expr| Expr::Array { elems: vec![k, v], span };
+        // Struct hasil `json::merge`: penanda nama struct asalnya, lalu seluruh isi dict-nya (field tambahan ikut).
+        if let Some(p) = self.asal_lebih(ty) {
+            let tanda = Expr::Call { func: Box::new(Expr::PathExpr { segments: vec![String::new(), "dict".into(), "from_pairs".into()], span }),
+                args: vec![Expr::Array { elems: vec![pasang(teks(TANDA_STRUCT), teks(&crate::ruang_tipe::bersih(super::generik::dasar(&p))))], span }], span };
+            let isi = Expr::Field { obj: Box::new(e.clone()), field: super::codegen_gabung::ISI_LEBIH.into(), span };
+            return Expr::Call { func: Box::new(Expr::PathExpr { segments: vec![String::new(), "dict".into(), "merge".into()], span }),
+                args: vec![tanda, isi], span };
+        }
         let mut isi = vec![pasang(teks(TANDA_STRUCT), teks(&crate::ruang_tipe::bersih(super::generik::dasar(nama))))];
         // `field:Pemilik` — pemiliknya struct yang mendeklarasikannya (bisa leluhur), untuk kalimat jembatan mini.
         let privat: Vec<String> = layout.fields.iter().filter_map(|(f, _)|
@@ -561,6 +569,7 @@ impl Codegen {
                 let field = |f: String| Expr::Field { obj: Box::new(e.clone()), field: f, span: nol };
                 let ex = match &t {
                     JrgType::Tuple(ts) => Some(Expr::Array { elems: (0..ts.len()).map(|i| field(i.to_string())).collect(), span: nol }),
+                    _ if self.asal_lebih(&t).is_some() => Some(field(super::codegen_gabung::ISI_LEBIH.into())),
                     _ => {
                         let nama = if let JrgType::Struct(n) = &t { n.clone() } else { String::new() };
                         let fs: Vec<String> = self.types.structs.get(&nama).map(|l| l.fields.iter().map(|(f, _)| f.clone()).collect()).unwrap_or_default();

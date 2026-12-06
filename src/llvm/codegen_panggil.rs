@@ -356,8 +356,7 @@ impl Codegen {
                 let isi = self.lokal_sementara(ptr, v.ty, span);
                 if let Some(kunci) = kunci { return self.call_named_function(&kunci, &[isi], expected, span); }
             }
-            // Acuan menjawab STRUCT yang boleh membawa field tambahan dari dict; tata letak struct di sini
-            // tetap, jadi ditolak di situs panggil pemakai, bukan dari dalam lapis dengan tipe yang salah.
+            // Acuan menjawab STRUCT yang boleh membawa field tambahan dari dict: di sini struct lebih (`codegen_gabung`).
             if ns == "json" && item == "merge" && args.len() == 2 {
                 for a in args {
                     let n = match (a, self.peek_expr_type(a)) {
@@ -366,12 +365,8 @@ impl Codegen {
                             if nt.package.is_none() && self.tables.structs.contains_key(&nt.name) => Some(nt.name.clone()),
                         _ => None,
                     };
-                    if let Some(n) = n {
+                    if n.is_some() {
                         if let Some(r) = self.gabung_json_struct(args, span) { return r; }
-                        return Err(crate::llvm::galat::tandai(span, format!(
-                            "`json::merge` atas struct `{0}` belum bisa di backend LLVM: hasilnya struct `{0}` yang bisa \
-                             membawa field tambahan, dan tata letak struct di sini tetap — ubah dulu jadi dict, \
-                             mis. `dict {{ ...p }}`", crate::ruang_tipe::bersih(&n))));
                     }
                 }
             }
@@ -1054,6 +1049,15 @@ impl Codegen {
             self.emit(format!("store {} {}, ptr {}", oty.llvm_ty(), salinan.text, slot));
             (slot, oty)
         } else { (optr, oty) };
+        // Struct hasil `json::merge`: method-nya milik struct asalnya, `self` diubah ke sana (field tambahan gagal).
+        if let Some(p) = self.asal_lebih(&oty) {
+            if self.tables.find_method(&p, method).is_none() { return self.metode_tak_ada_lebih(&optr, &oty, method, args); }
+            let v = self.load_place(&optr, &oty);
+            let s = self.lebih_ke_struct(&v, &p);
+            let tempat = self.spill_to_place(&s);
+            let penerima = self.lokal_sementara(tempat, s.ty, span);
+            return self.codegen_method(&penerima, method, args, _expected, span);
+        }
         // Pegangan `Canvas::`: method-nya milik `canvas::layan` di runtime (`codegen_kanvas`).
         if oty == self.tipe_kanvas() {
             let penerima = self.load_place(&optr, &oty);

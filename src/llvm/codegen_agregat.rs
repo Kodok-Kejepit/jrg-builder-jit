@@ -461,6 +461,8 @@ impl Codegen {
         // Basis struct: field-nya (yang privat juga, seperti acuan) jadi pasangan di DEPAN field
         // tertulis, yang menang; basisnya dievaluasi dulu.
         let v = self.codegen_expr(basis, None)?;
+        // Struct hasil `json::merge`: basisnya dict isinya, field tambahan ikut.
+        let v = if self.asal_lebih(&v.ty).is_some() { self.isi_lebih(&v) } else { v };
         let tempat = self.spill_to_place(&v);
         if let JrgType::Struct(n) = v.ty.clone() {
             let layout = self.types.structs.get(&n).cloned().ok_or("struct hilang")?;

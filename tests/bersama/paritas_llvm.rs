@@ -167,6 +167,37 @@ pub fn main() {
     wok(json::merge(P { x: 1, y: 0 }, dict {}))
 }
 "#),
+    // 655: struct dari `json::merge` membawa field tambahan dan berganti jenis — di LLVM struct lebih (dict bertag
+    // berlabel struct-nya); tulis, baca lewat kunci variabel, salinan, `json::`, method bila muat, `dict { ...m }`.
+    ("json::merge struct berfield tambahan", r#"package main
+struct P { pub x: int, pub y: int }
+struct Q { pub w: string }
+impl P { pub fn jum(self) -> int { self.x + self.y } }
+fn f(p: P) -> int { p.x * 10 }
+pub fn main() {
+    var d = dict::new()
+    for i in 0..30 { d = dict::set(d, «k${i}», i) }
+    let m = json::merge(d, P { x: 1, y: 2 })
+    var t = 0
+    for i in 0..30 { t = t + m[«k${i}»] }
+    wok(typeof(m), len(json::keys(m)), t, m.x, m.y)
+    var e = json::merge(dict { z: 2, a: [1, 2] }, P { x: 1, y: 0 })
+    e.x = "s"
+    e.z = 9
+    e["y"] = e["y"] + 5
+    e["a"][0] = 7
+    var k = e
+    k.z = 100
+    wok(e, [e, k], typeof([e][0]), e.z, k.z, str(e))
+    let n = json::merge(dict { y: 7 }, P { x: 1, y: 3 })
+    wok(n.jum(), f(n), n == n, n.x + n.y)
+    let c = json::merge(P { x: 1, y: 0 }, dict { y: 5 })
+    wok(c, f(c), json::merge(c, dict { w: 1 }), typeof(json::merge(c, P { x: 9, y: 9 })))
+    wok(json::merge(P { x: 1, y: 2 }, Q { w: "a" }), typeof(json::merge(Q { w: "a" }, P { x: 1, y: 2 })))
+    wok(json::get(e, "z"), json::has(e, "q"), json::keys(e), json::values(c), json::stringify(e))
+    wok(dict { ...e }, dict { b: 1, ...c }, d["k3"])
+}
+"#),
     // K5 (2026-11-18): nilai fungsi yang baru diketahui saat jalan — urutan argumen bernama dari nama parameter
     // fungsi DI BALIK nilainya, juga sesudah `var` ditugasi closure lain bernama parameter lain.
     ("argumen bernama dan spread ke nilai fungsi dari var dan parameter", r#"package main

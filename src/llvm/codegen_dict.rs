@@ -386,7 +386,7 @@ impl Codegen {
     }
 
     /// Cari kunci; kembalikan (indeks, penunjuk pasangan, panjang, ptr buf).
-    fn cari_kunci(&mut self, d: &Val, vty: &JrgType, k: &Val) -> (String, String, String) {
+    pub(crate) fn cari_kunci(&mut self, d: &Val, vty: &JrgType, k: &Val) -> (String, String, String) {
         self.ensure_extern(
             "declare i64 @jrg_dict_find(ptr, i64, i64, ptr, i64)", "jrg_dict_find");
         let (p, n) = self.bagian_dict_mentah(d);
@@ -793,11 +793,16 @@ impl Codegen {
 impl Codegen {
     /// `dict {a: 1, b: 2}` — sama persis dengan yang dicetak interpreter dan VM.
     pub fn tampilan_dict(&mut self, d: &Val, vty: &JrgType) -> Result<Val, String> {
+        self.tampilan_dict_awal(d, vty, "dict {")
+    }
+
+    /// Sama, dengan pembuka lain (`P {` untuk struct hasil `json::merge`).
+    pub(crate) fn tampilan_dict_awal(&mut self, d: &Val, vty: &JrgType, pembuka: &str) -> Result<Val, String> {
         let (data, n) = self.bagian_dict(d);
         let pty = self.tipe_pasangan(vty);
 
         let acc = self.alloca_raw("ddacc.", "%JrgStr", Some(8));
-        let awal = self.intern_string("dict {");
+        let awal = self.intern_string(pembuka);
         self.emit(format!("store %JrgStr {}, ptr {}", awal.text, acc));
         let sep = self.alloca_raw("ddsep.", "%JrgStr", Some(8));
         let kosong = self.intern_string("");

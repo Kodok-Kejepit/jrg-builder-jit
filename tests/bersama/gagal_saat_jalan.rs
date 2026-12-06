@@ -1320,4 +1320,17 @@ pub fn main() {
     ("cast bulat negatif bertag ke pointer",
      "package main\npub fn main() {\n    let xs = [1, -1, \"t\"]\n    wok(\"sebelum\")\n    wok(xs[1] as *mut u8)\n}\n",
      "sebelum", "angka negatif tidak punya padanan"),
+    // 655: field struct dari `json::merge` diketahui saat jalan — daftar dan saran ejaannya ikut field tambahan.
+    ("field tak ada dibaca atas struct dari json::merge",
+     "package main\nstruct P { pub x: int, pub y: int }\nimpl P { pub fn jum(self) -> int { self.x + self.y } }\npub fn main() {\n    let k = \"w\"\n    var m = json::merge(dict { z: 2 }, P { x: 1, y: 0 })\n    wok(\"sebelum\")\n    wok(m.q)\n}\n",
+     "sebelum", "tidak punya method atau field bernama `q` (kalau maksudnya field/key, yang ada: x, y, z)"),
+    ("field tak ada dibaca lewat kunci variabel atas struct dari json::merge",
+     "package main\nstruct P { pub x: int, pub y: int }\nimpl P { pub fn jum(self) -> int { self.x + self.y } }\npub fn main() {\n    let k = \"w\"\n    var m = json::merge(dict { z: 2 }, P { x: 1, y: 0 })\n    wok(\"sebelum\")\n    wok(m[k])\n}\n",
+     "sebelum", "field `w` tidak ditemukan di struct `P` — field yang ada: x, y, z"),
+    ("field tak ada ditulis lewat kunci variabel atas struct dari json::merge",
+     "package main\nstruct P { pub x: int, pub y: int }\nimpl P { pub fn jum(self) -> int { self.x + self.y } }\npub fn main() {\n    let k = \"w\"\n    var m = json::merge(dict { z: 2 }, P { x: 1, y: 0 })\n    wok(\"sebelum\")\n    m[k] = 7\n}\n",
+     "sebelum", "struct `P` tidak punya field `w` — maksudnya `x`?"),
+    ("method tak ada atas struct dari json::merge",
+     "package main\nstruct P { pub x: int, pub y: int }\nimpl P { pub fn jum(self) -> int { self.x + self.y } }\npub fn main() {\n    let k = \"w\"\n    var m = json::merge(dict { z: 2 }, P { x: 1, y: 0 })\n    wok(\"sebelum\")\n    wok(m.jm())\n}\n",
+     "sebelum", "(kalau maksudnya field/key, yang ada: x, y, z) — maksudnya `jum`?"),
 ];
