@@ -5531,6 +5531,61 @@ pub fn main() {
     wok(K { p: 8 as *const int, n: 1 })
 }
 "#),
+    ("sebar dari parameter: field default basis berjenis lain jadi bertag di sasaran (fase 9)", r#"
+package main
+struct A { pub x: int, pub y: string }
+struct B { pub x: int, pub y: int = 9 }
+struct C { pub y: float }
+fn buat(b: B) -> A { return A { x: 5, ...b } }
+fn buat2(c: C) = A { x: 7, ...c }
+pub fn main() {
+    let a = buat(B { x: 1 })
+    wok(a.y, typeof(a.y))
+    let c = buat2(C { y: 1.5 })
+    wok(c.y, typeof(c.y), A { x: 1, y: "s" }.y)
+}
+"#),
+    ("cast nilai bertag ke pointer mentah dipilih dari tagnya (fase 9)", r#"
+package main
+pub fn main() {
+    let xs = [0, 4096, nil, 5 as *const int]
+    for _, x in xs {
+        let p = x as *const int
+        wok(p, typeof(p), p == nil)
+    }
+}
+"#),
+    ("sebar dict berjenis lain ke field struct (fase 9, dulu BELUM_DIDUKUNG_LLVM)", r#"
+package main
+struct P { pub a: int, pub b: int = 2 }
+pub fn main() {
+    let d = {"a": "x"}
+    wok(P { ...d })
+    let e = {"a": 1, "b": "t"}
+    let q = P { ...e }
+    wok(q, typeof(q.b))
+}
+"#),
+    ("dict campur: kunci yang ditimpa jenis lain dibaca lewat indeks, field dan variabel (fase 9, dulu BELUM_DIDUKUNG_LLVM)", r#"
+package main
+pub fn main() {
+    var d = {"a": 1, "b": "teks"}
+    d["a"] = "rahasia"
+    wok(d["a"], d.b)
+    var g = {"a": "hello", "b": 1}
+    g.a = [65, 66]
+    wok(g.a, g["b"] + 1)
+    var e = {"a": 1, "b": "x"}
+    let k = "b"
+    e[k] = 3
+    e = dict::set(e, "a", 2.5)
+    wok(e, e["b"], e.a)
+    var h = {"a": 1, "b": "teks"}
+    h["a"] = 5
+    let n: int = h["a"]
+    wok(n + 1, h)
+}
+"#),
     ("`Ok`/`Err` di luar posisi kembali fungsi tanpa anotasi", r#"
 package main
 fn a() {

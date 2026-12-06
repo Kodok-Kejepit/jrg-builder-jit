@@ -3410,8 +3410,6 @@ pub(crate) static TABEL: &[(&str, &str)] = &[
      "the `**` operator does not apply to the type `{}`"),
     ("perbandingan `{}` tidak didukung untuk tipe `{}`",
      "the comparison `{}` is not supported for the type `{}`"),
-    ("cast nilai bertag ke tipe pointer belum didukung backend LLVM — jalankan tanpa `--emit-llvm`",
-     "casting a tagged value to a pointer type is not supported by the LLVM backend yet — run without `--emit-llvm`"),
     ("cast dari `{}` ke `{}` tidak didukung",
      "a cast from `{}` to `{}` is not supported"),
     ("literal `{}` tidak muat di bilangan bulat 64 bit bertanda backend LLVM ({} sampai {}; dua mesin lain menyimpan `int` 128 bit) — jalankan tanpa `--emit-llvm`, atau pakai float",

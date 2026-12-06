@@ -1313,4 +1313,11 @@ pub fn main() {
      "package main\nfn foo() -> int { return 99 }\npub fn main() {\n    let foo = 123\n    wok(\"sebelum\")\n    wok(foo())\n}\n",
      "sebelum",
      "bukan fungsi"),
+    // Fase 9: cast nilai bertag ke pointer dipilih dari tagnya saat jalan — dulu ditolak LLVM saat kompilasi.
+    ("cast pecahan bertag ke pointer",
+     "package main\npub fn main() {\n    let xs = [1, 2.5]\n    wok(\"sebelum\")\n    wok(xs[1] as *const int)\n}\n",
+     "sebelum", "`float` tidak bisa jadi `pointer`"),
+    ("cast bulat negatif bertag ke pointer",
+     "package main\npub fn main() {\n    let xs = [1, -1, \"t\"]\n    wok(\"sebelum\")\n    wok(xs[1] as *mut u8)\n}\n",
+     "sebelum", "angka negatif tidak punya padanan"),
 ];

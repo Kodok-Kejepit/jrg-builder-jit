@@ -747,17 +747,28 @@ impl Codegen {
         let v = self.codegen_expr(e, petunjuk.as_ref())?;
         match &v.ty {
             JrgType::Alamat | JrgType::Nil | JrgType::Never => return Ok(v),
-            JrgType::Any => return Err(super::galat::tandai(span,
-                "cast nilai bertag ke tipe pointer belum didukung backend LLVM — jalankan tanpa `--emit-llvm`")),
+            // Bertag: dibuka menurut tagnya saat jalan, tiap golongan lewat aturan yang sama di bawah.
+            JrgType::Any => return self.per_tag(&v, &JrgType::Any, span, true, |cg, isi| match &isi.ty {
+                JrgType::Alamat | JrgType::Nil => cg.kotak_any(isi, span),
+                t if t.is_int() => cg.alamat_dari_bulat(isi, span),
+                t => { let pesan = k::pesan_tak_bisa_jadi(&t.nama_typeof(), "pointer"); Ok(cg.gagal_pasti(&pesan, &JrgType::Any)) }
+            }, |nama| k::pesan_tak_bisa_jadi(nama, "pointer")),
             t if t.is_int() => {}
             t => return Ok(self.gagal_pasti(&k::pesan_tak_bisa_jadi(&t.nama_typeof(), "pointer"), &JrgType::Nil)),
         }
-        let s = Sasaran::Bulat { nama: "pointer", lebar: Lebar::U64, repr: JrgType::U64 };
-        let n = self.cast_eksplisit(&v, &s, span)?;
         if petunjuk.is_some() {
+            let s = Sasaran::Bulat { nama: "pointer", lebar: Lebar::U64, repr: JrgType::U64 };
+            let n = self.cast_eksplisit(&v, &s, span)?;
             return Ok(if tipe_cast_alamat(e, None) == JrgType::Nil { Val { text: "zeroinitializer".into(), ty: JrgType::Nil } }
                       else { Val { text: n.text, ty: JrgType::Alamat } });
         }
+        self.alamat_dari_bulat(&v, span)
+    }
+
+    /// Bulat jadi pointer mentah bertag: 0 jadi `nil`, lainnya alamat; negatif dan di atas `u64` ditolak.
+    fn alamat_dari_bulat(&mut self, v: &Val, span: Span) -> Result<Val, String> {
+        let s = Sasaran::Bulat { nama: "pointer", lebar: Lebar::U64, repr: JrgType::U64 };
+        let n = self.cast_eksplisit(v, &s, span)?;
         let kosong = self.kotak_any(&Val { text: "zeroinitializer".into(), ty: JrgType::Nil }, span)?;
         let isi = self.kotak_any(&Val { text: n.text.clone(), ty: JrgType::Alamat }, span)?;
         let nol = self.fresh("alnol.");
