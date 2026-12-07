@@ -301,6 +301,11 @@ impl Codegen {
             // memang tidak menghasilkan apa-apa (`|x| wok(x)`).
             if !self.galat_duga.contains_key(&nama) { return Ok(JrgType::Unit); }
         }
+        // Literal yang tidak muat 64 bit ditolak di posisi mana pun: itu sebabnya, bukan closure-nya.
+        if let Some(g) = self.galat_duga.get(&nama) {
+            let m = super::galat::GalatLlvm::dari_pesan(g).msg;
+            if m.starts_with("literal `") && m.contains("tidak muat di bilangan bulat 64 bit") { return Err(g.clone()); }
+        }
         // Yang menghentikan penduga ikut disebut: tanpa itu pemakai cuma tahu "tidak bisa".
         let sebab = self.galat_duga.get(&nama).map(|g| {
             let g = super::galat::GalatLlvm::dari_pesan(g).msg;

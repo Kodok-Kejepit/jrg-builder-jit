@@ -111,8 +111,11 @@ impl Codegen {
         // Posisi kembali cuma diteruskan ke cabang (`if`/`match`/ternary/blok) dan konstruktor `Ok`/`Err`.
         let kembali = self.di_kembali;
         if kembali && !meneruskan_kembali(expr) { self.di_kembali = false; }
+        // Panggilan di posisi kembali tidak dicatat di `jrg_rekursi`: tulisan sesudahnya menghalangi eliminasi tail call.
+        let ekor = if kembali && matches!(expr, Expr::Call { .. }) { Some(self.span_ekor.replace(expr.span())) } else { None };
         let hasil = self.codegen_expr_dalam(expr, expected)
             .map_err(|e| crate::llvm::galat::beri_span_bila_kosong(e, expr.span()));
+        if let Some(l) = ekor { self.span_ekor = l; }
         self.di_kembali = kembali;
         self.pulih_span(lama);
         hasil

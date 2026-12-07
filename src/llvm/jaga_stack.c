@@ -1,22 +1,13 @@
 // jaga_stack.c — penjaga stack untuk biner hasil `--emit-llvm`. Nol biaya per panggilan:
 // stack yang habis ditangkap SEKALI lewat sinyal di stack cadangan, lalu dilaporkan.
-// Kalimatnya di luar `#if`: WebAssembly (`korutin_wasm.c`, tanpa sinyal) melaporkan stack habis dengan kalimat yang sama.
-#if defined(__unix__) || defined(__APPLE__) || defined(__wasi__)
-static const char JRG_PESAN_STACK[] =
-    "rekursi terlalu dalam — stack program habis sebelum rekursinya berhenti.\n"
-    "  bantuan: pastikan ada kondisi berhenti (base case) yang PASTI tercapai, "
-    "dan tiap panggilan rekursif bergerak mendekatinya\n"
-    "  catatan: kalau memang butuh kedalaman sebesar ini, ubah jadi perulangan "
-    "(`while`/`for`), atau perbesar stack (`ulimit -s`)";
-#endif
-
+// Kalimatnya di runtime (`jrg_panic_stack_habis`): WebAssembly dan `--bebas` melapor lewat pintu yang sama.
 #if defined(__unix__) || defined(__APPLE__)
 #include <signal.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/resource.h>
 
-void jrg_panic(const unsigned char *ptr, int64_t len);
+void jrg_panic_stack_habis(void);
 void jrg_tunda_buang(void);
 int jrg_ko_di_stack(uintptr_t alamat);
 int jrg_ko_selamatkan(void (*fn)(void));
@@ -24,10 +15,8 @@ int jrg_ko_selamatkan(void (*fn)(void));
 static char jrg_stack_cadangan[64 * 1024];
 static uintptr_t jrg_stack_atas, jrg_stack_bawah;
 
-static void jrg_lapor_stack(void) {
-    jrg_situs = 0;  // stack habis di pembuka fungsi: situs panggilan terakhir bukan tempatnya
-    jrg_panic((const unsigned char *)JRG_PESAN_STACK, (int64_t)(sizeof JRG_PESAN_STACK - 1));
-}
+// Situs panggilan runtime terakhir bukan tempatnya; yang disebut cuma panggilan rekursif yang masih hidup.
+static void jrg_lapor_stack(void) { jrg_panic_stack_habis(); }
 
 #if defined(JRG_BEBAS)
 // Kernel `--bebas`: penangan page fault (`libc_mini.c`) melapor dari stack IST-nya, tanpa sinyal.
@@ -43,8 +32,7 @@ static void jrg_tangani_stack(int sinyal, siginfo_t *info, void *konteks) {
         // penyelamatnya pun habis, laporkan dari sini tanpa menjalankan sisanya.
         jrg_ko_selamatkan(jrg_lapor_stack);
         jrg_tunda_buang();
-        jrg_situs = 0;
-        jrg_panic((const unsigned char *)JRG_PESAN_STACK, (int64_t)(sizeof JRG_PESAN_STACK - 1));
+        jrg_panic_stack_habis();
     }
     // Selain itu bukan urusan penjaga ini: kembalikan perilaku bawaan dan biarkan terulang.
     signal(sinyal, SIG_DFL);

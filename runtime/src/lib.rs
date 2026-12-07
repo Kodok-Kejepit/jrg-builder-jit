@@ -698,6 +698,39 @@ pub unsafe extern "C" fn jrg_situs_pasang(isi: *const [u32; 3], n: *const i32, t
     SITUS = (isi, *n, teks);
 }
 
+/// Rekaman konstan per panggilan rekursif langsung di IR: situs panggilan dan nama fungsinya.
+#[repr(C)]
+pub struct JrgRekursi { situs: i32, nama: *const u8, panjang: i64 }
+
+/// Ditulis IR (volatile) tepat sebelum fungsi memanggil dirinya sendiri, dinolkan sesudah kembali; korutin
+/// menyimpannya per korutin. Bukan nol = panggilan itu masih hidup, jadi stack yang habis menyebutnya.
+#[no_mangle]
+pub static mut jrg_rekursi: *const JrgRekursi = core::ptr::null();
+
+/// Stack habis (penjaga sinyal, WebAssembly, `--bebas`): kalimat acuan kalau panggilan rekursif yang hidup diketahui.
+#[no_mangle]
+pub extern "C" fn jrg_panic_stack_habis() -> ! {
+    let r = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(jrg_rekursi)) };
+    let s = if r.is_null() {
+        unsafe { jrg_situs = 0 };
+        String::from("rekursi terlalu dalam — stack program habis sebelum rekursinya berhenti.\n  \
+            bantuan: pastikan ada kondisi berhenti (base case) yang PASTI tercapai, \
+            dan tiap panggilan rekursif bergerak mendekatinya\n  \
+            catatan: kalau memang butuh kedalaman sebesar ini, ubah jadi perulangan \
+            (`while`/`for`), atau perbesar stack (`ulimit -s`)")
+    } else {
+        let r = unsafe { &*r };
+        unsafe { jrg_situs = r.situs };
+        let nama = unsafe { core::slice::from_raw_parts(r.nama, r.panjang as usize) };
+        format!("rekursi terlalu dalam di fungsi `{}` — stack habis sebelum rekursinya berhenti.\n  \
+            bantuan: pastikan ada kondisi berhenti (base case) yang PASTI tercapai, \
+            dan tiap panggilan rekursif bergerak mendekatinya\n  \
+            catatan: kalau memang butuh kedalaman sebesar ini, ubah jadi perulangan \
+            (`while`/`for`) — itu tidak memakai stack per iterasi", core::str::from_utf8(nama).unwrap_or("?"))
+    };
+    jrg_panic(s.as_ptr(), s.len() as i64)
+}
+
 /// Bentuk galat acuan: `error: kalimat`, blok lokasi kalau situsnya diketahui, lalu `= bantuan:`/`= catatan:`.
 fn bentuk_galat(s: &str, situs: i32) -> String {
     let mut baris = s.lines();

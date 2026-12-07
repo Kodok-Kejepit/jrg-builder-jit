@@ -1511,6 +1511,45 @@ impl Codegen {
             argstr.push(format!("{} {}", t.llvm_ty(), v.text));
         }
         let qname = llvm_quoted_ident(mangled);
+        let rekursi = self.rekaman_rekursi(mangled);
+        if let Some(g) = &rekursi { self.emit(format!("store volatile ptr {}, ptr @jrg_rekursi", g)); }
+        let hasil = self.emit_call_inti(mangled, &qname, &argstr, ret_ty);
+        if rekursi.is_some() { self.emit("store volatile ptr null, ptr @jrg_rekursi".to_string()); }
+        hasil
+    }
+
+    /// Panggilan fungsi ke dirinya sendiri dari situs yang berlokasi: rekaman konstan `{situs, nama}` yang ditulis ke
+    /// `jrg_rekursi` selama panggilannya hidup, supaya stack yang habis menyebut fungsi dan tempatnya seperti acuan.
+    fn rekaman_rekursi(&mut self, mangled: &str) -> Option<String> {
+        let nama = match &self.rekursi_kini { Some((m, n)) if m == mangled => n.clone(), _ => return None };
+        if self.span_ekor.is_some() && self.span_ekor == self.span_kini { return None; }
+        let situs = self.nomor_situs()?;
+        if let Some(i) = self.rekursi_nomor.get(&situs) { return Some(format!("@jrg.rek.{}", i)); }
+        let gname = match self.string_dedup.get(nama.as_str()) {
+            Some(g) => g.clone(),
+            None => {
+                let g = format!("@.str.{}", self.string_globals.len());
+                self.string_globals.push((g.clone(), nama.as_bytes().to_vec()));
+                self.string_dedup.insert(nama.clone(), g.clone());
+                g
+            }
+        };
+        let i = self.rekursi_rekaman.len();
+        self.rekursi_rekaman.push((situs, gname, nama.len()));
+        self.rekursi_nomor.insert(situs, i);
+        Some(format!("@jrg.rek.{}", i))
+    }
+
+    pub(crate) fn definisi_rekursi(&self) -> String {
+        let mut out = String::from("@jrg_rekursi = external global ptr\n");
+        for (i, (situs, g, n)) in self.rekursi_rekaman.iter().enumerate() {
+            out.push_str(&format!("@jrg.rek.{} = private unnamed_addr constant {{ i32, ptr, i64 }} {{ i32 {}, ptr {}, i64 {} }}\n",
+                i, situs, g, n));
+        }
+        out
+    }
+
+    fn emit_call_inti(&mut self, mangled: &str, qname: &str, argstr: &[String], ret_ty: &JrgType) -> Result<Val, String> {
         if *ret_ty == JrgType::Unit {
             self.emit(format!("call void @{}({})", qname, argstr.join(", ")));
             // Instans yang tidak pernah kembali: sisa blok pemanggil tidak tercapai (dan tidak diturunkan).

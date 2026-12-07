@@ -6,6 +6,7 @@
 #include <stdlib.h>
 
 void jrg_panic(const unsigned char *ptr, int64_t len);
+void jrg_panic_stack_habis(void);
 
 // `<apa> belum didukung --emit-wasm (<sebab>); jalankan ...` lewat `jrg_panic` (lokasi dan `defer` seperti galat lain).
 static void jrg_wasm_belum_karena(const char *apa, const char *sebab) {
@@ -58,8 +59,7 @@ __attribute__((export_name("jrg_wasm_stack_habis"))) void jrg_wasm_stack_habis(v
     static char cadangan[64 << 10] __attribute__((aligned(16)));
     jrg_sp_tulis(cadangan + sizeof cadangan);
     jrg_ko_fatal = 1;
-    jrg_situs = 0;
-    jrg_panic((const unsigned char *)JRG_PESAN_STACK, (int64_t)(sizeof JRG_PESAN_STACK - 1));
+    jrg_panic_stack_habis();
 }
 
 // Data Asyncify per korutin: lokal tiap bingkai yang sedang dibuka (bukan stack-nya, yang tinggal di `stack`).

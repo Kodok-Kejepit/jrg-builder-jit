@@ -54,6 +54,7 @@ impl Codegen {
         self.pinjaman.clear();
         self.kedalaman_match = 0;
         self.is_main_fn = mangled == "main";
+        self.rekursi_kini = Some((mangled.to_string(), crate::ruang_tipe::bersih(&decl.name).to_string()));
         // Diisi di sini, bukan sesudah badannya diturunkan: lihat catatan di
         // deklarasi `cur_self_ty`.
         self.cur_self_ty = match &self_ty {
@@ -300,6 +301,7 @@ impl Codegen {
         );
         self.fn_defs.push(def);
         self.is_main_fn = false;
+        self.rekursi_kini = None;
         self.lokal_tumbuh = tumbuh_lama;
         self.tangkapan = tangkap_lama;
         self.ditangkap_closure = ditangkap_lama;
@@ -355,7 +357,10 @@ impl Codegen {
                     self.lepas_titipan(&lepas);
                     self.emit_void_return();
                 } else {
-                    let v = self.codegen_expr(tail, Some(ret_ty))?;
+                    let lama = std::mem::replace(&mut self.di_kembali, true);
+                    let v = self.codegen_expr(tail, Some(ret_ty));
+                    self.di_kembali = lama;
+                    let v = v?;
                     let v = self.lepas_dari_self(tail, v);
                     self.lepas_titipan(&lepas);
                     self.emit_return(&v, ret_ty);

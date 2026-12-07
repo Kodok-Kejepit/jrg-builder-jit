@@ -308,12 +308,8 @@ include!("bersama/paritas.rs");
 /// Program `PARITAS` yang LLVM JALANKAN tapi menjawab lain — dicatat dengan sebabnya sampai
 /// ditutup. Daftar ini swa-retraksi: entri yang sudah sama memerahkan tesnya sebagai kabar baik.
 const PARITAS_BEDA_DI_LLVM: &[(&str, &str)] = &[
-    // Kosong sejak Fase URUTAN-LLVM (entri terakhirnya, tulisan yang hilang di `m[0] = m[0] + g()`,
-    // ditutup). Entri berikutnya: ("nama kasus PARITAS", "sebabnya").
-    ("tangkap: stack habis tertangkap dan berlokasi",
-     "biner LLVM tidak tahu di situs mana stack-nya habis (penjaganya di luar situs mana pun, lihat \
-      `pesan_gagal_saat_jalan_sama`), jadi `Galat`-nya berlokasi kosong (`baris` 0): nilai \"tidak diketahui\" yang \
-      didokumentasikan, bukan lokasi karangan"),
+    // Kosong lagi sejak 2026-12-07: stack habis di `tangkap` berlokasi (panggilan rekursif yang hidup dicatat di
+    // `jrg_rekursi`). Entri berikutnya: ("nama kasus PARITAS", "sebabnya").
 ];
 
 /// Modul yang di-`import` jalan lewat LLVM dan menjawab sama dengan dua mesin lain (Fase
@@ -473,9 +469,12 @@ fn rekursi_dalam_yang_berhenti_tetap_dijawab_llvm() {
     let l = jalankan_llvm("package main\nfn d(n: int) -> int { if n == 0 { return 0 }\n return d(n - 1) + 1 }\n\
         fn genap(n: int) -> bool { if n == 0 { return true }\n return ganjil(n - 1) }\n\
         fn ganjil(n: int) -> bool { if n == 0 { return false }\n return genap(n - 1) }\n\
-        pub fn main() { wok(d(300000), genap(5000000)) }");
+        fn hitung(n: int, a: int) -> int { if n == 0 { a } else { hitung(n - 1, a + 1) } }\n\
+        fn turun(n: int) -> int { return n == 0 $ 0 : turun(n - 1) }\n\
+        pub fn main() { wok(d(300000), genap(5000000), hitung(10000000, 0), turun(10000000)) }");
+    // Panggilan diri di posisi ekor tidak dicatat di `jrg_rekursi`: tulisan sesudahnya menghalangi tail call.
     assert!(l.sukses, "LLVM gagal:\n{}", l.galat);
-    assert_eq!(l.keluaran.trim(), "300000 true");
+    assert_eq!(l.keluaran.trim(), "300000 true 10000000 0");
 }
 
 /// `jvm::` lewat jembatan menjawab seperti acuan (#1372). Tanpa batas memori: JVM memesan ruang kelas 1 GiB dan di bawah

@@ -64,6 +64,7 @@ typedef struct JrgKo {
     int masa;                // badan sebuah Future/Task: gagalnya milik yang menunggu hasilnya
     char *selamat;           // stack penyelamat sesudah stack-nya habis (0 = belum)
     int32_t situs;
+    const void *rekursi;     // `jrg_rekursi` miliknya: panggilan rekursif yang hidup di stack-nya
     int64_t pilih;           // `select` yang tidur di antara putaran: cap kemajuan di awal putarannya (0 = bukan)
     int64_t pilih_awal;
     // Pemilik logis: korutin yang dibuat `tangkap`/`jrg_masa_lindung` bertindak atas nama pemanggilnya (kunci, aktor
@@ -78,6 +79,7 @@ typedef struct JrgKo {
 } JrgKo;
 
 extern int32_t jrg_situs;
+extern const void *volatile jrg_rekursi;
 static JrgKo jrg_ko_utama;
 static JrgKo *jrg_ko_kini = &jrg_ko_utama;
 // Naik tiap korutin yang bukan pemutar `select` jalan dan tiap kirim/terima `select` berhasil (AGI-20261119-52).
@@ -132,6 +134,8 @@ static void jrg_ko_pindah(JrgKo *ke) {
     // Situs panggilan yang sedang ditunggu milik korutin itu sendiri, bukan yang mendapat giliran.
     dari->situs = jrg_situs;
     jrg_situs = ke->situs;
+    dari->rekursi = jrg_rekursi;
+    jrg_rekursi = ke->rekursi;
     jrg_ko_kini = ke;
 #if JRG_ASAN
     void *palsu = 0;
