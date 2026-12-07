@@ -398,6 +398,8 @@ pub struct Codegen {
     pub(crate) hasil_duga: Option<JrgType>,
     /// Separuh `Result` yang sudah terlihat penduga: (`T` dari `Ok(..)`, `E` dari `Err(..)`).
     pub(crate) separuh_duga: (Option<JrgType>, Option<JrgType>),
+    /// Penduga: sebuah `?` meneruskan `Err` yang tidak bisa disamakan dengan sisi `Err` anotasi kembalian.
+    pub(crate) err_campur_duga: bool,
     /// Sedang menurunkan nilai yang DIKEMBALIKAN (`return e`, ekor badan): cuma `Ok`/`Err` di sini separuh hasil.
     pub(crate) di_kembali: bool,
     /// Galat PERTAMA yang menghentikan penduga per simbol fungsi: sebab sebenarnya ketika
@@ -557,6 +559,7 @@ impl Codegen {
             mode_duga: false,
             hasil_duga: None,
             separuh_duga: (None, None),
+            err_campur_duga: false,
             di_kembali: false,
             galat_duga: HashMap::new(),
             galat_duga_kini: None,

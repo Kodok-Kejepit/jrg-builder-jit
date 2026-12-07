@@ -886,12 +886,9 @@ include!("bersama/paritas_llvm.rs");
 // ───────────────────────────────────────────
 
 const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
-    // #1364: `jawa::alloc()` sah di acuan (isinya `nil`); registri LLVM cuma bilangan bulat — dulu kalimat aritas sendiri.
     // Keputusan Agus 2026-12-05: isi dalam `Task`/`Future` (`t._ch`) bukan bagian bahasa, sengaja tidak ditiru.
     ("isi dalam Task", "package main\npub fn main() {\n let t = Task::spawn(|| 5)\n wok(typeof(t._ch))\n}",
      "backend LLVM sengaja tidak menirunya"), // SENGAJA: `t._ch` bukan bagian bahasa (keputusan Agus 2026-12-05)
-    ("jawa::alloc tanpa nilai awal", "package main\npub fn main() {\n let p = jawa::alloc()\n wok(jawa::get(p))\n}",
-     "tanpa nilai awal belum didukung backend `--emit-llvm`"), // CELAH: registri `jawa::` LLVM cuma bilangan bulat
     // #1300: fungsi di parameter tanpa anotasi dipanggil — dulu "nilai bertipe `<any: ...>` bukan fungsi".
     // AGI-20261120-05 (#1110): argumen bulat `u64`/`i128` di luar 64 bit bertanda — dulu dibaca -1/0 diam-diam.
     // AGI-20261119-49 (#1106): `**` yang hasilnya tidak muat tipe sempitnya, dan operand di luar 64 bit — dulu dipotong diam-diam.
@@ -911,12 +908,6 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "nilai 18446744073709551616 tidak muat di `int`"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     ("u128 di atas i128::MAX masuk wadah campur", "package main\npub fn main() {\n let b: u128 = 170141183460469231731687303715884105727\n let xs = [b + 1, \"x\"]\n wok(xs)\n}",
      "tidak muat di nilai bertag"), // SENGAJA: tak punya padanan nilai JRG (acuan juga gagal)
-    // AGI-20261120-21 (#1089): method warisan atas field yang dibayangi anak dengan tipe lain — celah, disebut sebabnya.
-    ("method warisan atas field induk yang dibayangi tipe lain", "package main\nstruct Induk { pub x: int }\nimpl Induk { pub fn baca(self) -> int { self.x + 1 } }\nstruct Anak : Induk { pub x: string }\npub fn main() { wok(Anak { x: \"halo\" }.baca()) }",
-     "membayangi field induknya dengan tipe lain"), // CELAH: method warisan diturunkan per penerima dengan anotasi kembalian induk
-    // AGI-20261120-06 (#1083): `?` dulu menulis bit `Err` bertipe lain ke tempat `Err` kembalian (SIGSEGV).
-    ("? meneruskan Err berjenis lain", "package main\nfn a() -> Result<int, int> { return Err(42) }\nfn b() -> Result<int, string> { let v = a()?\n return Ok(v) }\npub fn main() { wok(b()) }",
-     "meneruskan `Err` bertipe `int`, sedangkan fungsi ini mengembalikan `Err` bertipe `string`"), // CELAH: sisi `Err` kembalian bertipe tetap
     // 655: struct lebih (`json::merge`) berfield tambahan masuk parameter, `self`, kembalian dan `let`/`var` beranotasi
     // `P` sejak 2026-12-07 (diturunkan per tipe); wadah dan field bertipe `P` bertata letak tetap.
     ("json::merge berfield tambahan ke elemen larik bertipe struct",
@@ -936,12 +927,6 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "package main\npub fn main() { let n = -1\n wok(2 ** n) }",
      "`2 ** -1`: pangkat negatif menjawab pecahan"), // SENGAJA: `int ** int` bertipe `int`, jalan keluarnya `(x as float) ** n`
     // Fase SAPU-29: acuan menjawab `nil`; LLVM dulu menjawab `0`, sekarang menolak saat jalan.
-    ("jawa::array: elemen yang belum pernah diisi",
-     "package main\npub fn main() { let a = jawa::array(3)\n wok(jawa::array_get(a, 1)) }",
-     "belum pernah diisi"), // CELAH: registri `jawa::` LLVM cuma bilangan bulat
-    ("jawa::set: rune disimpan sebagai bilangan",
-     "package main\npub fn main() { let p = jawa::alloc(1)\n jawa::set(p, 'a')\n wok(jawa::get(p)) }",
-     "cuma menyimpan bilangan bulat, diberi `rune`"), // CELAH: registri `jawa::` LLVM cuma bilangan bulat
     // Fase UMUM: struct di dalam nilai bertag dibuka sebagai struct LAIN — gagal saat jalan,
     // menyebut kedua tipenya (acuan mengganti tipe variabelnya).
     ("nilai bertag: struct dibuka sebagai struct lain",

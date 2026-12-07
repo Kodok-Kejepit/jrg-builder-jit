@@ -6,6 +6,20 @@ use crate::parser::Expr;
 use super::codegen::{Codegen, Val};
 use super::types::JrgType;
 
+// Registri `jawa::` bertag (#1384), dipilih per PROGRAM: kotak `%JrgAny` di arena, penunjuknya disimpan sebagai
+// bilangan di registri yang sama (0 = `nil`). Penurunan mode bulat yang menemukan bentuk yang butuhnya meminta mode itu,
+// dan driver mengulang kompilasi (`generate_ir_dgn_jalur`); program lain tetap sekali dan IR-nya tidak berubah.
+thread_local! {
+    static BERTAG: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static PERLU: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Pasang mode untuk satu kompilasi dan kosongkan permintaannya.
+pub(crate) fn mulai_mode(bertag: bool) { BERTAG.with(|b| b.set(bertag)); PERLU.with(|p| p.set(false)); }
+pub(crate) fn perlu_bertag() -> bool { PERLU.with(|p| p.get()) }
+fn bertag() -> bool { BERTAG.with(|b| b.get()) }
+fn minta_bertag() { PERLU.with(|p| p.set(true)); }
+
 impl Codegen {
     /// Layani `jawa::…` / `jawir::…`. `None` kalau namanya bukan milik
     /// keduanya.
@@ -36,8 +50,10 @@ impl Codegen {
             "array_set" | "buffer_set" => 3,
             _ => return None,
         };
-        // `jawa::alloc()` sah di acuan (isinya `nil`), tapi registri di sini cuma bilangan bulat.
+        // `jawa::alloc()` sah di acuan (isinya `nil`): mode bertag. Kalimat di bawah cuma terbaca kalau ulangannya gagal.
+        if item == "alloc" && args.is_empty() && bertag() { return Some(self.jawa(item, args, span)); }
         if item == "alloc" && args.is_empty() {
+            minta_bertag();
             return Some(Err(super::galat::tandai(span, format!(
                 "`{}()` tanpa nilai awal belum didukung backend `--emit-llvm`: registrinya cuma menyimpan bilangan \
                  bulat, jadi isi kosong (`nil`) tidak punya tempat — ini celah backend, bukan salah programmu\n\
@@ -54,6 +70,9 @@ impl Codegen {
     fn jawa(&mut self, item: &str, args: &[Expr], span: Span) -> Result<Val, String> {
         // Argumen ke-0 sebuah handle untuk semua kecuali fungsi pembuat.
         let pembuat = matches!(item, "alloc" | "array" | "buffer");
+        let bertag = bertag();
+        // Elemen `jawa::array(n)` yang belum diisi dibaca `nil` di acuan: cuma mode bertag yang punya tempatnya.
+        if item == "array" && args.len() == 1 && !bertag { minta_bertag(); }
         let mut nilai: Vec<String> = Vec::with_capacity(args.len());
         let mut pegangan = None;
         for (i, a) in args.iter().enumerate() {
@@ -68,9 +87,22 @@ impl Codegen {
                     return self.panggil_jembatan("jawa::sizeof", None, None, &[e], span);
                 }
                 pegangan = Some(h);
+            } else if bertag && matches!((item, i), ("alloc", 0) | ("set", 1) | ("array", 1) | ("array_set", 2) | ("array_push", 1)) {
+                let v = self.codegen_expr(a, None)?;
+                let v = self.ambil_milik(a, v)?;
+                let k = self.kotak_any(&v, span)?;
+                let slot = self.alloca_typed("jwk.", &JrgType::Any);
+                self.emit(format!("store {} {}, ptr {}", k.ty.llvm_ty(), k.text, slot));
+                self.ensure_extern("declare i64 @jrg_jawa_kotak(ptr)", "jrg_jawa_kotak");
+                let r = self.fresh("jwk.");
+                self.emit(format!("{} = call i64 @jrg_jawa_kotak(ptr {})", r, slot));
+                nilai.push(r);
             } else {
                 let v = self.codegen_expr(a, Some(&JrgType::int_bawaan()))?;
                 if !v.ty.is_int() {
+                    if matches!((item, i), ("alloc", 0) | ("set", 1) | ("array", 1) | ("array_set", 2) | ("array_push", 1)) {
+                        minta_bertag();
+                    }
                     return Err(super::galat::tandai(span, format!(
                         "`jawa::{}` di backend LLVM cuma menyimpan bilangan bulat, \
                          diberi `{}`\n\
@@ -89,7 +121,22 @@ impl Codegen {
             nilai.insert(0, id);
         }
 
+        if bertag && item == "alloc" && nilai.is_empty() { nilai.push("0".to_string()); }
+        if bertag && item == "array" && nilai.len() == 1 { nilai.push("0".to_string()); }
         let (fungsi, hasil) = match item {
+            "get" if bertag => ("jrg_jawa_get", Hasil::Any),
+            "array_get" if bertag => ("jrg_jawa_array_get", Hasil::Any),
+            "array_pop" if bertag => ("jrg_jawa_array_pop", Hasil::Any),
+            "array_to_list" if bertag => {
+                self.ensure_extern("declare ptr @jrg_jawa_array_salin(i64)", "jrg_jawa_array_salin");
+                self.ensure_extern("declare i64 @jrg_jawa_array_len(i64)", "jrg_jawa_array_len");
+                self.ensure_extern("declare ptr @jrg_jawa_daftar(ptr, i64)", "jrg_jawa_daftar");
+                let (buf, n, isi) = (self.fresh("jwl."), self.fresh("jwn."), self.fresh("jwd."));
+                self.emit(format!("{} = call ptr @jrg_jawa_array_salin(i64 {})", buf, nilai[0]));
+                self.emit(format!("{} = call i64 @jrg_jawa_array_len(i64 {})", n, nilai[0]));
+                self.emit(format!("{} = call ptr @jrg_jawa_daftar(ptr {}, i64 {})", isi, buf, n));
+                return Ok(self.rakit_slice(&isi, &n, &JrgType::Any));
+            }
             "alloc"      => ("jrg_jawa_alloc", Hasil::Handle),
             "get"        => ("jrg_jawa_get", Hasil::Int),
             "set"        => ("jrg_jawa_set", Hasil::Kosong),
@@ -148,6 +195,16 @@ impl Codegen {
                 let r = self.fresh("jw.");
                 self.emit(format!("{} = call i64 @{}({})", r, fungsi, arg_teks.join(", ")));
                 Ok(Val::unit())
+            }
+            Hasil::Any => {
+                let r = self.fresh("jw.");
+                self.emit(format!("{} = call i64 @{}({})", r, fungsi, arg_teks.join(", ")));
+                self.ensure_extern("declare void @jrg_jawa_buka(i64, ptr)", "jrg_jawa_buka");
+                let slot = self.alloca_typed("jwa.", &JrgType::Any);
+                self.emit(format!("call void @jrg_jawa_buka(i64 {}, ptr {})", r, slot));
+                let v = self.fresh("jwa.");
+                self.emit(format!("{} = load {}, ptr {}", v, JrgType::Any.llvm_ty(), slot));
+                Ok(Val { text: v, ty: JrgType::Any })
             }
             Hasil::Int => {
                 let r = self.fresh("jw.");
@@ -274,4 +331,4 @@ impl Codegen {
 
 }
 
-enum Hasil { Kosong, Dibuang, Int, Bool, Handle }
+enum Hasil { Kosong, Dibuang, Int, Bool, Handle, Any }

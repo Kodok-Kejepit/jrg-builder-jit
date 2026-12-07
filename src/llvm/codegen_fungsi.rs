@@ -710,6 +710,8 @@ impl Codegen {
                                    self_ty: Option<&JrgType>, arity: usize) -> Result<JrgType, String> {
         let t = self.tipe_return(decl, subst)?;
         let t = self.kembali_lebih(t, subst, self_ty);
+        if let Some(t2) = self.err_campur_kembalian(decl, subst, mangled, self_ty, arity, &t) { return Ok(t2); }
+        if self.warisan_atas_bayang(decl, self_ty) { return Ok(JrgType::Any); }
         let ditebak = decl.ret_type.is_none() && mangled != "main" && t == JrgType::Unit
             && matches!(&*decl.body, FnBody::Block(_))
             && matches!(self.simpulkan_tipe_return(decl, subst), None | Some(JrgType::Never));
@@ -764,6 +766,52 @@ impl Codegen {
         // `None` cuma dicatat di puncak: di dalam dugaan lain ia bisa lahir dari tebakan sementara.
         if hasil.is_some() || self.sedang_duga.is_empty() { self.cache_duga.insert(kunci, hasil.clone()); }
         Ok(hasil.unwrap_or(JrgType::Unit))
+    }
+
+    /// Method WARISAN beranotasi kembalian, diturunkan untuk penerima yang membayangi field induknya dengan tipe lain
+    /// (`Induk.baca() -> int` membaca `self.x`, `Anak.x: string`): anotasi itu milik induk dan cuma dokumentasi, jadi
+    /// hasil instans ini bertag — acuan menjawab `halo1` (AGI-20261120-21, #1383).
+    fn warisan_atas_bayang(&self, decl: &FnDecl, self_ty: Option<&JrgType>) -> bool {
+        if decl.ret_type.is_none() { return false; }
+        let Some(JrgType::Struct(n)) = self_ty else { return false };
+        // Identitas lewat badan (`Arc` bersama), bukan alamat `FnDecl`: pemanggil dan badan memegang salinan berbeda,
+        // dan jawaban yang berbeda di antara keduanya membaca kotak `any` sebagai `int` (terukur: `2`, tag `int`).
+        let nama = super::generik::dasar(n).to_string();
+        let milik_sendiri = self.tables.impls.get(&nama)
+            .is_some_and(|m| m.values().any(|f| std::sync::Arc::ptr_eq(&f.body, &decl.body)));
+        !milik_sendiri && self.catatan_bayang_untuk(&nama).is_some()
+    }
+
+    /// Anotasi `Result<T, E>` dengan `?` yang meneruskan `Err` lain (`Result<int, int>` di fungsi `-> Result<int, string>`):
+    /// anotasi cuma dokumentasi, jadi sisi `Err` kembaliannya bertag (`Result<T, any>`), seperti acuan. Diketahui dari
+    /// SATU penurunan penduga atas salinan, cuma untuk badan yang memuat `?`.
+    fn err_campur_kembalian(&mut self, decl: &FnDecl, subst: &TypeSubst, mangled: &str,
+                            self_ty: Option<&JrgType>, arity: usize, t: &JrgType) -> Option<JrgType> {
+        if decl.ret_type.is_none() || self.mode_duga { return None; }
+        let JrgType::Enum(ren) = t else { return None };
+        let (ok_ty, e_ty) = self.result_args.get(ren).cloned()?;
+        if e_ty == JrgType::Any || !format!("{:?}", decl.body).contains("Propagate") { return None; }
+        let mut isi: Vec<String> = subst.iter().map(|(k, v)| format!("{}={}", k, v.mangle_frag())).collect();
+        isi.sort();
+        let kunci = format!("{}|{}|{}|errcampur", mangled, self_ty.map(|x| x.mangle_frag()).unwrap_or_default(), isi.join(","));
+        if let Some(h) = self.cache_duga.get(&kunci) { return h.clone(); }
+        if self.sedang_duga.contains(&kunci) { return None; }
+        let mut salinan = self.clone();
+        salinan.mode_duga = true;
+        salinan.err_campur_duga = false;
+        salinan.sedang_duga.insert(kunci.clone());
+        let _ = salinan.codegen_function(&decl.name, decl, subst, mangled, self_ty.cloned(), arity);
+        let hasil = if salinan.err_campur_duga {
+            for (k, v) in &salinan.types.enums { self.types.enums.entry(k.clone()).or_insert_with(|| v.clone()); }
+            for (k, v) in &salinan.result_args { self.result_args.entry(k.clone()).or_insert_with(|| v.clone()); }
+            for (k, v) in &salinan.option_args { self.option_args.entry(k.clone()).or_insert_with(|| v.clone()); }
+            for n in &salinan.types.emit_order {
+                if !self.types.emit_order.contains(n) { self.types.emit_order.push(n.clone()); }
+            }
+            Some(JrgType::Enum(self.instantiate_result(&ok_ty, &JrgType::Any)))
+        } else { None };
+        self.cache_duga.insert(kunci, hasil.clone());
+        hasil
     }
 
     pub fn tipe_param(&mut self, p: &FnParam, idx: usize, subst: &TypeSubst) -> Result<JrgType, String> {

@@ -115,6 +115,21 @@ pub fn generate_ir_dgn_jalur(
     options: CodegenOptions,
     jalur: &[std::path::PathBuf],
 ) -> Result<String, Vec<String>> {
+    // Registri `jawa::` bertag diputuskan per program: putaran bulat yang memintanya diulang sekali (#1384).
+    codegen_jawa::mulai_mode(false);
+    let r = generate_ir_inti(file, options, jalur);
+    if !codegen_jawa::perlu_bertag() { return r; }
+    codegen_jawa::mulai_mode(true);
+    let r = generate_ir_inti(file, options, jalur);
+    codegen_jawa::mulai_mode(false);
+    r
+}
+
+fn generate_ir_inti(
+    file: &ParsedFile,
+    options: CodegenOptions,
+    jalur: &[std::path::PathBuf],
+) -> Result<String, Vec<String>> {
     // Modul `std/` yang tidak ada ditolak dengan kalimat acuan — dulu import-nya diabaikan
     // diam-diam dan programnya jalan seolah tidak menulis apa-apa.
     for imp in &file.imports {
@@ -1022,6 +1037,23 @@ mod tests {
         assert!(ir.contains("trunc i64 7 to i32"), "IR aktual:\n{}", ir);
         assert!(ir.contains("ret i32 %cvt."), "IR aktual:\n{}", ir);
         assert!(!ir.contains("ret i64 7"), "IR aktual:\n{}", ir);
+    }
+
+    /// Registri `jawa::` bertag dipilih per program (#1384): program yang cuma menyimpan bulat tetap di registri bulat
+    /// (IR tanpa kotak), `alloc()` tanpa nilai memindah seluruh program ke mode bertag.
+    #[test]
+    fn registri_jawa_bertag_cuma_kalau_perlu() {
+        let bulat = generate_ir(&parse_source(
+            "package main\npub fn main() {\n let p = jawa::alloc(1)\n jawa::set(p, 2)\n wok(jawa::get(p) + 1)\n}\n")).unwrap();
+        assert!(bulat.contains("@jrg_jawa_get") && !bulat.contains("jrg_jawa_buka") && !bulat.contains("jrg_jawa_kotak"),
+            "program bulat ikut bertag:\n{}", bulat);
+        let tag = generate_ir(&parse_source(
+            "package main\npub fn main() {\n let p = jawa::alloc()\n wok(jawa::get(p))\n let q = jawa::alloc(3)\n wok(jawa::get(q))\n}\n")).unwrap();
+        assert!(tag.contains("@jrg_jawa_buka") && tag.contains("@jrg_jawa_kotak"), "mode bertag tidak terpasang:\n{}", tag);
+        // Putaran berikutnya mulai dari mode bulat lagi.
+        let lagi = generate_ir(&parse_source(
+            "package main\npub fn main() {\n let p = jawa::alloc(1)\n wok(jawa::get(p))\n}\n")).unwrap();
+        assert!(!lagi.contains("jrg_jawa_buka"), "mode bertag bocor ke kompilasi berikutnya");
     }
 
     /// Handle FFI dilepas HANYA kalau terbukti tidak keluar dari bloknya (`codegen_lepas`): disalin ke array,

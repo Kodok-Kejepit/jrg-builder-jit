@@ -346,6 +346,21 @@ typedef struct {
     union { int64_t i; double f; uint8_t b; int32_t r; JrgStr s; } isi;
 } JrgAny;
 
+// Registri `jawa::` bertag (#1384, `codegen_jawa.rs`): penunjuk kotak di arena disimpan sebagai bilangan, 0 = `nil`.
+int64_t jrg_jawa_kotak(const JrgAny *v) {
+    JrgAny *p = jrg_alloc((int64_t)sizeof *p, 8);
+    memcpy(p, v, sizeof *p);
+    return (int64_t)(intptr_t)p;
+}
+void jrg_jawa_buka(int64_t r, JrgAny *out) {
+    if (r == 0) memset(out, 0, sizeof *out); else memcpy(out, (const JrgAny *)(intptr_t)r, sizeof *out);
+}
+JrgAny *jrg_jawa_daftar(const int64_t *isi, int64_t n) {
+    JrgAny *b = jrg_alloc(jrg_kali(n, (int64_t)sizeof(JrgAny)), 8);
+    for (int64_t i = 0; i < n; i++) jrg_jawa_buka(isi[i], &b[i]);
+    return b;
+}
+
 static const char *const JRG_NAMA_TAG[] = { "nil", "bool", "int", "float", "rune", "string", "array", "dict", "unit" };
 
 // Golongan yang saling terbanding: 1 angka, 2 bool, 3 rune, 4 teks; 0 tidak terbanding.

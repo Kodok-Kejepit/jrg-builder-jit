@@ -1064,16 +1064,23 @@ impl Codegen {
                     // tempat `E2` (SIGSEGV, tulis melewati alloca) karena pointer buram (AGI-20261120-06).
                     let e2 = self.result_args.get(ren).map(|(_, e)| e.clone()).unwrap();
                     let errval = match self.coerce_diam(&errval, &e2) {
-                        Some(v) => v,
+                        Some(v) => Some(v),
+                        // Penduga (`tipe_return_duga`): sisi `Err` kembalian jadi bertag, seperti acuan.
+                        None if self.mode_duga => { self.err_campur_duga = true; None }
                         None => return Err(format!(
                             "[{}:{}] `?` meneruskan `Err` bertipe `{}`, sedangkan fungsi ini mengembalikan `Err` bertipe `{}` — \
                              di backend `--emit-llvm` tipe sebuah tempat tetap; ubah dulu galatnya, mis. `x.map_err(|e| ..)?`",
                             span.lo.0, span.hi.0, e_ty.nama_typeof(), e2.nama_typeof())),
                     };
-                    let rlayout = self.types.enums.get(ren).cloned().unwrap();
-                    let rvariant = rlayout.variant("Err").cloned().unwrap();
-                    let new_err = self.build_enum_value(ren, &rlayout, &rvariant, &[errval])?;
-                    self.emit_return(&new_err, &ret_ty);
+                    match errval {
+                        Some(errval) => {
+                            let rlayout = self.types.enums.get(ren).cloned().unwrap();
+                            let rvariant = rlayout.variant("Err").cloned().unwrap();
+                            let new_err = self.build_enum_value(ren, &rlayout, &rvariant, &[errval])?;
+                            self.emit_return(&new_err, &ret_ty);
+                        }
+                        None => self.terminate("unreachable".to_string()),
+                    }
                 }
                 _ if self.is_main_fn => self.main_berhenti("Result", "Err", Some(errval), span)?,
                 // Penduga tipe kembalian: `?` menyumbang separuh `E`, `return Ok(..)` separuh `T`.

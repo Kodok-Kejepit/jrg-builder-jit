@@ -7308,4 +7308,62 @@ pub fn main() {
     wok(t, [3, -4], 5 as i32, -6 as i8)
 }
 "#),
+    // #1383: `?` meneruskan `Err` berjenis lain dari sisi `Err` anotasi — anotasi cuma dokumentasi, jadi sisi `Err`
+    // kembaliannya bertag (dulu ditolak saat kompilasi, sebelum #1083 SIGSEGV).
+    ("? meneruskan Err berjenis lain dari anotasinya", r#"package main
+fn a(n: int) -> Result<int, int> { if n > 2 { return Err(n * 10) } return Ok(n) }
+fn b(n: int) -> Result<int, string> {
+    if n == 0 { return Err("nol") }
+    let v = a(n)?
+    return Ok(v + 1)
+}
+pub fn main() {
+    wok(b(1), b(0), b(5))
+    match b(7) { Ok(v) => wok("ok", v), Err(e) => wok("err", e, typeof(e)) }
+    match b(0) { Ok(v) => wok("ok", v), Err(e) => wok("err", e + "!", typeof(e)) }
+}
+"#),
+    // #1383: method warisan beranotasi kembalian induk atas field yang dibayangi anak dengan tipe lain — hasil instans
+    // warisannya bertag (dulu ditolak saat kompilasi). Method milik anak dan instans induk tetap bertipe anotasinya.
+    ("method warisan atas field yang dibayangi tipe lain", r#"package main
+struct Induk { pub x: int }
+impl Induk {
+    pub fn baca(self) -> int { self.x + 1 }
+    pub fn dua(self) -> int { self.baca() }
+}
+struct Anak : Induk { pub x: string }
+impl Anak { pub fn panjang(self) -> int { len(self.x) } }
+pub fn main() {
+    let a = Anak { x: "halo" }
+    wok(a.baca(), a.dua(), a.panjang(), typeof(a.baca()))
+    let i = Induk { x: 4 }
+    wok(i.baca(), i.dua(), typeof(i.baca()))
+}
+"#),
+    // #1384: registri `jawa::` bertag per program — `alloc()` tanpa nilai, elemen `jawa::array(n)` yang belum diisi
+    // (`nil`), rune/teks/larik/bool sebagai isi; dulu tiga entri `BELUM_DIDUKUNG_LLVM`.
+    ("jawa:: menyimpan nilai apa pun", r#"package main
+pub fn main() {
+    let p = jawa::alloc()
+    wok(jawa::get(p), typeof(jawa::get(p)))
+    jawa::set(p, 'a')
+    wok(jawa::get(p), typeof(jawa::get(p)))
+    jawa::set(p, [1, 2])
+    wok(jawa::get(p))
+    let q = jawa::alloc("teks")
+    wok(jawa::get(q) + "!")
+    let a = jawa::array(3)
+    wok(jawa::array_get(a, 1))
+    jawa::array_set(a, 0, 5)
+    jawa::array_set(a, 2, true)
+    jawa::array_push(a, "x")
+    wok(jawa::array_to_list(a), jawa::array_len(a))
+    wok(jawa::array_pop(a), jawa::array_len(a))
+    let b = jawa::array(2, 7)
+    wok(jawa::array_get(b, 0) + 1)
+    jawir::free(p)
+    wok(jawa::is_valid(p), jawa::is_valid(q))
+    wok(jawa::stats())
+}
+"#),
 ];
