@@ -727,7 +727,11 @@ pub fn compile_ir_to_native(
     let mut cmd = Command::new(&clang);
     // Berkas C (primitif + penjaga stack) DI DEPAN arsip runtime: ia memanggil `jrg_panic`, dan
     // penaut cuma menarik anggota arsip untuk simbol yang sudah diminta di sebelah kirinya.
-    let jaga = tulis_jaga_stack()?;
+    // R4a: objek C runtime dari tembolok kalau bisa; selain itu sumbernya ikut dikompilasi di sini.
+    let (jaga, jaga_sementara) = match objek_c_runtime(&clang, &bendera_c_runtime(&opt_flag, options), verbose) {
+        Some(o) => (o, false),
+        None => (tulis_jaga_stack()?, true),
+    };
     cmd.arg(&clang_input).arg(&jaga).arg(&runtime_lib).arg(&opt_flag);
     if PAKAI_JEMBATAN.load(std::sync::atomic::Ordering::Relaxed) || JEMBATAN_CADANGAN.load(std::sync::atomic::Ordering::Relaxed) {
         let lib = ensure_jembatan(verbose)?;
@@ -809,8 +813,10 @@ pub fn compile_ir_to_native(
         eprintln!("[jrgc] {} {}", clang.display(), format_cmd_args(&cmd));
     }
     let out = cmd.output().map_err(|e| format!("gagal menjalankan clang ({}): {}", clang.display(), e));
-    let _ = std::fs::remove_file(&jaga);
-    if let Some(d) = jaga.parent() { let _ = std::fs::remove_dir(d); }
+    if jaga_sementara {
+        let _ = std::fs::remove_file(&jaga);
+        if let Some(d) = jaga.parent() { let _ = std::fs::remove_dir(d); }
+    }
     let out = out?;
     if !out.status.success() {
         return Err(format!(
@@ -825,6 +831,49 @@ pub fn compile_ir_to_native(
     Ok(output.to_path_buf())
 }
 
+/// Bendera clang yang mengubah KODE C runtime — bagian kunci tembolok `objek_c_runtime`; `None` = jangan ditembolok.
+fn bendera_c_runtime(opt_flag: &str, options: &NativeCompileOptions) -> Option<Vec<String>> {
+    if !matches!(options.pgo, PgoMode::Off) { return None; }
+    let mut b = vec![opt_flag.to_string()];
+    if let Some(t) = &options.target { b.push("-target".into()); b.push(t.clone()); }
+    if options.native_cpu { b.extend(["-march=native", "-mtune=native"].map(String::from)); }
+    if options.aggressive {
+        b.extend(["-funroll-loops", "-fvectorize", "-fslp-vectorize", "-fomit-frame-pointer"].map(String::from));
+    }
+    if options.fast_math { b.extend(["-fno-math-errno", "-fno-trapping-math", "-ffp-contract=fast"].map(String::from)); }
+    match options.lto { LtoMode::Off => {} LtoMode::Thin => b.push("-flto=thin".into()), LtoMode::Full => b.push("-flto".into()) }
+    if options.gc_sections { b.extend(["-ffunction-sections", "-fdata-sections"].map(String::from)); }
+    Some(b)
+}
+
+/// R4a (rencana-runtime-ringan): C runtime dikompilasi SEKALI per (sumber, berkas clang, bendera) ke objek di
+/// `~/.cache/jrgc/c-runtime/` — dulu ±1,2 s di tiap build. Pembungkus `JRGC_CLANG` (sanitizer, alat uji) tidak
+/// ditembolok; kegagalan apa pun kembali ke jalur lama (`None`), tidak pernah menggagalkan build.
+fn objek_c_runtime(clang: &Path, bendera: &Option<Vec<String>>, verbose: bool) -> Option<PathBuf> {
+    let bendera = bendera.as_ref()?;
+    if std::env::var_os("JRGC_CLANG").is_some() { return None; }
+    fn fnv(h: u64, b: &[u8]) -> u64 { b.iter().fold(h, |h, x| (h ^ *x as u64).wrapping_mul(0x100000001b3)) }
+    let meta = std::fs::metadata(clang).ok()?;
+    let ubah = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    let mut h = fnv(0xcbf29ce484222325, SUMBER_C_RUNTIME.as_bytes());
+    h = fnv(h, format!("\0{}\0{}\0{}\0{}", clang.display(), meta.len(), ubah, bendera.join("\x1f")).as_bytes());
+    let dir = crate::host::dir_pribadi("c-runtime").ok()?;
+    let obj = dir.join(format!("{:016x}.o", h));
+    if obj.is_file() { return Some(obj); }
+    let c = tulis_jaga_stack().ok()?;
+    let sementara = dir.join(format!("{:016x}.{}.tmp", h, std::process::id()));
+    let ok = Command::new(clang).arg("-c").arg(&c).arg("-o").arg(&sementara).args(bendera)
+        .stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+    let _ = std::fs::remove_file(&c);
+    if let Some(d) = c.parent() { let _ = std::fs::remove_dir(d); }
+    if !ok || std::fs::rename(&sementara, &obj).is_err() { let _ = std::fs::remove_file(&sementara); return None; }
+    if verbose { eprintln!("[jrgc] C runtime ditembolok: {}", obj.display()); }
+    Some(obj)
+}
+
+const SUMBER_C_RUNTIME: &str = concat!(include_str!("primitif.c"), "\n", include_str!("lebar_tabel.h"), include_str!("lebar.c"), "\n",
+    include_str!("korutin.c"), "\n", include_str!("jaga_stack.c"));
+
 /// Sumber penjaga stack, ditulis ke berkas sementara milik pemanggilan ini saja (tes
 /// mengompilasi banyak program sekaligus, jadi namanya memuat pid dan nomor urut).
 fn tulis_jaga_stack() -> Result<PathBuf, String> {
@@ -834,7 +883,7 @@ fn tulis_jaga_stack() -> Result<PathBuf, String> {
     let d = crate::host::dir_sementara("jrgc-jaga").map_err(|e| format!("gagal membuat folder sementara: {}", crate::host::galat_io(&e)))?;
     let p = d.join(format!("jaga-{}.c", n));
     // Primitif memori (semua sasaran) lalu penjaga stack (cuma Unix; berkasnya menjaga dirinya).
-    std::fs::write(&p, concat!(include_str!("primitif.c"), "\n", include_str!("lebar_tabel.h"), include_str!("lebar.c"), "\n", include_str!("korutin.c"), "\n", include_str!("jaga_stack.c")))
+    std::fs::write(&p, SUMBER_C_RUNTIME)
         .map_err(|e| format!("gagal menulis {}: {}", p.display(), e))?;
     Ok(p)
 }

@@ -1810,9 +1810,7 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
                     let fp = self.fresh("sdt.");
                     self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}",
                         fp, v.ty.llvm_ty(), tempat, i));
-                    let fv = self.load_place(&fp, t);
-                    let baru = self.salin_dalam(&fv);
-                    self.simpan_slot_mentah(&fp, t, &baru);
+                    self.salin_field_di_tempat(&fp, t);
                 }
                 self.load_place(&tempat, &v.ty)
             }
@@ -1827,9 +1825,7 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
                     let fp = self.fresh("sds.");
                     self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}",
                         fp, v.ty.llvm_ty(), tempat, i));
-                    let fv = self.load_place(&fp, &f.1);
-                    let baru = self.salin_dalam(&fv);
-                    self.simpan_slot_mentah(&fp, &f.1, &baru);
+                    self.salin_field_di_tempat(&fp, &f.1);
                 }
                 self.load_place(&tempat, &v.ty)
             }
@@ -1857,9 +1853,7 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
                         if !self.butuh_salin(t) { continue; }
                         let fp = self.fresh("sdef.");
                         self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", fp, ps, blob, i));
-                        let fv = self.load_place(&fp, t);
-                        let baru = self.salin_dalam(&fv);
-                        self.simpan_slot_mentah(&fp, t, &baru);
+                        self.salin_field_di_tempat(&fp, t);
                     }
                     if !self.is_terminated() { self.terminate(format!("br label %{}", usai)); }
                 }

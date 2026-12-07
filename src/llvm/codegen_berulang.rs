@@ -51,12 +51,43 @@ impl Codegen {
         self.dan_ke_slot(slot, &Val { text: h, ty: JrgType::Bool });
     }
 
-    /// Salin-dalam `v` lewat `@salin.tipe.T(ptr)`, di tempat.
+    /// Salin-dalam `v` lewat `@salin.tipe.T(ptr)`, di tempat. Di luar badan penyalin, kotak yang ditunda di dalamnya
+    /// dikuras di sini (`jrg_salin_kuras`): rantai sejuta simpul tidak memakan stack C (#1389).
     pub(crate) fn salin_lewat_bantu(&mut self, v: &Val) -> Val {
         let f = self.simbol_bantu(BantuTipe::Salin, &v.ty);
         let p = self.spill_to_place(v);
         self.emit(format!("call void @{}(ptr {})", f, p));
+        if !self.salin_di_bantu {
+            self.ensure_extern("declare void @jrg_salin_kuras()", "jrg_salin_kuras");
+            self.emit("call void @jrg_salin_kuras()".to_string());
+        }
         self.load_place(&p, &v.ty)
+    }
+
+    /// Salin-dalam field di `fp` (bertipe `t`, apa adanya di tempat) dan tulis balik. Di badan penyalin, `Kotak`
+    /// berisi tipe berulang mendapat kotak baru berisi salinan DANGKAL, dan salinan dalamnya ditunda — di tempat, ke
+    /// kotak baru itu, jadi kerjanya sudah di tujuan akhir.
+    pub(crate) fn salin_field_di_tempat(&mut self, fp: &str, t: &JrgType) {
+        if let JrgType::Kotak(isi) = t {
+            if self.salin_di_bantu && matches!(&**isi, JrgType::Struct(n) | JrgType::Enum(n) if self.types.berulang(n)) {
+                let isi = (**isi).clone();
+                let (lama, baru, nilai) = (self.fresh("skl."), self.fresh("skb."), self.fresh("skv."));
+                self.emit(format!("{} = load ptr, ptr {}", lama, fp));
+                self.ensure_extern("declare ptr @jrg_alloc(i64, i64)", "jrg_alloc");
+                let (n, a) = (self.types.sizeof(&isi).max(1), self.types.alignof(&isi).max(1));
+                self.emit(format!("{} = call ptr @jrg_alloc(i64 {}, i64 {})", baru, n, a));
+                self.emit(format!("{} = load {}, ptr {}", nilai, isi.llvm_ty(), lama));
+                self.emit(format!("store {} {}, ptr {}", isi.llvm_ty(), nilai, baru));
+                self.emit(format!("store ptr {}, ptr {}", baru, fp));
+                let f = self.simbol_bantu(BantuTipe::Salin, &isi);
+                self.ensure_extern("declare void @jrg_salin_tunda(ptr, ptr)", "jrg_salin_tunda");
+                self.emit(format!("call void @jrg_salin_tunda(ptr @{}, ptr {})", f, baru));
+                return;
+            }
+        }
+        let fv = self.load_place(fp, t);
+        let baru = self.salin_dalam(&fv);
+        self.simpan_slot_mentah(fp, t, &baru);
     }
 
     pub(crate) fn pancarkan_bantu_tipe(&mut self, jenis: BantuTipe, ty: &JrgType) -> Result<(), String> {
@@ -86,8 +117,10 @@ impl Codegen {
             }
             BantuTipe::Salin => {
                 self.mulai_fungsi_kosong(JrgType::Unit);
+                let di_bantu = std::mem::replace(&mut self.salin_di_bantu, true);
                 let v = self.load_place("%p", ty);
                 let baru = self.salin_dalam(&v);
+                self.salin_di_bantu = di_bantu;
                 self.emit(format!("store {} {}, ptr %p", ty.llvm_ty(), baru.text));
                 self.terminate("ret void".to_string());
                 format!("define internal void @{}(ptr %p) {{\n{}}}\n", nama, self.take_function_body())

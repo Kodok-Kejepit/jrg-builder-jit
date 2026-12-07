@@ -716,6 +716,32 @@ void jrg_evak_kuras(void) {
     }
 }
 
+// Daftar kerja salin-dalam tipe rekursif (#1389): `@salin.tipe.T` menunda kotak di dalamnya alih-alih memanggil
+// dirinya; pintu masuknya menguras. Terpisah dari daftar evakuasi: salinan bisa lahir di mana saja, evakuasi tidak.
+static JrgEvakTunda *jrg_salin_tunda_isi;
+static int64_t jrg_salin_tunda_n, jrg_salin_tunda_kap;
+void jrg_salin_tunda(void (*f)(void *), void *p) {
+    if (jrg_salin_tunda_n == jrg_salin_tunda_kap) {
+        int64_t k = jrg_salin_tunda_kap < 64 ? 64 : jrg_salin_tunda_kap * 2;
+        JrgEvakTunda *b = realloc(jrg_salin_tunda_isi, (size_t)k * sizeof *b);
+        if (b == 0) {
+            static const char pesan[] = "memori habis";
+            jrg_panic((const unsigned char *)pesan, (int64_t)(sizeof pesan - 1));
+        }
+        jrg_salin_tunda_isi = b;
+        jrg_salin_tunda_kap = k;
+    }
+    jrg_salin_tunda_isi[jrg_salin_tunda_n].f = f;
+    jrg_salin_tunda_isi[jrg_salin_tunda_n].slot = p;
+    jrg_salin_tunda_n++;
+}
+void jrg_salin_kuras(void) {
+    while (jrg_salin_tunda_n > 0) {
+        JrgEvakTunda t = jrg_salin_tunda_isi[--jrg_salin_tunda_n];
+        t.f(t.slot);
+    }
+}
+
 void jrg_evak_any(JrgAny *a0, void (*buram)(int32_t, void *)) {
     JrgLukisDaftar kerja = { 0, 0, 0 };
     jrg_lukis_dorong(&kerja, 0, JRG_L_ANY, a0, 0);

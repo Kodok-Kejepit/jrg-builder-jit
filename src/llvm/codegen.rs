@@ -324,6 +324,8 @@ pub struct Codegen {
     pub(crate) bantu_tipe_ada: std::collections::HashSet<String>,
     /// Tipe yang badan fungsi bantunya sedang dibangun: tingkat pertamanya diturunkan sebaris.
     pub(crate) sebaris_sekali: Option<String>,
+    /// Sedang menurunkan badan `@salin.tipe.T`: kotak di dalamnya ditunda ke `jrg_salin_tunda`, bukan disalin rekursif.
+    pub(crate) salin_di_bantu: bool,
     pub(crate) pakai_jemb_buram: bool,
     /// Panggilan jembatan berikutnya cuma cadangan saat jalan (`JEMBATAN_CADANGAN`, bukan `PAKAI_JEMBATAN`).
     pub(crate) jembatan_cadangan: bool,
@@ -530,6 +532,7 @@ impl Codegen {
             desk_metode: None,
             bantu_tipe_ada: std::collections::HashSet::new(),
             sebaris_sekali: None,
+            salin_di_bantu: false,
             pakai_jemb_buram: false,
             jembatan_cadangan: false,
             pakai_sama_buram: false,
