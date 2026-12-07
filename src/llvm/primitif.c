@@ -217,7 +217,10 @@ static void jrg_peta_catat(JrgPetaKepala *h, const void *p, int64_t i, int64_t l
 // lahir, dengan kursor arena saat itu; `jrg_arena_pulih_ke` membebaskan yang kepalanya ikut dibuang (#1382).
 typedef struct { uintptr_t kepala; int32_t *indeks; uintptr_t pos; } JrgIndeksCatat;
 static JrgIndeksCatat *jrg_indeks_daftar;
-static int64_t jrg_indeks_n, jrg_indeks_kap;
+// `jrg_indeks_n`/`jrg_titipan_n` dibaca `jrg_arena_pulih_ke`: catatan kosong = tanpa panggilan (R0: ±64 instruksi per
+// pemulihan, 4 % `mixed_report`).
+int64_t jrg_indeks_n;
+static int64_t jrg_indeks_kap;
 uintptr_t jrg_arena_kursor_kini(void);
 _Bool jrg_arena_di_atas(uintptr_t p, uintptr_t kursor, uintptr_t chunk);
 
@@ -1144,7 +1147,8 @@ __attribute__((weak)) void jrg_jembatan_lepas_titipan(const JrgAny *);
 // Cap 0: lahir selama evakuasi, tidak pernah dilepas di sini.
 typedef struct { void *kotak; uintptr_t cap; int64_t bita; } JrgTitipanCatat;
 static JrgTitipanCatat *jrg_titipan_daftar;
-static int64_t jrg_titipan_n, jrg_titipan_kap, jrg_titipan_ulang;
+int64_t jrg_titipan_n;
+static int64_t jrg_titipan_kap, jrg_titipan_ulang;
 // Bita titipan yang bisa dilepas pemulihan berikutnya: ikut ambang `jrg_evak_perlu`, karena tinggal di `malloc`.
 int64_t jrg_titipan_bita;
 static void **jrg_titipan_tanda;

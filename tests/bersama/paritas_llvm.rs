@@ -207,6 +207,19 @@ pub fn main() {
     wok(dict { ...e }, dict { b: 1, ...c }, d["k3"])
 }
 "#),
+    // Runtime ringan R1: baris `wok` berisi bulat sampai 64 bit, `bool` dan literal teks dirakit di satu penyangga IR
+    // lalu dicetak sekali — tepi `i64`, `i32` negatif, UTF-8, teks kosong, `wok_`, `wok()` kosong.
+    ("wok dirakit satu penyangga", r#"package main
+pub fn main() {
+    let b = 3 > 2
+    var n: i32 = -7
+    wok(1, -9223372036854775807 - 1, 9223372036854775807, 0, "teks é", b, !b, n, "")
+    wok_("tanpa baris", 5)
+    wok()
+    wok("x", 10, "y")
+    for i in 0..3 { wok(i, i * i, i > 1) }
+}
+"#),
     // Dict campur yang kuncinya ditulisi jenis lain dari CLOSURE (menangkap pengikatan): petunjuk tipe per kunci dibuang
     // seperti tulisan di badan fungsinya sendiri (`infer_bentrok::tulisan_dict`).
     ("dict campur ditulisi jenis lain dari closure", r#"package main

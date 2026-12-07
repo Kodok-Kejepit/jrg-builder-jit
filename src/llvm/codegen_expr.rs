@@ -2245,7 +2245,7 @@ usai:\n  ret void\n}}\n", TABEL_DIGIT));
     }
 
     /// `@jrg_i64_teks`: bulat bertanda ke teks desimal di IR — digit ditulis dari belakang ke penyangga 20 byte di stack,
-    /// lalu satu `jrg_alloc` seukuran hasil (padanan `jrg_i64_to_str` tanpa mesin `fmt`). Nama `jrg_` membuat `emit`
+    /// lalu satu `jrg_alloc` seukuran hasil (tanpa mesin `fmt`; padanan runtime-nya sudah dibuang, runtime ringan R1). Nama `jrg_` membuat `emit`
     /// tetap memasang situs sebelum panggilannya, seperti dulu.
     fn pastikan_i64_teks(&mut self) {
         if !self.declared_externs.insert("jrg_i64_teks".to_string()) { return; }

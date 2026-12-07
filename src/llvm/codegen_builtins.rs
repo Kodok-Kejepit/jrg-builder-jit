@@ -555,6 +555,73 @@ impl Codegen {
         Ok(self.load_place(&result_slot, &JrgType::Str))
     }
 
+    /// Runtime ringan R1: satu baris `wok` yang panjang maksimumnya diketahui saat kompilasi (bulat sampai 64 bit,
+    /// `bool`, literal teks) dirakit di SATU penyangga stack di IR lalu dicetak sekali — dulu satu panggilan runtime per
+    /// nilai, spasi dan baris baru (`output_throughput`). Byte keluarannya sama; `false` = jalur per nilai.
+    fn cetak_rakit(&mut self, nilai: &[Val], args: &[Expr], se: i32, newline: bool) -> bool {
+        let mut maks = nilai.len().saturating_sub(1) + newline as usize;
+        for (v, a) in nilai.iter().zip(args) {
+            maks += match (&v.ty, a) {
+                (JrgType::I8 | JrgType::I16 | JrgType::I32 | JrgType::I64, _) => 20,
+                (JrgType::Bool, _) => 5,
+                (JrgType::Str, Expr::Literal(LitKind::Str(t) | LitKind::RawStr(t), _)) => t.len(),
+                _ => return false,
+            };
+        }
+        if nilai.is_empty() || maks > 4096 { return false; }
+        self.pastikan_tulis_bulat();
+        self.ensure_extern("declare void @jrg_print_bita(ptr, i64, i32)", "jrg_print_bita");
+        self.ensure_extern("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)", "llvm.memcpy.p0.p0.i64");
+        let buf = self.alloca_raw("cbr.", &format!("[{} x i8]", maks), Some(1));
+        let mut pos = buf.clone();
+        let maju = |cg: &mut Self, pos: &str, n: &str| {
+            let r = cg.fresh("cbp.");
+            cg.emit(format!("{} = getelementptr i8, ptr {}, i64 {}", r, pos, n));
+            r
+        };
+        for (i, v) in nilai.iter().enumerate() {
+            if i > 0 {
+                self.emit(format!("store i8 32, ptr {}", pos));
+                pos = maju(self, &pos, "1");
+            }
+            match &v.ty {
+                JrgType::Bool => {
+                    let (b, t, f) = (self.fresh("cbb."), self.intern_string("true"), self.intern_string("false"));
+                    let (tp, fp) = (self.split_str(&t).0, self.split_str(&f).0);
+                    let (src, n) = (self.fresh("cbs."), self.fresh("cbn."));
+                    self.emit(format!("{} = icmp ne i8 {}, 0", b, v.text));
+                    self.emit(format!("{} = select i1 {}, ptr {}, ptr {}", src, b, tp, fp));
+                    self.emit(format!("{} = select i1 {}, i64 4, i64 5", n, b));
+                    self.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {}, ptr {}, i64 {}, i1 false)", pos, src, n));
+                    pos = maju(self, &pos, &n);
+                }
+                JrgType::Str => {
+                    let (src, n) = self.split_str(v);
+                    self.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {}, ptr {}, i64 {}, i1 false)", pos, src, n));
+                    pos = maju(self, &pos, &n);
+                }
+                _ => {
+                    let v64 = self.coerce_longgar(v, &JrgType::lebar_mesin());
+                    let lebar = self.fresh("cbw.");
+                    self.emit(format!("{} = call i64 @jrg.lebar_bulat(i64 {})", lebar, v64.text));
+                    let ujung = maju(self, &pos, &lebar);
+                    self.emit(format!("call void @jrg.tulis_bulat(i64 {}, ptr {})", v64.text, ujung));
+                    pos = ujung;
+                }
+            }
+        }
+        if newline {
+            self.emit(format!("store i8 10, ptr {}", pos));
+            pos = maju(self, &pos, "1");
+        }
+        let (a0, a1, n) = (self.fresh("cba."), self.fresh("cba."), self.fresh("cbl."));
+        self.emit(format!("{} = ptrtoint ptr {} to i64", a0, buf));
+        self.emit(format!("{} = ptrtoint ptr {} to i64", a1, pos));
+        self.emit(format!("{} = sub i64 {}, {}", n, a1, a0));
+        self.emit(format!("call void @jrg_print_bita(ptr {}, i64 {}, i32 {})", buf, n, se));
+        true
+    }
+
     fn builtin_print(&mut self, args: &[Expr], to_stderr: bool, newline: bool) -> Result<Val, String> {
         self.ensure_extern("declare void @jrg_print_space(i32)", "jrg_print_space");
         self.ensure_extern("declare void @jrg_print_newline(i32)", "jrg_print_newline");
@@ -563,6 +630,7 @@ impl Codegen {
         // f-nya mencetak dulu menulis `1 ` di antara dua keluaran f.
         let mut nilai = Vec::with_capacity(args.len());
         for a in args { nilai.push(self.codegen_expr(a, None)?); }
+        if self.cetak_rakit(&nilai, args, se, newline) { return Ok(Val::unit()); }
         for (i, (v, a)) in nilai.iter().zip(args).enumerate() {
             if i > 0 { self.emit(format!("call void @jrg_print_space(i32 {})", se)); }
             // Span ARGUMENNYA: span kosong dulu terbaca sebagai baris 1 kolom 1.

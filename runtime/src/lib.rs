@@ -84,8 +84,9 @@ pub unsafe extern "C" fn jrg_arena_pulih_ke(kursor: usize, chunk: usize) {
     if CADANGAN_TERPAKAI { return; }
     let a = &mut *core::ptr::addr_of_mut!(ARENA);
     if a.chunk == t.chunk && a.kursor == t.kursor { return; }
-    jrg_peta_indeks_pulih(kursor, chunk);
-    jrg_titipan_pulih(kursor, chunk);
+    let titipan = jrg_titipan_n != 0;
+    if jrg_indeks_n != 0 { jrg_peta_indeks_pulih(kursor, chunk); }
+    if titipan { jrg_titipan_pulih(kursor, chunk); }
     let racun = racun_arena();
     if a.chunk == t.chunk {
         if racun && t.kursor < a.kursor { core::ptr::write_bytes(t.kursor as *mut u8, 0xDB, a.kursor - t.kursor); }
@@ -101,7 +102,7 @@ pub unsafe extern "C" fn jrg_arena_pulih_ke(kursor: usize, chunk: usize) {
             c = *(lama as *const usize);
             free(lama as *mut u8);
         }
-        if c != t.chunk { jrg_titipan_sesudah_pulih(); return; }
+        if c != t.chunk { if titipan { jrg_titipan_sesudah_pulih(); } return; }
         *(terbaru as *mut usize) = t.chunk;
         let awal = terbaru + 16;
         if racun {
@@ -110,7 +111,7 @@ pub unsafe extern "C" fn jrg_arena_pulih_ke(kursor: usize, chunk: usize) {
         a.kursor = awal;
         a.terakhir = awal;
     }
-    jrg_titipan_sesudah_pulih();
+    if titipan { jrg_titipan_sesudah_pulih(); }
     jrg_arena_gen += 1;
     jrg_teks_memo_p = core::ptr::null();
     jrg_teks_memo_l = 0;
@@ -168,6 +169,8 @@ extern "C" {
     fn jrg_titipan_sesudah_pulih();
     fn jrg_titipan_tanda_kosong();
     static jrg_titipan_bita: i64;
+    static jrg_indeks_n: i64;
+    static jrg_titipan_n: i64;
 }
 
 /// Kursor arena nilai untuk catatan indeks dict (`primitif.c`); 0 = jangan pernah dilepas (selama evakuasi `ARENA`
@@ -1091,11 +1094,6 @@ pub extern "C" fn jrg_set_stdout_buffering(mode: i32) {
 // ─────────────────────────────────────────────────────────────────────────
 
 #[no_mangle]
-pub extern "C" fn jrg_print_i64(v: i64, to_stderr: i32) {
-    write_fmt_out(format_args!("{}", v), to_stderr);
-}
-
-#[no_mangle]
 pub extern "C" fn jrg_print_u64(v: u64, to_stderr: i32) {
     write_fmt_out(format_args!("{}", v), to_stderr);
 }
@@ -1171,11 +1169,6 @@ pub extern "C" fn jrg_flush(to_stderr: i32) {
 // ─────────────────────────────────────────────────────────────────────────
 // to-string conversions (out-param pair)
 // ─────────────────────────────────────────────────────────────────────────
-
-#[no_mangle]
-pub extern "C" fn jrg_i64_to_str(v: i64, out_ptr: *mut *const u8, out_len: *mut i64) {
-    unsafe { emit_string(v.to_string(), out_ptr, out_len) };
-}
 
 #[no_mangle]
 pub extern "C" fn jrg_u64_to_str(v: u64, out_ptr: *mut *const u8, out_len: *mut i64) {
