@@ -12,7 +12,7 @@ pub const TAG_INT: i32 = 2;
 pub const TAG_FLOAT: i32 = 3;
 pub const TAG_RUNE: i32 = 4;
 /// `f32` (rencana pecahan aturan T): payload BIT `f64` dari nilai tepatnya, jadi pembaca nilai memperlakukannya seperti
-/// `TAG_FLOAT`; cuma tampil, `typeof` dan hasil `f32 op f32` yang membedakan. Dipakai hanya kalau `F32_SUNGGUHAN`.
+/// `TAG_FLOAT`; cuma tampil, `typeof` dan hasil `f32 op f32` yang membedakan. Dipakai hanya kalau `f32_sungguhan()`.
 pub const TAG_F32: i32 = 13;
 pub const TAG_STR: i32 = 5;
 pub const TAG_SLICE: i32 = 6;
@@ -35,7 +35,7 @@ pub fn tag_untuk(t: &JrgType) -> Option<i32> {
         JrgType::Dict(_) => TAG_DICT,
         JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Fn(..) | JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Sinkron(_) | JrgType::Alamat => TAG_BURAM,
         JrgType::Tuple(_) => TAG_BURAM,
-        JrgType::F32 if JrgType::F32_SUNGGUHAN => TAG_F32,
+        JrgType::F32 if crate::interpreter::konversi::f32_sungguhan() => TAG_F32,
         t if t.is_float() => TAG_FLOAT,
         t if t.is_int() => TAG_INT,
         _ => return None,
@@ -886,7 +886,7 @@ impl Codegen {
             (l_nil, JrgType::Nil), (l_bool, JrgType::Bool), (l_int, JrgType::int_bawaan()),
             (l_flt, JrgType::F64), (l_rune, JrgType::Rune), (l_str, JrgType::Str),
         ];
-        if JrgType::F32_SUNGGUHAN { daftar.push((l_f32, JrgType::F32)); }
+        if crate::interpreter::konversi::f32_sungguhan() { daftar.push((l_f32, JrgType::F32)); }
         for (lbl, ty) in daftar {
             self.start_block(lbl);
             let isi = self.buka_any(v, &ty, span)?;
@@ -999,7 +999,7 @@ impl Codegen {
             (TAG_DICT, JrgType::Dict(Box::new(JrgType::lebar_mesin()))),
         ];
         let mut golongan = golongan;
-        if JrgType::F32_SUNGGUHAN { golongan.push((TAG_F32, JrgType::F32)); }
+        if crate::interpreter::konversi::f32_sungguhan() { golongan.push((TAG_F32, JrgType::F32)); }
         let label: Vec<String> = golongan.iter()
             .map(|(t, _)| self.fresh_label(&format!("anyty.{}.", t)))
             .collect();
@@ -1225,7 +1225,7 @@ impl Codegen {
         let hasil = if *op == BinaryOp::Pow { self.pow_binop(&lb, &rb, span)? } else { self.arith_binop(op, &lb, &rb, span)? };
         let kotak = self.kotak_any(&hasil, span)?;
         // Aturan A: `f32` bertemu `f32` atau bulat tetap `f32` (dihitung di `f64` lalu dibulatkan, tepat untuk + - * /).
-        let kotak = if JrgType::F32_SUNGGUHAN {
+        let kotak = if crate::interpreter::konversi::f32_sungguhan() {
             // Operand dibulatkan ke `f32` DULU (bulat lewat `sitofp float`), lalu dihitung di `float` — persis jalur
             // statis `naikkan_campuran`; lewat `f64` lalu dibulatkan beda untuk bulat di atas 2^24.
             let (l32, r32) = (self.ke_f32_sesuai_tag(&l, &lt, span)?, self.ke_f32_sesuai_tag(&r, &rt, span)?);
@@ -1418,7 +1418,7 @@ impl Codegen {
 
 /// Kasus `switch` tambahan untuk `TAG_F32` ke label yang sama dengan pecahan — kosong selama sakelar mati (IR tetap).
 fn kasus_f32(label: &str) -> String {
-    if JrgType::F32_SUNGGUHAN { format!(" i32 {}, label %{}", TAG_F32, label) } else { String::new() }
+    if crate::interpreter::konversi::f32_sungguhan() { format!(" i32 {}, label %{}", TAG_F32, label) } else { String::new() }
 }
 
 impl Codegen {
@@ -1437,7 +1437,7 @@ impl Codegen {
     }
 
     pub(crate) fn tag_pecahan(&mut self, tag: &Val, adalah_float: String) -> String {
-        if !JrgType::F32_SUNGGUHAN { return adalah_float; }
+        if !crate::interpreter::konversi::f32_sungguhan() { return adalah_float; }
         let (f, r) = (self.fresh("anyf32."), self.fresh("anyfp."));
         self.emit(format!("{} = icmp eq i32 {}, {}", f, tag.text, TAG_F32));
         self.emit(format!("{} = or i1 {}, {}", r, adalah_float, f));

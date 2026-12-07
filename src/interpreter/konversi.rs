@@ -75,6 +75,13 @@ const NAMA_SASARAN: &[&str] = &[
     "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "f128",
 ];
 
+/// Sakelar rencana pecahan P2: `f32` tertulis jadi `f32` sungguhan (bukan `float`) — SATU tempat untuk tiga mesin
+/// (LLVM membacanya saat kompilasi, interpreter/VM saat jalan). Mati kecuali `JRG_F32=1`, sampai dinyalakan bersama.
+pub fn f32_sungguhan() -> bool {
+    static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *S.get_or_init(|| std::env::var("JRG_F32").is_ok_and(|v| v == "1"))
+}
+
 /// Literal pecahan ke `f32`, dibulatkan SEKALI dari teks desimalnya (`parse::<f32>` membulatkan tepat ke terdekat).
 /// Lewat `f64` dulu kadang beda satu ulp — tes `f32_dari_teks_bukan_lewat_f64`. Satu definisi untuk tiga mesin.
 pub fn pecahan32_dari_teks(teks: &str) -> Option<f32> { teks.parse::<f32>().ok() }

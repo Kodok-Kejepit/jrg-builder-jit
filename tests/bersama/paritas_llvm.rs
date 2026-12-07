@@ -7443,4 +7443,55 @@ pub fn main() {
     wok(d, ys)
 }
 "#),
+    // #1390: pola yang mengikat ekor dan `c = r` di lengan yang sama memindahkan ekornya; rantai asal tetap utuh, bentuk
+    // yang memakai `r` lagi tetap menyalin, `match` bersarang di lengan tidak menghapus penandanya.
+    ("pola memindahkan ekor ke yang dicocokkan", r#"package main
+enum L { Isi(int, L), Kosong }
+fn jumlah(l: L) -> int { return match l { L::Isi(x, r) => x + jumlah(r), L::Kosong => 0 } }
+pub fn main() {
+    var d = L::Kosong
+    for i in 0..6 { d = L::Isi(i, d) }
+    var c = d
+    var n = 0
+    var jalan = true
+    while jalan {
+        match c {
+            L::Isi(x, r) => { n = n + x
+                c = r }
+            L::Kosong => { jalan = false }
+        }
+    }
+    wok(n, jumlah(d), jumlah(c))
+    var e = d
+    match e {
+        L::Isi(_, r) => { e = r
+            wok(jumlah(r), jumlah(e)) }
+        L::Kosong => {}
+    }
+    var f = d
+    var k = 0
+    while k < 2 {
+        match f {
+            L::Isi(x, r) => {
+                match r { L::Isi(y, _) => wok("dalam", x, y), L::Kosong => wok("habis") }
+                f = r }
+            L::Kosong => {}
+        }
+        k = k + 1
+    }
+    wok(jumlah(f), jumlah(d))
+    var g = d
+    var m = 0
+    var terus = true
+    while terus {
+        match g {
+            L::Isi(x, r) => {
+                match x { 0 => { m = m + 100 }, _ => { m = m + x } }
+                g = r }
+            L::Kosong => { terus = false }
+        }
+    }
+    wok(m, jumlah(g), jumlah(d))
+}
+"#),
 ];

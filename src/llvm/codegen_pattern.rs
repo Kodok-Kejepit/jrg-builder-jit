@@ -231,6 +231,7 @@ impl Codegen {
         for (i, arm) in arms.iter().enumerate() {
             let next_lbl = if rencana.is_some() && i + 1 == n { tak_lbl.clone() } else { self.fresh_label("match.next.") };
             self.push_scope();
+            let mut lama_pindah: Option<Option<String>> = None;
             // Lengan yang PASTI tidak cocok (`Some(n)` atas dict) tidak diturunkan: pengikatnya tidak pernah ada.
             if rencana.is_none() && !arm.patterns.is_empty() && arm.patterns.iter().all(|p| Self::pola_varian_mustahil(p, &sty)) {
                 self.terminate(format!("br label %{}", next_lbl));
@@ -240,12 +241,20 @@ impl Codegen {
                     if i > 0 { self.terminate("unreachable".to_string()); }
                     self.start_block(arm_lbl[i].clone());
                 } else {
-                    self.try_arm(arm, &splace, &sty, &next_lbl)?;
+                    // Dipulihkan sesudah lengan, bukan dinolkan: `match` bersarang di lengan luar tidak boleh menghapus
+                    // penanda luar sebelum `c = r`-nya tercapai.
+                    let baru = self.pola_pindah_lengan(scrutinee, arm);
+                    lama_pindah = Some(std::mem::replace(&mut self.pola_pindah, baru));
+                    let r = self.try_arm(arm, &splace, &sty, &next_lbl);
+                    if r.is_err() { self.pola_pindah = lama_pindah.take().flatten(); }
+                    r?;
                 }
                 let bv = match &arm.body {
-                    MatchBody::Expr(e) => self.codegen_expr(e, if need_result { Some(&result_ty) } else { None })?,
-                    MatchBody::Block(b) => self.codegen_block_expr(b, if need_result { Some(&result_ty) } else { None })?,
+                    MatchBody::Expr(e) => self.codegen_expr(e, if need_result { Some(&result_ty) } else { None }),
+                    MatchBody::Block(b) => self.codegen_block_expr(b, if need_result { Some(&result_ty) } else { None }),
                 };
+                if let Some(l) = lama_pindah.take() { self.pola_pindah = l; }
+                let bv = bv?;
                 if !need_result && rekam && !self.is_terminated() && !matches!(bv.ty, JrgType::Unit | JrgType::Never) {
                     self.lengan_terlihat = Some(match &self.lengan_terlihat {
                         // Bulat beda lebar/tanda (`None => 0` lawan `Some(v)` ber-`i128`): tipe yang memuat keduanya.
@@ -295,6 +304,39 @@ impl Codegen {
         } else {
             Ok(Val::unit())
         }
+    }
+
+    /// `match c { P(.., r) => { ..; c = r } }`: `r` diikat tanpa salinan dan `c = r` memindahnya (#1390). Syarat: `c` lokal
+    /// polos, satu pola tanpa guard, `c = r` pernyataan langsung di blok lengan, dan tak ada pernyataan lain (atau ekor
+    /// blok, atau closure) yang menyebut `c` maupun `r`.
+    fn pola_pindah_lengan(&self, scrutinee: &Expr, arm: &MatchArm) -> Option<String> {
+        let Expr::Ident(c, _) = scrutinee else { return None };
+        if c == "self" || self.tangkapan.contains(c) || self.pinjaman.contains(c) || !self.akar_lokal_polos(scrutinee) { return None; }
+        let (MatchBody::Block(b), None, [pola]) = (&arm.body, &arm.guard, arm.patterns.as_slice()) else { return None };
+        let mut pengikat = Vec::new();
+        crate::parser::kumpul_nama_pola(pola, &mut pengikat);
+        let sebut = |st: &Stmt| {
+            let mut m = std::collections::HashSet::new();
+            crate::interpreter::capture::kumpul_nama_blok(&Block { stmts: vec![st.clone()], tail: None, span: b.span }, &mut m);
+            m
+        };
+        let mut r = None;
+        for st in &b.stmts {
+            let m = sebut(st);
+            if !m.contains(c.as_str()) { continue; }
+            if r.is_some() { return None; }
+            let Stmt::Assign(a) = st else { return None };
+            let ([Expr::Ident(t, _)], AssignOp::Eq, [Expr::Ident(v, _)]) = (a.targets.as_slice(), &a.op, a.values.as_slice()) else { return None };
+            if t != c || !pengikat.iter().any(|p| p == v) { return None; }
+            r = Some(v.clone());
+        }
+        let r = r?;
+        if b.stmts.iter().filter(|st| sebut(st).contains(r.as_str())).count() != 1 { return None; }
+        if let Some(e) = &b.tail {
+            let m = crate::interpreter::capture::names_mentioned(e);
+            if m.contains(c.as_str()) || m.contains(r.as_str()) { return None; }
+        }
+        Some(r)
     }
 
     /// Nilai kasus per lengan kalau `match` atas `int` bisa jadi satu `switch`: tiap lengan tanpa guard berpola literal
@@ -603,8 +645,9 @@ impl Codegen {
                     }
                     let v = self.load_place(place, ty);
                     // Nama baru = pemilik baru: tanpa salinan, menulis ke nama ini (atau
-                    // mengembalikannya) mengubah nilai yang dicocokkan.
-                    let v = if self.butuh_salin(ty) { self.salin_dalam(&v) } else { v };
+                    // mengembalikannya) mengubah nilai yang dicocokkan. Kecuali `pola_pindah` (#1390).
+                    let pindah = self.pola_pindah.as_deref() == Some(name.as_str());
+                    let v = if self.butuh_salin(ty) && !pindah { self.salin_dalam(&v) } else { v };
                     let slot = self.alloca_local(name, ty.clone());
                     if *ty != JrgType::Unit {
                         self.emit(format!("store {} {}, ptr {}", ty.llvm_ty(), v.text, slot));
@@ -863,7 +906,7 @@ impl Codegen {
             LitKind::Int(_, _) | LitKind::Float(_, _) => {
                 let mut g = vec![(TAG_INT, JrgType::int_bawaan(), !semua_bulat), (TAG_FLOAT, JrgType::pecahan_bawaan(), false)];
                 // `f32` bertag: literalnya dibulatkan ke `f32` (aturan L), jadi `0.1 =>` cocok dengan `0.1 as f32`.
-                if JrgType::F32_SUNGGUHAN { g.push((super::codegen_any::TAG_F32, JrgType::F32, false)); }
+                if crate::interpreter::konversi::f32_sungguhan() { g.push((super::codegen_any::TAG_F32, JrgType::F32, false)); }
                 g
             }
             LitKind::Bool(_) => vec![(TAG_BOOL, JrgType::Bool, false)],

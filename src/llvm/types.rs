@@ -66,9 +66,7 @@ impl JrgType {
     /// Pecahan milik pemakai yang tidak menulis lebarnya: literal, nama `float`, `math::PI`, sasaran konversi
     /// (rencana pecahan P1). `JrgType::F64` tertulis berarti `f64` KONKRET (payload `TAG_FLOAT`, ABI runtime, intrinsik).
     pub const fn pecahan_bawaan() -> JrgType { JrgType::F64 }
-    /// Rencana pecahan P2: `f32` tertulis jadi `F32` sungguhan. Mati sampai interpreter/VM (`Value::F32`) menyala di
-    /// gabungan yang sama — selama mati, `sema` memetakan `f32` ke `f64` seperti dulu (satu arti di tiga mesin).
-    pub const F32_SUNGGUHAN: bool = false;
+
     /// Lebar mesin: panjang, indeks, ukuran, hitungan, isi pengganti. Tetap `i64` apa pun `int_bawaan()`.
     pub const fn lebar_mesin() -> JrgType { JrgType::I64 }
     /// Teks IR `int_bawaan()` untuk string format (`forget`: tidak ada destruktor di konteks konstanta).
@@ -250,7 +248,7 @@ impl JrgType {
             | JrgType::U8 | JrgType::U16 | JrgType::U32 | JrgType::U64 | JrgType::U128
                 => "int".into(),
             // Keputusan pemilik (rencana pecahan): `f32` tertulis menjawab `f32`, `float` tetap untuk `f64`.
-            JrgType::F32 if JrgType::F32_SUNGGUHAN => "f32".into(),
+            JrgType::F32 if crate::interpreter::konversi::f32_sungguhan() => "f32".into(),
             JrgType::F32 | JrgType::F64 => "float".into(),
             JrgType::Rune => "rune".into(),
             JrgType::Nil => "nil".into(),

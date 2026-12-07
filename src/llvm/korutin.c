@@ -1008,6 +1008,9 @@ int32_t jrg_ptr_langkah(int64_t id, int64_t d, JrgAny *keluar) {
         s->isi.isi.i = h;
     } else if (s->isi.tag == 3) {
         s->isi.isi.f += (double)d;
+    } else if (s->isi.tag == 13) {
+        // `f32` (payload `double` tepatnya): bulat ke `f32` dulu, dijumlah di `float` (rencana pecahan aturan A).
+        s->isi.isi.f = (double)((float)s->isi.isi.f + (float)d);
     } else {
         jrg_any_salin(keluar);
         return 4;

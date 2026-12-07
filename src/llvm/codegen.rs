@@ -326,6 +326,8 @@ pub struct Codegen {
     pub(crate) sebaris_sekali: Option<String>,
     /// Sedang menurunkan badan `@salin.tipe.T`: kotak di dalamnya ditunda ke `jrg_salin_tunda`, bukan disalin rekursif.
     pub(crate) salin_di_bantu: bool,
+    /// Pengikat pola yang PINDAH tanpa salinan di lengan ini (`match c { L::Isi(x, r) => { .. c = r } }`, #1390).
+    pub(crate) pola_pindah: Option<String>,
     pub(crate) pakai_jemb_buram: bool,
     /// Panggilan jembatan berikutnya cuma cadangan saat jalan (`JEMBATAN_CADANGAN`, bukan `PAKAI_JEMBATAN`).
     pub(crate) jembatan_cadangan: bool,
@@ -533,6 +535,7 @@ impl Codegen {
             bantu_tipe_ada: std::collections::HashSet::new(),
             sebaris_sekali: None,
             salin_di_bantu: false,
+            pola_pindah: None,
             pakai_jemb_buram: false,
             jembatan_cadangan: false,
             pakai_sama_buram: false,

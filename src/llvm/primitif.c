@@ -370,7 +370,7 @@ static const char *const JRG_NAMA_TAG[] = { "nil", "bool", "int", "float", "rune
 static int jrg_any_golongan(const JrgAny *a) {
     switch (a->tag) {
         case 2: return 1;
-        case 3: return a->isi.f != a->isi.f ? 0 : 1;
+        case 3: case 13: return a->isi.f != a->isi.f ? 0 : 1;  // 13 = `f32`, payload `double` tepatnya
         case 1: return 2;
         case 4: return 3;
         case 5: return 4;
@@ -410,7 +410,7 @@ static void jrg_any_tak_sebanding(const char *pola, int64_t pl, const JrgAny *ki
     for (int64_t i = 0; i < pl && n < 480; i++) {
         if (pola[i] == 1 || pola[i] == 2) {
             int32_t t = (pola[i] == 1 ? kiri->tag : kanan->tag) & 255;
-            const char *nama = t <= 8 ? JRG_NAMA_TAG[t] : "nilai";
+            const char *nama = t <= 8 ? JRG_NAMA_TAG[t] : t == 13 ? "f32" : "nilai";
             for (; *nama && n < 500; nama++) pesan[n++] = *nama;
         } else {
             pesan[n++] = pola[i];
@@ -550,7 +550,7 @@ static uint32_t jrg_any_lukis(const JrgAny *a) {
     switch (a->tag & 255) {
         case 1: return JRG_L_BOOL;
         case 2: return JRG_L_INT;
-        case 3: return JRG_L_FLOAT;
+        case 3: case 13: return JRG_L_FLOAT;
         case 4: return JRG_L_RUNE;
         case 5: return JRG_L_STR;
         case 6: return JRG_L_SLICE | isi << 4;
@@ -752,7 +752,7 @@ void jrg_evak_any(JrgAny *a0, void (*buram)(int32_t, void *)) {
         if (j == JRG_L_ANY) {
             JrgAny *k = p;
             switch (k->tag & 255) {
-                case 0: case 1: case 2: case 3: case 4: case 8: break;
+                case 0: case 1: case 2: case 3: case 4: case 8: case 13: break;
                 case 5: k->isi.s.ptr = (const char *)jrg_evak_salin(k->isi.s.ptr, k->isi.s.len); break;
                 case 6: case 7: jrg_lukis_dorong(&kerja, 0, jrg_any_lukis(k), &k->isi, 0); break;
                 case 10: buram(k->tag, &k->isi); break;
@@ -875,7 +875,7 @@ void jrg_any_ubah(const JrgAny *a, int32_t kata, JrgAny *hasil, const char *pola
         if (pola[i] != 1) { pesan[n++] = pola[i]; continue; }
         if (dari != 0) { n = jrg_lukis_nama(dari, pesan, n, 600); continue; }
         int32_t t = a->tag & 255;
-        const char *nama = t <= 8 ? JRG_NAMA_TAG[t] : "nilai";
+        const char *nama = t <= 8 ? JRG_NAMA_TAG[t] : t == 13 ? "f32" : "nilai";
         for (; *nama && n < 600; nama++) pesan[n++] = *nama;
     }
     jrg_panic((const unsigned char *)pesan, n);

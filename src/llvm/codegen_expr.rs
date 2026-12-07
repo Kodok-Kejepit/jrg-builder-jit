@@ -404,7 +404,7 @@ impl Codegen {
         let negatif_ke_tak_bertanda = matches!(e, Expr::Unary { op: UnaryOp::Neg, .. })
             && lawan.is_int() && !lawan.is_signed_int();
         // Literal pecahan lawan kotak: dikotak nanti menurut tag lawannya saat jalan (`literal_lawan_kotak`, aturan L).
-        if JrgType::F32_SUNGGUHAN && *lawan == JrgType::Any && v.ty.is_float() { return v; }
+        if crate::interpreter::konversi::f32_sungguhan() && *lawan == JrgType::Any && v.ty.is_float() { return v; }
         if is_malleable_literal(e) && punya_hint && !angka_ke_non && !negatif_ke_tak_bertanda
             && skalar(&v.ty) && skalar(lawan) && boleh_ikut(&v.ty, lawan)
         {
@@ -500,7 +500,7 @@ impl Codegen {
         }
         // Aturan L atas nilai bertag: literal pecahan yang berpasangan dengan kotak dikotak sebagai `f32` (dibulatkan dari
         // teksnya) kalau kotak itu `f32` saat jalan, selain itu `float` — seperti acuan yang memutuskannya saat jalan.
-        let (lv, rv) = if JrgType::F32_SUNGGUHAN {
+        let (lv, rv) = if crate::interpreter::konversi::f32_sungguhan() {
             let lv = if rv.ty == JrgType::Any { self.literal_lawan_kotak(lhs, lv, &rv, span)? } else { lv };
             let rv = if lv.ty == JrgType::Any { self.literal_lawan_kotak(rhs, rv, &lv, span)? } else { rv };
             (lv, rv)

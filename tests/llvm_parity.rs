@@ -711,6 +711,9 @@ const BIAYA_LLVM: &[(&str, &str, &str, usize, f64)] = &[
     // `None` di kepala: badan diganti `N` → angka di semua tempat, juga di dalam `None`.
     ("n = S { v: i, next: Some(n) } membangun rantai", "struct S { pub v: int, pub next: Option<S> }\nfn ujung() -> S { return S { v: 0, next: None } }\n",
      "var n = ujung()\n var i = 0\n while i < N { n = S { v: i, next: Some(n) }\n i += 1 }\n wok(n.v)", 50_000, 24.0),
+    // #1390: `match c { L::Isi(x, r) => { .. c = r } }` memindahkan ekornya — dulu disalin tiap langkah (8 000 simpul 1,4 s).
+    ("c = r menelusuri rantai", "enum L { Isi(int, L), Kosong }\n",
+     "var d = L::Kosong\n var i = 0\n while i < N { d = L::Isi(i, d)\n i += 1 }\n var n = 0\n var c = d\n var jalan = true\n while jalan {\n match c {\n L::Isi(x, r) => { n = n + x\n c = r }\n L::Kosong => { jalan = false }\n }\n }\n wok(n)", 50_000, 24.0),
     ("d = E::V { a: i, b: d } membangun rantai", "enum E { V { a: int, b: E }, K }\n",
      "var d = E::K\n var i = 0\n while i < N { d = E::V { a: i, b: d }\n i += 1 }\n match d { E::V { a, b: _ } => wok(a), E::K => wok(0) }", 50_000, 24.0),
     // Fase AMAN-35 (#922): rune ditempel lewat penyangga stack — dulu tiap rune teks arena baru, `s` disalin.

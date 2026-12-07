@@ -567,7 +567,8 @@ impl Codegen {
             self.catatan_koersi = catatan_lama;
             self.nama_diikat = nama_lama;
             let v = v?;
-            let milik = std::mem::take(&mut self.lit_milik) | std::mem::take(&mut self.hasil_pindah_milik);
+            let milik = std::mem::take(&mut self.lit_milik) | std::mem::take(&mut self.hasil_pindah_milik)
+                | matches!(val_expr, Expr::Ident(n, _) if self.pola_pindah.as_deref() == Some(n.as_str()));
             let v = if milik || tanpa_salin { v } else { self.ambil_milik(val_expr, v)? };
             new_vals.push(v);
         }
