@@ -1194,8 +1194,11 @@ impl Codegen {
             "exp" => Some("exp"),
             _ => None,
         };
+        // Aturan M (rencana pecahan): atas `f32` dihitung di `f64` lalu dibulatkan ke `f32` — sama di semua mesin.
+        let ke32 = |cg: &mut Self, h: Val| if v0.ty == JrgType::F32 { cg.coerce_longgar(&h, &JrgType::F32) } else { h };
         if let Some(stem) = intrinsic {
-            return Ok(self.emit_float_intrinsic1(stem, &v));
+            let h = self.emit_float_intrinsic1(stem, &v);
+            return Ok(ke32(self, h));
         }
         self.ensure_extern(&format!("declare double @{}(double)", fname), fname);
         let r = self.fresh("libm.");
@@ -1206,7 +1209,7 @@ impl Codegen {
             fname,
             v.text
         ));
-        Ok(Val { text: r, ty: JrgType::F64 })
+        Ok(ke32(self, Val { text: r, ty: JrgType::F64 }))
     }
 
     fn builtin_libm2(&mut self, args: &[Expr], fname: &str, span: Span) -> Result<Val, String> {

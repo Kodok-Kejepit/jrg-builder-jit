@@ -403,6 +403,8 @@ impl Codegen {
         // 18446744073709551615; sebagai `int` ia dibanding di lebar bersama dan jawabannya tepat.
         let negatif_ke_tak_bertanda = matches!(e, Expr::Unary { op: UnaryOp::Neg, .. })
             && lawan.is_int() && !lawan.is_signed_int();
+        // Literal pecahan lawan kotak: dikotak nanti menurut tag lawannya saat jalan (`literal_lawan_kotak`, aturan L).
+        if JrgType::F32_SUNGGUHAN && *lawan == JrgType::Any && v.ty.is_float() { return v; }
         if is_malleable_literal(e) && punya_hint && !angka_ke_non && !negatif_ke_tak_bertanda
             && skalar(&v.ty) && skalar(lawan) && boleh_ikut(&v.ty, lawan)
         {
@@ -496,6 +498,13 @@ impl Codegen {
                 return Ok(Val { text: if *op == BinaryOp::Ne { "1" } else { "0" }.to_string(), ty: JrgType::Bool });
             }
         }
+        // Aturan L atas nilai bertag: literal pecahan yang berpasangan dengan kotak dikotak sebagai `f32` (dibulatkan dari
+        // teksnya) kalau kotak itu `f32` saat jalan, selain itu `float` — seperti acuan yang memutuskannya saat jalan.
+        let (lv, rv) = if JrgType::F32_SUNGGUHAN {
+            let lv = if rv.ty == JrgType::Any { self.literal_lawan_kotak(lhs, lv, &rv, span)? } else { lv };
+            let rv = if lv.ty == JrgType::Any { self.literal_lawan_kotak(rhs, rv, &lv, span)? } else { rv };
+            (lv, rv)
+        } else { (lv, rv) };
         // Bulat lawan pecahan dibandingkan TEPAT, bukan lewat `sitofp` yang membulatkan di atas 2^53 (AGI-20261202-03).
         let bulat_64 = |t: &JrgType| t.is_int() && t.int_bits().is_some_and(|b| b < 64 || (b == 64 && t.is_signed_int()));
         let banding = matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge);
@@ -540,6 +549,28 @@ impl Codegen {
     }
 
     /// Uji `lv == lit` dengan definisi `==` yang sama dengan operator `==` biner.
+    /// `v` adalah literal pecahan (`e`) yang berpasangan dengan kotak `lawan`: kotak pilihan saat jalan — `f32` dari
+    /// teksnya kalau `lawan` bertag `f32`, `float` selain itu. Bukan literal pecahan: `v` apa adanya.
+    fn literal_lawan_kotak(&mut self, e: Option<&Expr>, v: Val, lawan: &Val, span: Span) -> Result<Val, String> {
+        let (neg, inti) = match e {
+            Some(Expr::Unary { op: UnaryOp::Neg, expr, .. }) => (true, &**expr),
+            Some(x) => (false, x),
+            None => return Ok(v),
+        };
+        let Expr::Literal(LitKind::Float(f, label), _) = inti else { return Ok(v) };
+        if v.ty == JrgType::Any || !v.ty.is_float() { return Ok(v); }
+        let teks = label.teks.as_deref().map(|t| if neg { format!("-{}", t) } else { t.to_string() });
+        let f = if neg { -*f } else { *f };
+        let k64 = self.kotak_any(&v, span)?;
+        let c32 = Val { text: konstanta_pecahan(f, teks.as_deref(), &JrgType::F32), ty: JrgType::F32 };
+        let k32 = self.kotak_any(&c32, span)?;
+        let tag = self.tag_any(lawan);
+        let (c, r) = (self.fresh("litk."), self.fresh("litk."));
+        self.emit(format!("{} = icmp eq i32 {}, {}", c, tag.text, super::codegen_any::TAG_F32));
+        self.emit(format!("{} = select i1 {}, %JrgAny {}, %JrgAny {}", r, c, k32.text, k64.text));
+        Ok(Val { text: r, ty: JrgType::Any })
+    }
+
     pub(crate) fn bandingkan_eq_literal(&mut self, lv: Val, lit: &LitKind, span: Span) -> Result<Val, String> {
         let rhs = expr_dari_lit_pola(lit, span);
         let rhs_malleable = is_malleable_literal(&rhs);

@@ -207,6 +207,20 @@ pub fn main() {
     wok(dict { ...e }, dict { b: 1, ...c }, d["k3"])
 }
 "#),
+    // Lokal BERANOTASI yang ditulis ke dict berisi jenis lain membuat dict-nya bertag, seperti yang tanpa anotasi —
+    // dulu penyimpul tidak mengenal tipe lokal beranotasi dan LLVM menolak `d["q"] = a` (`float` ke `int`).
+    ("lokal beranotasi ditulis ke dict berjenis lain", r#"package main
+pub fn main() {
+    let a: float = 0.1
+    var d = {"p": 1}
+    d["q"] = a
+    wok(d, typeof(d["q"]))
+    let s: string = "teks"
+    var e = {"n": 1}
+    e["t"] = s
+    wok(e)
+}
+"#),
     // Runtime ringan R1: baris `wok` berisi bulat sampai 64 bit, `bool` dan literal teks dirakit di satu penyangga IR
     // lalu dicetak sekali — tepi `i64`, `i32` negatif, UTF-8, teks kosong, `wok_`, `wok()` kosong.
     ("wok dirakit satu penyangga", r#"package main

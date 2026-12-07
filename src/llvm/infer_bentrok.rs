@@ -313,7 +313,14 @@ pub fn dict_ditulis_jenis_lain(cg: &Codegen, b: &crate::parser::Block, subst: &T
     let (mut lahir, mut tulis) = (Vec::new(), Vec::new());
     tulisan_dict(b, &mut lahir, &mut tulis);
     // Tipe awal tiap lokal dikenal, supaya nilai yang ditulis boleh menyebutnya: `m[i] = m[i].push([5])`.
+    // Lokal BERANOTASI dari anotasinya — dulu tak dikenal, jadi `d["q"] = a` atas `a: float` tidak membuat `d` bertag.
     let mut lokal = Lokal::new();
+    let mut beranotasi = Vec::new();
+    lokal_beranotasi(b, &mut beranotasi);
+    let ctx = super::sema::TypeResolveCtx { tables: &cg.tables, subst };
+    for (n, te) in &beranotasi {
+        if let Ok(t) = super::sema::resolve_type_expr(te, &ctx) { lokal.entry(n.clone()).or_insert(t); }
+    }
     for (n, init) in &lahir {
         if let Some(t) = cg.tipe_ekspresi(init, &lokal, subst, "") { lokal.entry(n.clone()).or_insert(t); }
     }
@@ -332,6 +339,29 @@ pub fn dict_ditulis_jenis_lain(cg: &Codegen, b: &crate::parser::Block, subst: &T
         if akhir != awal { hasil.push((n.clone(), akhir)); }
     }
     hasil
+}
+
+/// `let`/`var` BERANOTASI di blok (dan blok di dalamnya): nama dan anotasinya.
+fn lokal_beranotasi(b: &crate::parser::Block, out: &mut Vec<(String, TypeExpr)>) {
+    for s in &b.stmts {
+        match s {
+            Stmt::Let(l) => if let (Some(n), Some(t)) = (super::codegen::pattern_simple_name(&l.pattern), &l.ty) {
+                out.push((n, t.clone()));
+            },
+            Stmt::Var(v) => if let Some(t) = &v.ty { out.push((v.name.clone(), t.clone())); },
+            Stmt::Block(bb) => lokal_beranotasi(bb, out),
+            Stmt::While(w) => lokal_beranotasi(&w.body, out),
+            Stmt::Loop(l) => lokal_beranotasi(&l.body, out),
+            Stmt::For(crate::parser::ForStmt::Classic { body, .. })
+            | Stmt::For(crate::parser::ForStmt::Range { body, .. }) => lokal_beranotasi(body, out),
+            Stmt::If(i) => {
+                lokal_beranotasi(&i.then, out);
+                for (_, _, bb) in &i.else_ifs { lokal_beranotasi(bb, out); }
+                if let Some(bb) = &i.else_ { lokal_beranotasi(bb, out); }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Tabel tipe per kunci literal `{"k": v, ..}` (bentuk turunannya `::dict::from_pairs([[k, v], ..])`), seperti

@@ -860,7 +860,12 @@ impl Codegen {
         self.emit(format!("store i1 false, ptr {}", hasil));
         let l_end = self.fresh_label("pany.end.");
         let golongan: Vec<(i32, JrgType, bool)> = match contoh {
-            LitKind::Int(_, _) | LitKind::Float(_, _) => vec![(TAG_INT, JrgType::int_bawaan(), !semua_bulat), (TAG_FLOAT, JrgType::pecahan_bawaan(), false)],
+            LitKind::Int(_, _) | LitKind::Float(_, _) => {
+                let mut g = vec![(TAG_INT, JrgType::int_bawaan(), !semua_bulat), (TAG_FLOAT, JrgType::pecahan_bawaan(), false)];
+                // `f32` bertag: literalnya dibulatkan ke `f32` (aturan L), jadi `0.1 =>` cocok dengan `0.1 as f32`.
+                if JrgType::F32_SUNGGUHAN { g.push((super::codegen_any::TAG_F32, JrgType::F32, false)); }
+                g
+            }
             LitKind::Bool(_) => vec![(TAG_BOOL, JrgType::Bool, false)],
             LitKind::Str(_) | LitKind::RawStr(_) => vec![(TAG_STR, JrgType::Str, false)],
             LitKind::Rune(_) => vec![(TAG_RUNE, JrgType::Rune, false)],
