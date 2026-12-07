@@ -1,243 +1,25 @@
 // src/stdlib/tar.rs — `tar::`: arsip tar (ustar, POSIX pax, nama panjang GNU), juga `.tar.gz`, tanpa dependensi.
 // Kelas celah pustaka tar bahasa lain ditutup sejak lahir: tar-slip, tautan, dua ukuran untuk satu entri, sparse.
 
-use std::collections::HashMap;
 #[cfg(not(unix))]
 use std::io::Write;
 use std::path::PathBuf;
 
 use crate::interpreter::{err_value, ok_value, Value};
-use crate::stdlib::zip::{periksa_nama, periksa_tabrakan, MAKS_ENTRI, MAKS_SATU, MAKS_TOTAL};
+use crate::stdlib::zip::{lewat_arsip, periksa_nama, periksa_tabrakan, MAKS_ENTRI};
 #[cfg(not(unix))]
 use crate::stdlib::zip::siapkan_folder;
 use crate::vm::vm::Vm;
 
-/// Kepala pax dan nama panjang GNU paling besar — isinya cuma nama dan beberapa angka.
-const MAKS_META: u64 = 1 << 20;
-const BLOK: usize = 512;
+/// Pembaca dan pemeriksa arsip: satu definisi dengan runtime LLVM (`arsip_inti`).
+pub use crate::arsip_inti::{buka_mampat, tar_daftar as baca_daftar, EntriTar as Entri, Jenis, BLOK};
 
 pub fn register(vm: &mut Vm) {
-    vm.def("tar::list", |a| crate::stdlib::sistem::lewat_hasil(a, t_list));
-    vm.def("tar::read", |a| crate::stdlib::sistem::lewat_hasil(a, |a| t_read(a, false)));
-    vm.def("tar::read_text", |a| crate::stdlib::sistem::lewat_hasil(a, |a| t_read(a, true)));
+    vm.def("tar::list", |a| crate::stdlib::sistem::lewat_hasil(a, |a| lewat_arsip("tar::list", a)));
+    vm.def("tar::read", |a| crate::stdlib::sistem::lewat_hasil(a, |a| lewat_arsip("tar::read", a)));
+    vm.def("tar::read_text", |a| crate::stdlib::sistem::lewat_hasil(a, |a| lewat_arsip("tar::read_text", a)));
     vm.def("tar::extract", |a| crate::stdlib::sistem::lewat_hasil(a, t_extract));
     vm.def("tar::create", |a| crate::stdlib::sistem::lewat_hasil(a, t_create));
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Jenis { Berkas, Folder, Symlink, Hardlink, Perangkat, Fifo }
-
-impl Jenis {
-    fn kata(self) -> &'static str {
-        match self {
-            Jenis::Berkas => "berkas", Jenis::Folder => "folder", Jenis::Symlink => "symlink",
-            Jenis::Hardlink => "hardlink", Jenis::Perangkat => "perangkat", Jenis::Fifo => "fifo",
-        }
-    }
-}
-
-/// Satu entri yang sudah diperiksa; `data` adalah posisi isinya di arsip (tanpa gzip).
-#[derive(Debug)]
-pub struct Entri {
-    pub nama: String,
-    pub jenis: Jenis,
-    pub tautan: String,
-    pub ukuran: u64,
-    pub data: usize,
-    pub exe: bool,
-}
-
-/// Angka kepala: oktal berakhiran spasi/NUL, atau base-256 GNU (bit tinggi); selain itu ditolak, bukan dibaca 0.
-fn angka(f: &[u8], apa: &str) -> Result<u64, String> {
-    let salah = || format!("{} di kepala tar bukan angka yang sah", apa);
-    if f[0] & 0x80 != 0 {
-        if f[0] & 0x40 != 0 { return Err(format!("{} di kepala tar negatif", apa)); }
-        let mut v = (f[0] & 0x3f) as u64;
-        for &b in &f[1..] { v = v.checked_mul(256).and_then(|v| v.checked_add(b as u64)).ok_or_else(salah)?; }
-        return Ok(v);
-    }
-    let mut i = 0;
-    while i < f.len() && f[i] == b' ' { i += 1; }
-    let mut v: u64 = 0;
-    while i < f.len() && (b'0'..=b'7').contains(&f[i]) {
-        v = v.checked_mul(8).and_then(|v| v.checked_add((f[i] - b'0') as u64)).ok_or_else(salah)?;
-        i += 1;
-    }
-    if f[i..].iter().any(|&b| b != b' ' && b != 0) { return Err(salah()); }
-    Ok(v)
-}
-
-fn teks_c(f: &[u8], apa: &str) -> Result<String, String> {
-    let n = f.iter().position(|&b| b == 0).unwrap_or(f.len());
-    String::from_utf8(f[..n].to_vec()).map_err(|_| format!("{} di kepala tar bukan UTF-8", apa))
-}
-
-/// Rekaman pax `"<panjang> <kunci>=<nilai>\n"`; panjangnya harus tepat, kunci kembar ditolak.
-fn urai_pax(d: &[u8]) -> Result<HashMap<String, String>, String> {
-    let mut m = HashMap::new();
-    let mut p = 0;
-    while p < d.len() {
-        let sp = d[p..].iter().position(|&b| b == b' ').ok_or("rekaman pax tanpa panjang")?;
-        let pj: usize = std::str::from_utf8(&d[p..p + sp]).ok().filter(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()))
-            .and_then(|s| s.parse().ok()).ok_or("panjang rekaman pax bukan angka")?;
-        if pj <= sp + 1 || p + pj > d.len() || d[p + pj - 1] != b'\n' {
-            return Err("panjang rekaman pax tidak cocok dengan isinya".into());
-        }
-        let isi = std::str::from_utf8(&d[p + sp + 1..p + pj - 1]).map_err(|_| "rekaman pax bukan UTF-8")?;
-        let (k, v) = isi.split_once('=').ok_or("rekaman pax tanpa `=`")?;
-        if k.is_empty() { return Err("rekaman pax berkunci kosong".into()); }
-        if m.insert(k.to_string(), v.to_string()).is_some() {
-            return Err(format!("kunci pax `{}` muncul dua kali — pembaca lain bisa memilih yang lain", k));
-        }
-        p += pj;
-    }
-    Ok(m)
-}
-
-/// `.tar.gz` dibongkar dulu (batas bom yang sama); format mampat lain disebut, bukan dibaca sebagai tar rusak.
-pub fn buka_mampat(b: Vec<u8>) -> Result<Vec<u8>, String> {
-    if b.starts_with(&[0x1f, 0x8b]) {
-        return crate::stdlib::gzip::bongkar(&b, MAKS_TOTAL as usize + (64 << 20)).map_err(|e| {
-            if e.contains("melewati batas") { format!("isi gzip-nya lebih dari {} MiB — dianggap bom", MAKS_TOTAL >> 20) }
-            else { format!("lapisan gzip: {}", e) }
-        });
-    }
-    for (sidik, apa) in [(&b"BZh"[..], "bzip2"), (&[0xfd, b'7', b'z', b'X', b'Z', 0][..], "xz"), (&[0x28, 0xb5, 0x2f, 0xfd][..], "zstd")] {
-        if b.starts_with(sidik) { return Err(format!("dimampatkan dengan {} — yang didukung cuma tar polos dan gzip", apa)); }
-    }
-    Ok(b)
-}
-
-/// Baca dan periksa seluruh arsip. Tidak ada yang ditulis di sini, dan tidak ada entri yang dibuang diam-diam.
-pub fn baca_daftar(b: &[u8]) -> Result<Vec<Entri>, String> {
-    let mut hasil: Vec<Entri> = Vec::new();
-    let (mut p, mut total) = (0usize, 0u64);
-    let mut pax: Option<HashMap<String, String>> = None;
-    let (mut nama_gnu, mut tautan_gnu): (Option<String>, Option<String>) = (None, None);
-    loop {
-        if p == b.len() { return Err("arsip berakhir tanpa penanda akhir (dua blok nol) — terpotong?".into()); }
-        if p + BLOK > b.len() { return Err("kepala tar terpotong".into()); }
-        let h = &b[p..p + BLOK];
-        if h.iter().all(|&x| x == 0) {
-            if pax.is_some() || nama_gnu.is_some() || tautan_gnu.is_some() {
-                return Err("kepala pax atau nama panjang tanpa entri sesudahnya".into());
-            }
-            // Sesudah penanda akhir cuma boleh ada nol (pengisi rekaman); data lain ditolak, bukan dibuang.
-            if b[p..].iter().any(|&x| x != 0) {
-                return Err(format!("ada data sesudah penanda akhir arsip (byte ke-{}) — ditolak, bukan dibuang diam-diam",
-                                   p + b[p..].iter().position(|&x| x != 0).unwrap()));
-            }
-            break;
-        }
-        let ke = hasil.len() + 1;
-        let cek = angka(&h[148..156], "checksum")?;
-        let tak_bertanda: u64 = h.iter().enumerate().map(|(i, &x)| if (148..156).contains(&i) { 32 } else { x as u64 }).sum();
-        let bertanda: i64 = h.iter().enumerate().map(|(i, &x)| if (148..156).contains(&i) { 32 } else { x as i8 as i64 }).sum();
-        if cek != tak_bertanda && cek as i64 != bertanda {
-            return Err(if p == 0 { "bukan arsip tar (checksum kepala pertama tidak cocok)".into() }
-                       else { format!("checksum kepala entri ke-{} tidak cocok — arsipnya rusak", ke) });
-        }
-        let posix = &h[257..263] == b"ustar\0";
-        let gnu = &h[257..265] == b"ustar  \0";
-        if !posix && !gnu && h[257..265].iter().any(|&x| x != 0) {
-            return Err(format!("penanda format kepala entri ke-{} tidak dikenal", ke));
-        }
-        let jenis_b = h[156];
-        let mut ukuran = angka(&h[124..136], "ukuran")?;
-        let awal = p + BLOK;
-        let isi_akhir = |u: u64| -> Result<usize, String> {
-            let u = usize::try_from(u).map_err(|_| "ukuran entri terlalu besar".to_string())?;
-            awal.checked_add(u).filter(|&a| a <= b.len()).ok_or_else(|| format!("isi entri ke-{} terpotong", ke))
-        };
-        if matches!(jenis_b, b'x' | b'g' | b'L' | b'K') {
-            if ukuran > MAKS_META { return Err(format!("kepala tambahan berukuran {} byte — dianggap serangan", ukuran)); }
-            let akhir = isi_akhir(ukuran)?;
-            let d = &b[awal..akhir];
-            match jenis_b {
-                b'x' => {
-                    if pax.is_some() { return Err("dua kepala pax berturut-turut untuk satu entri".into()); }
-                    pax = Some(urai_pax(d)?);
-                }
-                b'g' => {
-                    let g = urai_pax(d)?;
-                    if let Some(k) = g.keys().find(|k| matches!(k.as_str(), "path" | "linkpath" | "size") || k.starts_with("GNU.sparse")) {
-                        return Err(format!("kepala pax global memuat `{}` — berlaku untuk semua entri, ditolak", k));
-                    }
-                }
-                _ => {
-                    let slot = if jenis_b == b'L' { &mut nama_gnu } else { &mut tautan_gnu };
-                    if slot.is_some() { return Err("dua nama panjang GNU berturut-turut untuk satu entri".into()); }
-                    *slot = Some(teks_c(d, "nama panjang GNU")?);
-                }
-            }
-            p = awal + (akhir - awal).div_ceil(BLOK) * BLOK;
-            continue;
-        }
-        let jenis = match jenis_b {
-            b'0' | 0 | b'7' => Jenis::Berkas,
-            b'5' => Jenis::Folder,
-            b'2' => Jenis::Symlink,
-            b'1' => Jenis::Hardlink,
-            b'3' | b'4' => Jenis::Perangkat,
-            b'6' => Jenis::Fifo,
-            b'S' => return Err(format!("entri ke-{} berkas sparse GNU — tidak didukung, isinya akan terbaca salah", ke)),
-            lain => return Err(format!("jenis entri `{}` di entri ke-{} tidak didukung", (lain as char).escape_default(), ke)),
-        };
-        let px = pax.take().unwrap_or_default();
-        if let Some(k) = px.keys().find(|k| k.starts_with("GNU.sparse")) {
-            return Err(format!("entri ke-{} memuat `{}` (sparse) — tidak didukung, isinya akan terbaca salah", ke, k));
-        }
-        // Ukuran pax menang, tapi dua ukuran BERBEDA untuk satu entri adalah dua arsip (kelas CVE-2025-62518).
-        if let Some(s) = px.get("size") {
-            let n: u64 = s.parse().ok().filter(|_| s.bytes().all(|c| c.is_ascii_digit())).ok_or("ukuran pax bukan angka")?;
-            if ukuran != 0 && ukuran != n {
-                return Err(format!("entri ke-{} punya dua ukuran ({} di kepala ustar, {} di pax) — pembaca lain bisa \
-                                    membaca arsip yang berbeda", ke, ukuran, n));
-            }
-            ukuran = n;
-        }
-        let mut nama = match (px.get("path"), nama_gnu.take()) {
-            (Some(_), Some(_)) => return Err(format!("entri ke-{} punya nama pax dan nama panjang GNU sekaligus", ke)),
-            (Some(n), None) => n.clone(),
-            (None, Some(n)) => n,
-            (None, None) => {
-                let n = teks_c(&h[0..100], "nama")?;
-                let awalan = if posix { teks_c(&h[345..500], "awalan nama")? } else { String::new() };
-                if awalan.is_empty() { n } else { format!("{}/{}", awalan, n) }
-            }
-        };
-        let tautan = match (px.get("linkpath"), tautan_gnu.take()) {
-            (Some(_), Some(_)) => return Err(format!("entri ke-{} punya tujuan tautan pax dan GNU sekaligus", ke)),
-            (Some(t), None) => t.clone(),
-            (None, Some(t)) => t,
-            (None, None) => teks_c(&h[157..257], "tujuan tautan")?,
-        };
-        let mode = angka(&h[100..108], "mode")?;
-        let akhir = isi_akhir(ukuran)?;
-        p = awal + (akhir - awal).div_ceil(BLOK) * BLOK;
-        // `./a` (keluaran `tar -C d .`) berarti `a`; `./` sendiri adalah folder tujuan itu sendiri.
-        while let Some(s) = nama.strip_prefix("./") { nama = s.to_string(); }
-        let jenis = if jenis == Jenis::Berkas && nama.ends_with('/') { Jenis::Folder } else { jenis };
-        if jenis == Jenis::Folder {
-            if nama.is_empty() || nama == "." { continue; }
-            if !nama.ends_with('/') { nama.push('/'); }
-        } else if nama.ends_with('/') {
-            return Err(format!("`{}` berakhiran `/` tapi bukan folder", nama));
-        }
-        periksa_nama(&nama)?;
-        if jenis != Jenis::Berkas && ukuran != 0 {
-            return Err(format!("`{}` ({}) punya isi {} byte", nama, jenis.kata(), ukuran));
-        }
-        if matches!(jenis, Jenis::Symlink | Jenis::Hardlink) && tautan.is_empty() {
-            return Err(format!("`{}` adalah tautan tanpa tujuan", nama));
-        }
-        total = total.saturating_add(ukuran);
-        if total > MAKS_TOTAL { return Err(format!("isi arsip lebih dari {} MiB — dianggap bom", MAKS_TOTAL >> 20)); }
-        if hasil.len() >= MAKS_ENTRI { return Err(format!("arsip berisi lebih dari {} entri", MAKS_ENTRI)); }
-        hasil.push(Entri { nama, jenis, tautan, ukuran, data: awal, exe: mode & 0o111 != 0 });
-    }
-    periksa_tabrakan(hasil.iter().map(|e| e.nama.as_str()))?;
-    Ok(hasil)
 }
 
 fn teks_arg(a: &[Value], ke: usize, nama: &str) -> Result<String, String> {
@@ -259,51 +41,6 @@ fn buka(a: &[Value], nama: &str) -> Result<Result<(Vec<u8>, Vec<Entri>), Value>,
         Ok(x) => Ok(x),
         Err(e) => Err(err_value(format!("{} '{}': {}", nama, jalur, e))),
     })
-}
-
-fn dict(isi: Vec<(&str, Value)>) -> Value {
-    let m: HashMap<String, Value> = isi.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
-    Value::Struct { name: "dict".to_string(), fields: m.into() }
-}
-
-/// `tar::list(arsip)` → `Result<array>`: `{nama, ukuran, folder, jenis}` urut seperti di arsip, plus `tautan` untuk tautan.
-fn t_list(a: &[Value]) -> Result<Value, String> {
-    let (_, d) = match buka(a, "tar::list")? { Ok(x) => x, Err(e) => return Ok(e) };
-    Ok(ok_value(Value::Array(d.iter().map(|e| {
-        let mut f = vec![
-            ("nama", Value::Str(e.nama.clone().into())),
-            ("ukuran", Value::Int(e.ukuran as i128)),
-            ("folder", Value::Bool(e.jenis == Jenis::Folder)),
-            ("jenis", Value::teks(e.jenis.kata())),
-        ];
-        if matches!(e.jenis, Jenis::Symlink | Jenis::Hardlink) { f.push(("tautan", Value::teks(e.tautan.clone()))); }
-        dict(f)
-    }).collect::<Vec<_>>().into())))
-}
-
-/// `tar::read(arsip, nama)` → `Result<array>` (byte); `tar::read_text` → `Result<string>`, bukan UTF-8 jadi `Err`.
-fn t_read(a: &[Value], teks: bool) -> Result<Value, String> {
-    let fname = if teks { "tar::read_text" } else { "tar::read" };
-    let dicari = teks_arg(a, 1, fname)?;
-    let (b, d) = match buka(a, fname)? { Ok(x) => x, Err(e) => return Ok(e) };
-    let Some(e) = d.iter().find(|e| e.nama == dicari || e.nama.strip_suffix('/') == Some(dicari.as_str())) else {
-        return Ok(err_value(format!("{}: tidak ada `{}` di arsip", fname, dicari)));
-    };
-    if e.jenis != Jenis::Berkas {
-        let tujuan = if e.tautan.is_empty() { String::new() } else { format!(" ke `{}`", e.tautan) };
-        return Ok(err_value(format!("{}: `{}` adalah {}{}, bukan berkas", fname, dicari, e.jenis.kata(), tujuan)));
-    }
-    if e.ukuran > MAKS_SATU {
-        return Ok(err_value(format!("{}: `{}` berukuran {} MiB, di atas {} MiB yang dibaca ke memori — \
-                                     pakai `tar::extract`", fname, dicari, e.ukuran >> 20, MAKS_SATU >> 20)));
-    }
-    let isi = b[e.data..e.data + e.ukuran as usize].to_vec();
-    Ok(if teks {
-        match String::from_utf8(isi) {
-            Ok(s) => ok_value(Value::teks(s)),
-            Err(_) => err_value(format!("{}: `{}` bukan teks UTF-8 — baca byte-nya dengan `tar::read`", fname, dicari)),
-        }
-    } else { ok_value(crate::dok::crypto::byte_ke_array(isi)) })
 }
 
 /// `tar::extract(arsip, folder)` → `Result<int>` (jumlah berkas). Tautan, perangkat dan fifo ditolak, dan seluruh

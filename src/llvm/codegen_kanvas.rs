@@ -31,7 +31,7 @@ fn hasil_metode(m: &str) -> Hasil {
 }
 
 /// Method kanvas yang dilayani runtime (tanpa yang tidak butuh pegangan).
-fn metode_kanvas(m: &str) -> bool {
+pub(crate) fn metode_kanvas(m: &str) -> bool {
     !matches!(m, "punya_jendela" | "layar_sentuh" | "nama_tombol")
         && crate::interpreter::calon_method("canvas").iter().any(|c| c == m)
 }

@@ -232,9 +232,13 @@ unsafe fn argumen(kotak: *const KotakAny, tipe: *const Teks, tampil: *const Teks
 pub unsafe extern "C" fn jrg_kanvas_baru(kotak: *const KotakAny, tipe: *const Teks, tampil: *const Teks, n: i64,
                                          kait: KaitBuram, kata_kanvas: i32) -> i64 {
     let args = argumen(kotak, tipe, tampil, n, Some(2), kait, kata_kanvas);
-    let mut p = PembukaRt { saji: 0 };
-    match layan::baru(&args, &mut p) {
-        Ok(k) => { daftar().push(Some((k, p.saji))); daftar().len() as i64 }
+    // Keadaan kanvas hidup lebih lama dari putaran mana pun: di `malloc`, bukan arena nilai (arena-rancangan E3).
+    let hasil = crate::di_malloc(|| {
+        let mut p = PembukaRt { saji: 0 };
+        layan::baru(&args, &mut p).map(|k| { daftar().push(Some((k, p.saji))); daftar().len() as i64 })
+    });
+    match crate::ke_arena(hasil) {
+        Ok(id) => id,
         Err(e) => gagal(e),
     }
 }
@@ -251,9 +255,12 @@ pub unsafe extern "C" fn jrg_kanvas_panggil(id: i64, mp: *const u8, ml: i64, kot
     let Some((mut k, saji)) = daftar().get_mut(slot).and_then(|k| k.take()) else {
         gagal(format!("canvas::{}: pegangan kanvas {} tidak dikenal", metode, id));
     };
-    let hasil = layan::panggil(&mut k, &mut TuanRt { sendiri: id, saji }, metode, &args);
-    daftar()[slot] = Some((k, saji));
-    match hasil {
+    let hasil = crate::di_malloc(|| {
+        let h = layan::panggil(&mut k, &mut TuanRt { sendiri: id, saji }, metode, &args);
+        daftar()[slot] = Some((k, saji));
+        h
+    });
+    match crate::ke_arena(hasil) {
         Ok(v) => out.write(ke_kotak(v)),
         Err(e) => gagal(e),
     }
@@ -267,14 +274,17 @@ pub unsafe extern "C" fn jrg_kanvas_muat_png(pp: *const u8, pl: i64) -> i64 {
     let r = jrg_os(1, pp, pl, b"".as_ptr(), 0, 0, &mut t);
     if r < 0 { gagal(format!("Canvas::load_png '{}': {}", path, os(32, b"", b"", -r).1)); }
     let isi = if t.len > 0 { core::slice::from_raw_parts(t.ptr, t.len as usize) } else { &[] };
-    let (w, h, piksel) = match png_baca::baca(isi) {
-        Ok(x) => x,
+    let kini = sekarang();
+    let hasil = crate::di_malloc(|| png_baca::baca(isi).map(|(w, h, piksel)| {
+        let mut k = Kanvas::new(w, h, path, kini);
+        k.fb.pixels = piksel;
+        daftar().push(Some((k, 0)));
+        daftar().len() as i64
+    }));
+    match crate::ke_arena(hasil) {
+        Ok(id) => id,
         Err(e) => gagal(format!("Canvas::load_png '{}': {}", path, e)),
-    };
-    let mut k = Kanvas::new(w, h, path, sekarang());
-    k.fb.pixels = piksel;
-    daftar().push(Some((k, 0)));
-    daftar().len() as i64
+    }
 }
 
 /// Tampilan pegangan, sama dengan `Display` acuan: `<Canvas 64x48 'judul'>`.

@@ -62,6 +62,7 @@ pub mod situs;
 mod terjemah;
 mod codegen_bagi;
 mod codegen_arena;
+mod codegen_arena_penjaga;
 pub use situs::isi_situs;
 pub mod modul;
 pub mod generik;

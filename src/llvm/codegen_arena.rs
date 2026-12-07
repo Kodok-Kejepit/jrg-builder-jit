@@ -8,10 +8,13 @@ use super::codegen::Codegen;
 use super::types::JrgType;
 
 /// Bawaan murni yang boleh dipanggil di badan yang dipulihkan: tidak menyimpan apa pun di luar nilainya sendiri.
-const BAWAAN_MURNI: &[&str] = &["len", "str", "int", "float", "uint", "rune", "typeof", "wok", "wok_"];
+const BAWAAN_MURNI: &[&str] = &["len", "str", "int", "float", "uint", "rune", "typeof", "wok", "wok_", "panik", "range", "range_inclusive"];
 const RUANG_MURNI: &[&str] = &["math", "str"];
+/// Ruang builtin jembatan yang semua fungsinya biasa (tanpa callback): argumennya disalin ke `VmValue` milik pustaka jembatan
+/// (alokatornya `malloc` sendiri), hasilnya lahir lewat `jrg_alloc`. Tidak ada penunjuk arena yang ditahan sesudah panggilan.
+const JEMBATAN_MURNI: &[&str] = &["suara", "wokwok"];
 /// Bawaan yang MENAMPILKAN argumennya (bisa memanggil `to_string` milik program).
-const MERENDER: &[&str] = &["str", "wok", "wok_", "str::format", "str::pad_left", "str::pad_right", "str::center",
+const MERENDER: &[&str] = &["str", "wok", "wok_", "panik", "str::format", "str::pad_left", "str::pad_right", "str::center",
     "str::ljust", "str::rjust", "str::to_string"];
 /// Method bawaan atas teks/larik/angka yang cuma MEMBACA atau mengembalikan nilai baru — tidak pernah menyimpan
 /// argumennya ke tempat yang hidup lebih lama dari putaran. Penerima yang tipenya belum diketahui hanya boleh memanggil ini.
@@ -20,9 +23,43 @@ const METODE_MURNI: &[&str] = &["len", "is_empty", "upper", "lower", "trim", "tr
     "substr", "abs", "floor", "ceil", "round", "sqrt", "min", "max", "pow", "to_int", "to_float", "to_string",
     "first", "last", "get", "get_or", "join", "has", "keys", "values", "count", "sum", "format", "pad_left",
     "pad_right", "center", "is_some", "is_none", "is_ok", "is_err", "unwrap_or"];
+/// Method dan fungsi `arr::`/`dict::` atas WADAH NILAI (larik, dict, tuple, `Option`/`Result`) yang cuma mengembalikan nilai
+/// baru: tidak menyimpan apa pun di luar hasilnya. Callback tidak lolos lewat sini (closure tidak pernah bersih).
+const OPERASI_WADAH: &[&str] = &["push", "pop", "concat", "reverse", "sort", "sort_desc", "insert", "remove", "set", "swap",
+    "take", "skip", "drop", "chunks", "windows", "dedup", "unique", "flatten", "zip", "enumerate", "rotate", "rotate_left",
+    "rotate_right", "fill", "repeat", "product", "mean", "median", "min", "max", "sum", "contains", "index_of", "first", "last",
+    "get", "get_or", "has", "keys", "values", "len", "is_empty", "union", "intersect", "difference", "merge", "new",
+    "from_pairs", "unwrap", "unwrap_or", "is_some", "is_none", "is_ok", "is_err", "join"];
 /// Method milik program yang dipanggil operator atau tampilan (`interpreter::operator`, hook `to_string`).
 const HOOK: &[&str] = &["to_string", "add", "sub", "mul", "div", "rem", "pow", "bit_and", "bit_or", "bit_xor", "shl",
     "shr", "neg", "not", "bit_not", "eq", "cmp"];
+
+// Memo `fungsi_bersih` yang selesai selama fungsi lain masih diperiksa (dianggap bersih sementara): kalau fungsi itu
+// ternyata kotor, yang selesai sesudah ia mulai dibuang dari memo — mereka mungkin bersandar pada anggapan itu.
+thread_local! {
+    static URUT_MEMO: std::cell::RefCell<(usize, Vec<String>)> = const { std::cell::RefCell::new((0, Vec::new())) };
+}
+
+// `JRGC_LOG_PULIH=1`: tiap loop yang tidak dipulihkan dicetak ke stderr beserta pernyataan dan fungsi yang menahannya.
+thread_local! {
+    static LOG_PULIH: std::cell::RefCell<(Vec<String>, Vec<String>)> = const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+}
+fn log_pulih() -> bool {
+    static NYALA: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *NYALA.get_or_init(|| std::env::var_os("JRGC_LOG_PULIH").is_some())
+}
+pub(crate) fn catat_pulih(f: impl FnOnce() -> String) {
+    if !log_pulih() { return; }
+    LOG_PULIH.with(|l| {
+        let mut l = l.borrow_mut();
+        if l.0.len() < 12 {
+            let fungsi = l.1.last().cloned().unwrap_or_default();
+            let mut t = f();
+            if t.len() > 200 { let mut i = 200; while !t.is_char_boundary(i) { i -= 1; } t.truncate(i); t.push_str("…"); }
+            l.0.push(format!("[{}] {}", fungsi, t));
+        }
+    });
+}
 
 impl Codegen {
     fn skalar(t: &JrgType) -> bool {
@@ -127,10 +164,14 @@ impl Codegen {
         }
     }
 
-    /// Program ini punya method yang dipanggil operator atau tampilan? Tanpa itu, operator dan tampilan tidak bisa
-    /// menjalankan kode program apa pun tipe operannya.
-    fn ada_hook(&self) -> bool {
-        self.tables.impls.values().any(|m| m.keys().any(|k| HOOK.contains(&k.as_str())))
+    /// Ada method hook (operator, `to_string`) yang TIDAK bersih? Hook yang bersih boleh dipanggil bawaan dari badan
+    /// yang dipulihkan, seperti fungsi milik program (`std/mesin`: `Vek2.add`, `Warna.to_string`).
+    fn ada_hook(&mut self) -> bool {
+        let mut hook: Vec<(String, String, std::rc::Rc<FnDecl>)> = self.tables.impls.iter()
+            .flat_map(|(t, m)| m.iter().filter(|(k, _)| HOOK.contains(&k.as_str())).map(move |(k, f)| (t.clone(), k.clone(), f.clone())))
+            .collect();
+        hook.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+        hook.iter().any(|(t, m, f)| !self.metode_bersih(t, m, f))
     }
 
     fn blok_bersih(&mut self, b: &Block, luar_terlihat: bool) -> bool {
@@ -139,6 +180,12 @@ impl Codegen {
     }
 
     fn stmt_bersih(&mut self, s: &Stmt, luar: bool) -> bool {
+        let ok = self.stmt_bersih_inti(s, luar);
+        if !ok { catat_pulih(|| format!("{:?}", s)); }
+        ok
+    }
+
+    fn stmt_bersih_inti(&mut self, s: &Stmt, luar: bool) -> bool {
         match s {
             Stmt::Let(l) => self.expr_bersih(&l.init),
             Stmt::Var(v) => v.init.as_ref().map_or(true, |e| self.expr_bersih(e)),
@@ -201,6 +248,21 @@ impl Codegen {
             _ => true,
         };
         let tipe = if luar { self.tipe_luar(&n) } else { self.var_global.get(&self.k(&n)).map(|(_, t)| t.clone()) };
+        // Mode pembawa: lokal luar bukan-skalar yang bisa dievakuasi boleh ditulis lewat jalur apa pun; tiap indeks di
+        // jalurnya tetap harus bersih.
+        if luar && self.kumpul_pembawa.is_some() {
+            if let Some(ty) = &tipe {
+                if !Self::skalar(ty) && self.lookup_local(&n).is_some() && !self.evakuabel(ty) {
+                    catat_pulih(|| format!("pembawa `{}` bertipe {:?} tidak bisa dievakuasi", n, ty));
+                }
+                if !Self::skalar(ty) && self.lookup_local(&n).is_some() && self.evakuabel(ty) {
+                    if !self.jalur_bersih(t) { return false; }
+                    let k = self.kumpul_pembawa.get_or_insert_with(Vec::new);
+                    if !k.contains(&n) { k.push(n); }
+                    return true;
+                }
+            }
+        }
         match tipe {
             None => indeks_bersih,
             Some(ty) if matches!(t, Expr::Ident(..)) => Self::skalar(&ty),
@@ -216,9 +278,25 @@ impl Codegen {
         }
     }
 
-    fn expr_bersih(&mut self, e: &Expr) -> bool {
+    pub(crate) fn expr_bersih(&mut self, e: &Expr) -> bool {
+        let ok = self.expr_bersih_inti(e);
+        if !ok && log_pulih() {
+            match e {
+                Expr::Method { obj, method, .. } => {
+                    let t = self.peek_expr_type(obj);
+                    catat_pulih(|| format!("method `{}` atas {:?}", method, t));
+                }
+                Expr::Call { func, .. } => catat_pulih(|| format!("panggilan {:?}", func)),
+                _ => {}
+            }
+        }
+        ok
+    }
+
+    fn expr_bersih_inti(&mut self, e: &Expr) -> bool {
         match e {
-            Expr::Literal(..) | Expr::Ident(..) => true,
+            // Jalur sebagai nilai (`E::V`, konstanta modul) cuma dibaca.
+            Expr::Literal(..) | Expr::Ident(..) | Expr::PathExpr { .. } => true,
             // Batas rentang bisa memanggil fungsi yang menyimpan ke luar putaran (AGI-20261118-11).
             Expr::Range { lo, hi, .. } => lo.as_ref().map_or(true, |x| self.expr_bersih(x))
                 && hi.as_ref().map_or(true, |x| self.expr_bersih(x)),
@@ -240,12 +318,21 @@ impl Codegen {
             }),
             Expr::Method { obj, method, args, .. } => {
                 let tipe = self.peek_expr_type(obj);
+                // Pegangan kanvas: keadaannya di `malloc` (runtime "dua arena"), argumennya cuma dibaca.
+                if let Some(JrgType::Struct(nama)) = &tipe {
+                    if nama == super::codegen_kanvas::LABEL_KANVAS {
+                        return super::codegen_kanvas::metode_kanvas(method)
+                            && self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x) && self.tampil_polos(x));
+                    }
+                }
                 // Method milik program atas struct: diperiksa seperti fungsi milik program (`self` nama dalam).
                 if let Some(JrgType::Struct(nama)) = &tipe {
-                    let f = self.tables.impls.get(nama).and_then(|m| m.get(method)).cloned();
+                    // Instans generik (`Game$Main`): method-nya terdaftar atas nama dasarnya.
+                    let f = self.tables.impls.get(nama).or_else(|| self.tables.impls.get(super::generik::dasar(nama)))
+                        .and_then(|m| m.get(method)).cloned();
                     return match f {
                         Some(f) => self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x))
-                            && self.fungsi_bersih(&format!("{}::{}", nama, method), &f),
+                            && self.metode_bersih(nama, method, &f),
                         None => false,
                     };
                 }
@@ -261,19 +348,39 @@ impl Codegen {
                         return dasar && METODE_MURNI.contains(&method.as_str())
                             && (!self.ada_hook() || !matches!(method.as_str(), "to_string" | "format" | "pad_left" | "pad_right" | "center"));
                     }
-                    return dasar && calon.iter().all(|(n, f)| self.fungsi_bersih(n, f));
+                    return dasar && calon.iter().all(|(n, f)| {
+                        let (t, m) = n.rsplit_once("::").unwrap_or((n.as_str(), ""));
+                        let (t, m) = (t.to_string(), m.to_string());
+                        self.metode_bersih(&t, &m, f)
+                    });
+                }
+                // Enum milik program: method-nya diperiksa seperti fungsi; `Option`/`Result` dan wadah lain memakai bawaan.
+                if let Some(JrgType::Enum(nama)) = &tipe {
+                    if let Some(f) = self.tables.impls.get(nama).or_else(|| self.tables.impls.get(super::generik::dasar(nama)))
+                        .and_then(|m| m.get(method)).cloned() {
+                        return self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x))
+                            && self.metode_bersih(nama, method, &f);
+                    }
+                }
+                let wadah = tipe.as_ref().is_some_and(|t| matches!(t, JrgType::Slice(_) | JrgType::Array(..) | JrgType::Dict(_)
+                    | JrgType::Tuple(_) | JrgType::Enum(_)));
+                if wadah && !self.ada_hook() && (OPERASI_WADAH.contains(&method.as_str()) || METODE_MURNI.contains(&method.as_str())) {
+                    return self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x));
                 }
                 let polos = tipe.is_some_and(|t| Self::skalar(&t) || t == JrgType::Str);
                 polos && self.expr_bersih(obj) && args.iter().all(|x| self.expr_bersih(x) && self.tampil_polos(x))
             }
             Expr::Struct { fields, spread: None, .. } => fields.iter().all(|f| self.expr_bersih(&f.value)),
             Expr::Call { func, args, .. } => self.panggilan_bersih(func, args),
+            // Closure: badan dan tangkapannya diperiksa penjaga tingkat program; lingkungannya yang terbawa ke luar
+            // putaran membatalkan evakuasi (`jrg_evak_cek`).
+            Expr::Closure { .. } => self.penjaga_program(),
             _ => false,
         }
     }
 
     /// Nilai yang ditampilkan atau dioperasikan tanpa hook milik program: program tanpa hook, atau skalar/teks.
-    fn tampil_polos(&self, e: &Expr) -> bool {
+    fn tampil_polos(&mut self, e: &Expr) -> bool {
         !self.ada_hook() || matches!(e, Expr::Literal(..))
             || self.peek_expr_type(e).is_some_and(|t| Self::skalar(&t) || t == JrgType::Str)
     }
@@ -283,15 +390,52 @@ impl Codegen {
         match func {
             Expr::Ident(n, _) => {
                 // `fn` bersarang membayangi fungsi tingkat atas DAN bawaan (`fn len`): badannya tidak diperiksa (AGI-20261202-05).
-                if self.lookup_local(n).is_some() || self.cari_fn_bersarang(n).is_some() { return false; }
+                if self.cari_fn_bersarang(n).is_some() { return false; }
+                // Lewat nilai fungsi: penjaga tingkat program (arena-rancangan E3).
+                if let Some((_, t)) = self.lookup_local(n) {
+                    // Lokal bertag yang dipanggil (parameter tanpa anotasi) juga nilai fungsi saat jalan.
+                    return matches!(t, JrgType::Fn(..) | JrgType::Any) && self.penjaga_program();
+                }
                 if let Some(f) = self.tables.functions.get(&self.k(n)).cloned() { return self.fungsi_bersih(n, &f); }
-                BAWAAN_MURNI.contains(&n.as_str())
-                    && (!MERENDER.contains(&n.as_str()) || args.iter().all(|a| self.tampil_polos(a)))
+                // Konstruktor cuma membungkus argumennya: `Some(x)`, `Ok(x)`, varian telanjang milik program.
+                if matches!(n.as_str(), "Some" | "Ok" | "Err") || self.enum_punya_varian(n, false).len() == 1 { return true; }
+                if BAWAAN_MURNI.contains(&n.as_str()) {
+                    return !MERENDER.contains(&n.as_str()) || args.iter().all(|a| self.tampil_polos(a));
+                }
+                // Bukan lokal kini, bukan fungsi, bukan bawaan: parameter atau lokal fungsi yang sedang diperiksa,
+                // jadi nilai fungsi.
+                !super::codegen_arena_penjaga::nama_bawaan(n) && self.penjaga_program()
             }
             Expr::PathExpr { segments, .. } => {
                 let s = super::infer::tanpa_awalan_bawaan(segments);
+                // `alias::E::V(..)`: konstruktor varian enum milik modul.
+                if let [alias, e, v] = s {
+                    return self.unit_alias(alias).is_some() && self.enum_punya_varian(v, false).iter()
+                        .any(|n| crate::ruang_tipe::bersih(super::generik::dasar(n)) == e.as_str());
+                }
                 let [ns, item] = s else { return false };
+                // `E::V(..)`, `Option::Some(..)`: konstruktor varian.
+                if matches!(ns.as_str(), "Option" | "Result") && matches!(item.as_str(), "Some" | "Ok" | "Err") { return true; }
+                if self.enum_punya_varian(item, false).iter().any(|e| super::generik::dasar(e) == ns.as_str()) { return true; }
                 let nama = format!("{}::{}", ns, item);
+                // `canvas::m(c, ..)`: keadaan kanvas di `malloc`, bukan arena nilai (arena-rancangan E3). `Canvas::new`
+                // tidak: tiap putaran akan menambah kanvas yang tak pernah dilepas.
+                if ns == "canvas" && self.unit_alias(ns).is_none() {
+                    return (super::codegen_kanvas::metode_kanvas(item) || matches!(item.as_str(), "punya_jendela" | "layar_sentuh" | "nama_tombol"))
+                        && args.iter().all(|a| self.tampil_polos(a));
+                }
+                // `alias::f(..)`: fungsi milik modul, badannya diperiksa di unitnya.
+                if let Some(u) = self.unit_alias(ns) {
+                    if item.starts_with('_') { return false; }
+                    return match self.tables.functions.get(&super::modul::kunci(u, item)).cloned() {
+                        Some(f) => self.dengan_unit(u, |cg| cg.fungsi_bersih(item, &f)),
+                        None => false,
+                    };
+                }
+                if JEMBATAN_MURNI.contains(&ns.as_str()) && self.unit_alias(ns).is_none() { return true; }
+                if matches!(ns.as_str(), "arr" | "dict") && self.unit_alias(ns).is_none() {
+                    return !self.ada_hook() && OPERASI_WADAH.contains(&item.as_str());
+                }
                 RUANG_MURNI.contains(&ns.as_str()) && self.unit_alias(ns).is_none()
                     && (!MERENDER.contains(&nama.as_str()) || args.iter().all(|a| self.tampil_polos(a)))
             }
@@ -301,10 +445,18 @@ impl Codegen {
 
     /// Fungsi milik program yang dipanggil dari badan yang dipulihkan: badannya lolos aturan yang sama, dengan semua
     /// parameternya nama dalam (salinan atau pinjaman, tidak pernah ditulis ke luar). Rekursi dianggap bersih.
-    fn fungsi_bersih(&mut self, n: &str, f: &FnDecl) -> bool {
+    pub(crate) fn fungsi_bersih(&mut self, n: &str, f: &FnDecl) -> bool {
         let kunci = self.k(n);
-        if let Some(&b) = self.fungsi_bersih_memo.get(&kunci) { return b; }
+        if let Some(&b) = self.fungsi_bersih_memo.get(&kunci) {
+            if !b { catat_pulih(|| format!("fungsi `{}` tidak bersih (memo)", n)); }
+            return b;
+        }
         self.fungsi_bersih_memo.insert(kunci.clone(), true);
+        let mulai = URUT_MEMO.with(|u| { let mut u = u.borrow_mut(); u.0 += 1; u.1.len() });
+        if log_pulih() { LOG_PULIH.with(|l| l.borrow_mut().1.push(n.to_string())); }
+        // Lokal PEMANGGIL disembunyikan: tanpa itu `self`/parameter di badan ini dibaca bertipe lokal pemanggil yang
+        // kebetulan bernama sama, dan method-nya dicari di tipe yang salah. Tanpa tipe, aturannya yang paling ketat.
+        let lokal_pemanggil = std::mem::replace(&mut self.locals, vec![std::collections::HashMap::new()]);
         // Nilai default parameter dihitung di dalam fungsinya, jadi ikut diperiksa (AGI-20261118-11).
         let ok = f.params.iter().all(|p| p.default.as_ref().map_or(true, |d| self.expr_bersih(d)))
             && match &*f.body {
@@ -312,8 +464,29 @@ impl Codegen {
                 FnBody::Expr(e) => self.expr_bersih(e),
                 FnBody::Abstrak => false,
             };
+        self.locals = lokal_pemanggil;
+        if log_pulih() { LOG_PULIH.with(|l| { l.borrow_mut().1.pop(); }); }
+        if !ok { catat_pulih(|| format!("fungsi `{}` tidak bersih", n)); }
+        let bersandar = URUT_MEMO.with(|u| {
+            let mut u = u.borrow_mut();
+            u.0 -= 1;
+            let n = u.1.len();
+            let ikut = if ok { Vec::new() } else { u.1.split_off(mulai.min(n)) };
+            u.1.push(kunci.clone());
+            if u.0 == 0 { u.1.clear(); }
+            ikut
+        });
+        for k in bersandar {
+            if self.fungsi_bersih_memo.get(&k) == Some(&true) { self.fungsi_bersih_memo.remove(&k); }
+        }
         self.fungsi_bersih_memo.insert(kunci, ok);
         ok
+    }
+
+    /// Method milik tipe `t`: badannya berjalan di unit pemilik tipenya.
+    fn metode_bersih(&mut self, t: &str, m: &str, f: &FnDecl) -> bool {
+        let u = self.tables.unit_tipe.get(super::generik::dasar(t)).copied().unwrap_or(0);
+        self.dengan_unit(u, |cg| cg.fungsi_bersih(&format!("{}::{}", t, m), f))
     }
 
     /// Awal badan loop yang bersih: kursor dan chunk arena (`jrg_arena` field 0 dan 3) dibaca langsung ke dua slot.
@@ -370,7 +543,21 @@ impl Codegen {
     /// Badan loop, dengan pemulihan arena kalau `badan_bisa_dipulihkan`. Dipanggil sesudah `LoopCtx`-nya didorong:
     /// ujung badan dan `continue` lewat satu blok pemulih, yang ditulis terakhir supaya daftar kapasitasnya lengkap.
     pub(crate) fn badan_loop(&mut self, body: &Block) -> Result<(), String> {
-        if !self.badan_bisa_dipulihkan(body) { return self.codegen_stmt_block(body); }
+        if log_pulih() { LOG_PULIH.with(|l| l.borrow_mut().0.clear()); }
+        if !self.badan_bisa_dipulihkan(body) {
+            return match self.pembawa_loop(body) {
+                Some(pembawa) => self.badan_loop_pembawa(body, &pembawa),
+                None => {
+                    if log_pulih() && self.blok_mengalokasi(body) {
+                        let alasan = LOG_PULIH.with(|l| std::mem::take(&mut l.borrow_mut().0));
+                        eprintln!("jrgc pulih: loop (unit {}, self {:?}, bita {}..{}) tidak dipulihkan:", self.unit_kini,
+                                  self.cur_self_ty, body.span.lo.0, body.span.hi.0);
+                        for a in alasan { eprintln!("  {}", a); }
+                    }
+                    self.codegen_stmt_block(body)
+                }
+            };
+        }
         let titik = self.simpan_putaran();
         let pulih = self.fresh_label("arena.pulih.");
         let kap_sebelum: std::collections::HashSet<String> = self.kap_tumbuh.values().cloned().collect();
@@ -387,5 +574,370 @@ impl Codegen {
         self.pulihkan_putaran(&titik, &kap);
         self.terminate(format!("br label %{}", lanjut));
         Ok(())
+    }
+
+    /// Bisa dievakuasi penjelajah E2: skalar, teks, larik/slice, tuple dan struct yang isinya juga begitu.
+    pub(crate) fn evakuabel(&self, t: &JrgType) -> bool { self.evakuabel_d(t, 0) }
+
+    fn evakuabel_d(&self, t: &JrgType, d: u8) -> bool {
+        if d > 16 { return false; }
+        match t {
+            _ if Self::skalar(t) => true,
+            JrgType::Str | JrgType::Nil | JrgType::Fn(..) | JrgType::Any => true,
+            JrgType::Array(e, _) | JrgType::Slice(e) => self.evakuabel_d(e, d + 1),
+            JrgType::Tuple(ts) => ts.iter().all(|x| self.evakuabel_d(x, d + 1)),
+            JrgType::Struct(n) => self.types.structs.get(n).is_some_and(|l| l.fields.iter().all(|f| self.evakuabel_d(&f.1, d + 1))),
+            JrgType::Dict(v) => self.evakuabel_d(v, d + 1),
+            JrgType::Enum(n) => self.types.enums.get(n).is_some_and(|l| l.variants.iter()
+                .all(|x| x.payload.field_types().iter().all(|t| self.evakuabel_d(t, d + 1)))),
+            _ => false,
+        }
+    }
+
+    /// Tiap indeks di jalur sasaran (`x.a[f(i)].b`) bersih.
+    fn jalur_bersih(&mut self, t: &Expr) -> bool {
+        match t {
+            Expr::Ident(..) => true,
+            Expr::Field { obj, .. } => self.jalur_bersih(obj),
+            Expr::Index { obj, idx, .. } => self.expr_bersih(idx) && self.jalur_bersih(obj),
+            _ => false,
+        }
+    }
+
+    /// Mode pembawa (arena-rancangan langkah 3): badan yang bersih KECUALI menulis lokal luar yang bisa dievakuasi.
+    fn pembawa_loop(&mut self, b: &Block) -> Option<Vec<(String, String, JrgType)>> {
+        if self.options.ptr32 || self.types.lebar_ptr != 8 || std::env::var_os("JRGC_TANPA_PULIH_ARENA").is_some()
+            || std::env::var_os("JRGC_TANPA_PEMBAWA").is_some() { return None; }
+        if !self.blok_mengalokasi(b) { return None; }
+        self.kumpul_pembawa = Some(Vec::new());
+        let bersih = self.blok_bersih(b, true);
+        let nama = self.kumpul_pembawa.take().unwrap_or_default();
+        if !bersih || nama.is_empty() { return None; }
+        let mut hasil = Vec::new();
+        for n in nama {
+            let (slot, ty) = self.lookup_local(&n)?;
+            hasil.push((n, slot, ty));
+        }
+        // Pembawa tanpa penyangga (struct berisi angka) tidak menahan sampah apa pun: pemeriksaan ambang tiap putaran
+        // cuma biaya (`struct_particles` 0,66 → 1,0 s). Perilaku lama dipertahankan.
+        if !hasil.iter().any(|(_, _, t)| self.perlu_jelajah(t)) { return None; }
+        Some(hasil)
+    }
+
+    /// Badan loop pembawa: titik diambil sekali per masuk loop; di ujung putaran, kalau sampah sejak titik melewati
+    /// ambangnya, pembawa dievakuasi lalu arena dipulihkan (`jrg_evak_*`).
+    fn badan_loop_pembawa(&mut self, body: &Block, pembawa: &[(String, String, JrgType)]) -> Result<(), String> {
+        if self.declared_externs.insert("jrg_arena".to_string()) {
+            self.extern_decls.push("@jrg_arena = external global [4 x i64]".to_string());
+        }
+        for (d, n) in [("declare i1 @jrg_evak_perlu(ptr, ptr)", "jrg_evak_perlu"), ("declare void @jrg_evak_mulai(ptr)", "jrg_evak_mulai"),
+                       ("declare ptr @jrg_evak_salin(ptr, i64)", "jrg_evak_salin"), ("declare ptr @jrg_evak_salin_kap(ptr, i64, i64, ptr)", "jrg_evak_salin_kap"), ("declare i1 @jrg_evak_tengah()", "jrg_evak_tengah"),
+                       ("declare void @jrg_evak_selesai(ptr, ptr)", "jrg_evak_selesai")] { self.ensure_extern(d, n); }
+        let titik = self.alloca_raw("evt.", "[2 x i64]", Some(8));
+        let sah = self.alloca_raw("evs.", "i64", Some(8));
+        self.entry_allocas.push(format!("  store i64 0, ptr {}", sah));
+        let ambang = self.alloca_raw("eva.", "i64", Some(8));
+        // Titik diambil di putaran pertama sesudah masuk; pintu keluar loop me-resetnya.
+        let (ambil, mulai) = (self.fresh_label("evak.ambil."), self.fresh_label("evak.badan."));
+        let v = self.fresh("evv.");
+        self.emit(format!("{} = load i64, ptr {}", v, sah));
+        let c = self.fresh("evc.");
+        self.emit(format!("{} = icmp eq i64 {}, 0", c, v));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", c, ambil, mulai));
+        self.start_block(ambil);
+        for (dari, ke) in [(0, 0), (3, 1)] {
+            let (p, x, q) = (self.fresh("evp."), self.fresh("evx."), self.fresh("evq."));
+            self.emit(format!("{} = getelementptr [4 x i64], ptr @jrg_arena, i64 0, i64 {}", p, dari));
+            self.emit(format!("{} = load i64, ptr {}", x, p));
+            self.emit(format!("{} = getelementptr [2 x i64], ptr {}, i64 0, i64 {}", q, titik, ke));
+            self.emit(format!("store i64 {}, ptr {}", x, q));
+        }
+        self.emit(format!("store i64 1, ptr {}", sah));
+        self.emit(format!("store i64 1048576, ptr {}", ambang));
+        self.terminate(format!("br label %{}", mulai));
+        self.start_block(mulai);
+        let kedalaman = self.loop_stack.len().saturating_sub(1);
+        if let Some(c) = self.loop_stack.last() {
+            self.saat_mulai_blok.entry(c.break_bb.clone()).or_default().push(format!("  store i64 0, ptr {}", sah));
+        }
+        self.pembawa_aktif.insert(kedalaman, sah.clone());
+        let pulih = self.fresh_label("evak.pulih.");
+        let kap_sebelum: std::collections::HashSet<String> = self.kap_tumbuh.values().cloned().collect();
+        let lanjut = match self.loop_stack.last_mut() {
+            Some(c) => std::mem::replace(&mut c.continue_bb, pulih.clone()),
+            None => return Err("badan_loop tanpa LoopCtx".to_string()),
+        };
+        let r = self.codegen_stmt_block(body);
+        if let Some(c) = self.loop_stack.last_mut() { c.continue_bb = lanjut.clone(); }
+        self.pembawa_aktif.remove(&kedalaman);
+        r?;
+        if !self.is_terminated() { self.terminate(format!("br label %{}", pulih)); }
+        let kap: Vec<String> = self.kap_tumbuh.iter()
+            .filter(|(_, k)| !k.starts_with('@') && !kap_sebelum.contains(*k))
+            .map(|(_, k)| k.clone()).collect();
+        self.start_block(pulih);
+        let (evak, balik, akhir, usai) = (self.fresh_label("evak.keluar."), self.fresh_label("evak.balik."),
+                                          self.fresh_label("evak.akhir."), self.fresh_label("evak.usai."));
+        let perlu = self.fresh("evn.");
+        self.emit(format!("{} = call i1 @jrg_evak_perlu(ptr {}, ptr {})", perlu, titik, ambang));
+        self.terminate(format!("br i1 {}, label %{}, label %{}, !prof !0", perlu, evak, usai));
+        self.start_block(evak);
+        self.emit(format!("call void @jrg_evak_mulai(ptr {})", titik));
+        for (_, slot, ty) in pembawa { self.evak_tempat(slot, ty); }
+        let ok = self.fresh("evo.");
+        self.emit(format!("{} = call i1 @jrg_evak_tengah()", ok));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", ok, balik, akhir));
+        self.start_block(balik);
+        for (_, slot, ty) in pembawa {
+            match (ty, self.kap_tumbuh.get(slot).cloned()) {
+                (JrgType::Slice(e), Some(kap)) => self.evak_slice_kap(slot, e, &kap),
+                _ => self.evak_tempat(slot, ty),
+            }
+        }
+        // Alamat lama sudah dilepas: memo teks, kursor UTF-8, dan kapasitas lokal yang menunjuk ke sana dilupakan.
+        let (lp, ll, _) = self.memo_lokal();
+        self.emit(format!("store ptr null, ptr {}", lp));
+        self.emit(format!("store i64 -1, ptr {}", ll));
+        if self.kursor_teks_lokal.as_ref().map_or(false, |k| self.entry_allocas.iter().any(|l| l.starts_with(&format!("  {} =", k)))) {
+            let kur = self.kursor_teks();
+            self.emit(format!("store ptr null, ptr {}", kur));
+        }
+        for k in &kap { self.emit(format!("store {{ ptr, i64 }} zeroinitializer, ptr {}", k)); }
+        self.terminate(format!("br label %{}", akhir));
+        self.start_block(akhir);
+        self.emit(format!("call void @jrg_evak_selesai(ptr {}, ptr {})", titik, ambang));
+        self.terminate(format!("br label %{}", usai));
+        self.start_block(usai);
+        self.terminate(format!("br label %{}", lanjut));
+        Ok(())
+    }
+
+    /// Penjelajah evakuasi atas nilai di `tempat`: tiap penyangga yang harus pindah disalin dan penunjuknya diganti.
+    fn evak_tempat(&mut self, tempat: &str, ty: &JrgType) {
+        match ty {
+            JrgType::Str | JrgType::Slice(_) => {
+                let (pp, lp) = (self.fresh("evpp."), self.fresh("evlp."));
+                self.emit(format!("{} = getelementptr {{ ptr, i64 }}, ptr {}, i32 0, i32 0", pp, tempat));
+                self.emit(format!("{} = getelementptr {{ ptr, i64 }}, ptr {}, i32 0, i32 1", lp, tempat));
+                let (p, n) = (self.fresh("evpv."), self.fresh("evnv."));
+                self.emit(format!("{} = load ptr, ptr {}", p, pp));
+                self.emit(format!("{} = load i64, ptr {}", n, lp));
+                let byte = match ty {
+                    JrgType::Slice(e) => {
+                        let (g, b) = (self.fresh("evg."), self.fresh("evb."));
+                        self.emit(format!("{} = getelementptr {}, ptr null, i64 {}", g, e.llvm_ty(), n));
+                        self.emit(format!("{} = ptrtoint ptr {} to i64", b, g));
+                        b
+                    }
+                    _ => n.clone(),
+                };
+                let baru = self.fresh("evbaru.");
+                self.emit(format!("{} = call ptr @jrg_evak_salin(ptr {}, i64 {})", baru, p, byte));
+                self.emit(format!("store ptr {}, ptr {}", baru, pp));
+                if let JrgType::Slice(e) = ty {
+                    if self.perlu_jelajah(e) { let e = (**e).clone(); self.evak_tiap(&baru, &n, &e); }
+                }
+            }
+            // Nilai fungsi: kodenya statis; lingkungan closure tidak bisa disalin, jadi yang lahir sesudah titik
+            // membatalkan evakuasi (`jrg_evak_cek`).
+            JrgType::Fn(..) => {
+                self.ensure_extern("declare void @jrg_evak_cek(ptr)", "jrg_evak_cek");
+                let (ep, ev) = (self.fresh("evfe."), self.fresh("evfv."));
+                self.emit(format!("{} = getelementptr %JrgFn, ptr {}, i32 0, i32 1", ep, tempat));
+                self.emit(format!("{} = load ptr, ptr {}", ev, ep));
+                self.emit(format!("call void @jrg_evak_cek(ptr {})", ev));
+            }
+            // Nilai bertag: tag dibaca saat jalan (`jrg_evak_any`), isi tipe buram lewat `@jrg_evak_buram` (E4).
+            JrgType::Any => {
+                self.pakai_evak_buram = true;
+                self.ensure_extern("declare void @jrg_evak_any(ptr, ptr)", "jrg_evak_any");
+                self.ensure_extern("declare void @jrg_evak_cek(ptr)", "jrg_evak_cek");
+                self.emit(format!("call void @jrg_evak_any(ptr {}, ptr @jrg_evak_buram)", tempat));
+            }
+            JrgType::Array(e, n) if *n > 0 && self.perlu_jelajah(e) => {
+                let e = (**e).clone();
+                let p = self.fresh("evap.");
+                self.emit(format!("{} = getelementptr {}, ptr {}, i64 0, i64 0", p, ty.llvm_ty(), tempat));
+                self.evak_tiap(&p, &n.to_string(), &e);
+            }
+            JrgType::Tuple(ts) => {
+                let ts = ts.clone();
+                for (i, t) in ts.iter().enumerate() {
+                    if !self.perlu_jelajah(t) { continue; }
+                    let fp = self.fresh("evtp.");
+                    self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", fp, ty.llvm_ty(), tempat, i));
+                    self.evak_tempat(&fp, t);
+                }
+            }
+            JrgType::Dict(v) => {
+                self.ensure_extern("declare void @jrg_evak_dict(ptr, i64)", "jrg_evak_dict");
+                let uk = self.ukuran_pasangan(v);
+                self.emit(format!("call void @jrg_evak_dict(ptr {}, i64 {})", tempat, uk));
+                if self.perlu_jelajah(v) {
+                    let (pp, lp) = (self.fresh("evdp."), self.fresh("evdl."));
+                    self.emit(format!("{} = getelementptr {{ ptr, i64 }}, ptr {}, i32 0, i32 0", pp, tempat));
+                    self.emit(format!("{} = getelementptr {{ ptr, i64 }}, ptr {}, i32 0, i32 1", lp, tempat));
+                    let (p, n) = (self.fresh("evdpv."), self.fresh("evdnv."));
+                    self.emit(format!("{} = load ptr, ptr {}", p, pp));
+                    self.emit(format!("{} = load i64, ptr {}", n, lp));
+                    let v = (**v).clone();
+                    self.evak_nilai_dict(&p, &n, &v);
+                }
+            }
+            JrgType::Enum(nama) => {
+                let Some(layout) = self.types.enums.get(nama).cloned() else { return };
+                let perlu: Vec<_> = layout.variants.iter()
+                    .filter(|x| x.payload.field_types().iter().any(|t| self.perlu_jelajah(t))).cloned().collect();
+                if perlu.is_empty() { return; }
+                let tp = self.fresh("evet.");
+                self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 0", tp, ty.llvm_ty(), tempat));
+                let tag = self.fresh("evetv.");
+                self.emit(format!("{} = load i32, ptr {}", tag, tp));
+                let usai = self.fresh_label("eve.usai.");
+                let label: Vec<String> = perlu.iter().map(|_| self.fresh_label("eve.var.")).collect();
+                let kasus: Vec<String> = perlu.iter().zip(&label).map(|(x, l)| format!("i32 {}, label %{}", x.tag, l)).collect();
+                self.terminate(format!("switch i32 {}, label %{} [ {} ]", tag, usai, kasus.join(" ")));
+                for (x, l) in perlu.iter().zip(&label) {
+                    self.start_block(l.clone());
+                    let ps = x.payload.as_llvm_struct();
+                    let blob = self.fresh("eveb.");
+                    self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 1", blob, ty.llvm_ty(), tempat));
+                    for (i, t) in x.payload.field_types().iter().enumerate() {
+                        if !self.perlu_jelajah(t) { continue; }
+                        let fp = self.fresh("evef.");
+                        self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", fp, ps, blob, i));
+                        self.evak_tempat(&fp, t);
+                    }
+                    if !self.is_terminated() { self.terminate(format!("br label %{}", usai)); }
+                }
+                self.start_block(usai);
+            }
+            JrgType::Struct(nama) => {
+                let Some(layout) = self.types.structs.get(nama).cloned() else { return };
+                for (i, f) in layout.fields.iter().enumerate() {
+                    if !self.perlu_jelajah(&f.1) { continue; }
+                    let fp = self.fresh("evsp.");
+                    self.emit(format!("{} = getelementptr {}, ptr {}, i32 0, i32 {}", fp, ty.llvm_ty(), tempat, i));
+                    self.evak_tempat(&fp, &f.1);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Slice pembawa bertingkat atas yang punya slot kapasitas: disalin dengan ruang lebih, slot kapasitasnya diisi.
+    fn evak_slice_kap(&mut self, tempat: &str, e: &JrgType, kap: &str) {
+        let (pp, lp) = (self.fresh("evpp."), self.fresh("evlp."));
+        self.emit(format!("{} = getelementptr {{ ptr, i64 }}, ptr {}, i32 0, i32 0", pp, tempat));
+        self.emit(format!("{} = getelementptr {{ ptr, i64 }}, ptr {}, i32 0, i32 1", lp, tempat));
+        let (p, n) = (self.fresh("evpv."), self.fresh("evnv."));
+        self.emit(format!("{} = load ptr, ptr {}", p, pp));
+        self.emit(format!("{} = load i64, ptr {}", n, lp));
+        let (g, uk) = (self.fresh("evg."), self.fresh("evuk."));
+        self.emit(format!("{} = getelementptr {}, ptr null, i64 1", g, e.llvm_ty()));
+        self.emit(format!("{} = ptrtoint ptr {} to i64", uk, g));
+        let baru = self.fresh("evbaru.");
+        self.emit(format!("{} = call ptr @jrg_evak_salin_kap(ptr {}, i64 {}, i64 {}, ptr {})", baru, p, n, uk, kap));
+        self.emit(format!("store ptr {}, ptr {}", baru, pp));
+        if self.perlu_jelajah(e) { let e = e.clone(); self.evak_tiap(&baru, &n, &e); }
+    }
+
+    /// Nilai bertipe ini memuat penyangga (teks atau slice) di kedalaman mana pun?
+    fn perlu_jelajah(&self, t: &JrgType) -> bool {
+        match t {
+            JrgType::Str | JrgType::Slice(_) | JrgType::Fn(..) | JrgType::Any => true,
+            JrgType::Array(e, n) => *n > 0 && self.perlu_jelajah(e),
+            JrgType::Tuple(ts) => ts.iter().any(|x| self.perlu_jelajah(x)),
+            JrgType::Struct(n) => self.types.structs.get(n).is_some_and(|l| l.fields.iter().any(|f| self.perlu_jelajah(&f.1))),
+            JrgType::Dict(_) => true,
+            JrgType::Enum(n) => self.types.enums.get(n).is_some_and(|l| l.variants.iter()
+                .any(|x| x.payload.field_types().iter().any(|t| self.perlu_jelajah(t)))),
+            _ => false,
+        }
+    }
+
+    /// Nilai tiap pasangan dict (`{ kunci, nilai }`) dijelajahi; kuncinya sudah dipindah `jrg_evak_dict`.
+    fn evak_nilai_dict(&mut self, ptr: &str, n: &str, v: &JrgType) {
+        let pty = self.tipe_pasangan(v);
+        let i = self.alloca_raw("evdi.", "i64", Some(8));
+        self.emit(format!("store i64 0, ptr {}", i));
+        let (cek, badan, usai) = (self.fresh_label("evd.cek."), self.fresh_label("evd.badan."), self.fresh_label("evd.usai."));
+        self.terminate(format!("br label %{}", cek));
+        self.start_block(cek.clone());
+        let iv = self.fresh("evdiv.");
+        self.emit(format!("{} = load i64, ptr {}", iv, i));
+        let c = self.fresh("evdc.");
+        self.emit(format!("{} = icmp slt i64 {}, {}", c, iv, n));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", c, badan, usai));
+        self.start_block(badan);
+        let ep = self.fresh("evde.");
+        self.emit(format!("{} = getelementptr {}, ptr {}, i64 {}, i32 1", ep, pty, ptr, iv));
+        self.evak_tempat(&ep, v);
+        let inc = self.fresh("evdn.");
+        self.emit(format!("{} = add i64 {}, 1", inc, iv));
+        self.emit(format!("store i64 {}, ptr {}", inc, i));
+        self.terminate(format!("br label %{}", cek));
+        self.start_block(usai);
+    }
+
+    /// `evak_tempat` atas `n` elemen bertipe `e` mulai di `ptr`.
+    fn evak_tiap(&mut self, ptr: &str, n: &str, e: &JrgType) {
+        let i = self.alloca_raw("evi.", "i64", Some(8));
+        self.emit(format!("store i64 0, ptr {}", i));
+        let (cek, badan, usai) = (self.fresh_label("evk.cek."), self.fresh_label("evk.badan."), self.fresh_label("evk.usai."));
+        self.terminate(format!("br label %{}", cek));
+        self.start_block(cek.clone());
+        let iv = self.fresh("evki.");
+        self.emit(format!("{} = load i64, ptr {}", iv, i));
+        let c = self.fresh("evkc.");
+        self.emit(format!("{} = icmp slt i64 {}, {}", c, iv, n));
+        self.terminate(format!("br i1 {}, label %{}, label %{}", c, badan, usai));
+        self.start_block(badan);
+        let ep = self.fresh("evke.");
+        self.emit(format!("{} = getelementptr {}, ptr {}, i64 {}", ep, e.llvm_ty(), ptr, iv));
+        self.evak_tempat(&ep, e);
+        let inc = self.fresh("evkn.");
+        self.emit(format!("{} = add i64 {}, 1", inc, iv));
+        self.emit(format!("store i64 {}, ptr {}", inc, i));
+        self.terminate(format!("br label %{}", cek));
+        self.start_block(usai);
+    }
+
+    /// Badan `@evak.buram.N(ptr slot)`: kotak tipe buram ke-N disalin kalau lahir sesudah titik, lalu isinya dijelajahi.
+    /// Tipe yang tidak bisa disalin (channel, tugas, `Atomic`, `Kotak`) cuma diperiksa: baru = evakuasi batal.
+    pub(crate) fn pancarkan_evak_buram(&mut self, no: usize) {
+        let t = self.tipe_buram[no].clone();
+        self.mulai_fungsi_kosong(JrgType::Unit);
+        self.ensure_extern("declare ptr @jrg_evak_salin(ptr, i64)", "jrg_evak_salin");
+        self.ensure_extern("declare void @jrg_evak_cek(ptr)", "jrg_evak_cek");
+        let lama = self.fresh("ebl.");
+        self.emit(format!("{} = load ptr, ptr %s", lama));
+        if self.evakuabel(&t) {
+            let (g, uk) = (self.fresh("ebg."), self.fresh("ebu."));
+            self.emit(format!("{} = getelementptr {}, ptr null, i64 1", g, t.llvm_ty()));
+            self.emit(format!("{} = ptrtoint ptr {} to i64", uk, g));
+            let baru = self.fresh("ebb.");
+            self.emit(format!("{} = call ptr @jrg_evak_salin(ptr {}, i64 {})", baru, lama, uk));
+            self.emit(format!("store ptr {}, ptr %s", baru));
+            if self.perlu_jelajah(&t) { self.evak_tempat(&baru, &t); }
+        } else {
+            self.emit(format!("call void @jrg_evak_cek(ptr {})", lama));
+        }
+        self.terminate("ret void".to_string());
+        let badan = self.take_function_body();
+        self.tambah_definisi(format!("define internal void @evak.buram.{}(ptr %s) nounwind {{\n{}}}\n", no + 1, badan));
+        self.selesai_fungsi_kosong();
+    }
+
+    /// `@jrg_evak_buram(kata, slot)`: pemilih penjelajah per nomor tipe buram; yang tak dikenal cuma diperiksa.
+    pub(crate) fn definisi_evak_buram(&self) -> String {
+        let tag = super::codegen_any::TAG_BURAM;
+        let mut kepala = String::from("define internal void @jrg_evak_buram(i32 %w, ptr %s) {\nentry:\n  switch i32 %w, label %lain [");
+        let mut badan = String::new();
+        for i in 0..self.evak_terpancar {
+            kepala.push_str(&format!(" i32 {}, label %b{}", tag | ((i as i32 + 1) << 8), i + 1));
+            badan.push_str(&format!("b{0}:\n  call void @evak.buram.{0}(ptr %s)\n  ret void\n", i + 1));
+        }
+        format!("{} ]\n{}lain:\n  %p = load ptr, ptr %s\n  call void @jrg_evak_cek(ptr %p)\n  ret void\n}}\n", kepala, badan)
     }
 }

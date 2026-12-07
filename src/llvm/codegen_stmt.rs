@@ -981,7 +981,17 @@ impl Codegen {
         Ok(())
     }
 
+    /// Loop pembawa yang DILOMPATI `break`/`continue` berlabel (lebih dalam dari sasarannya): titiknya tidak sah lagi.
+    fn reset_pembawa_dilompati(&mut self, label: &Option<String>) {
+        let Some(l) = label else { return };
+        let Some(i) = self.loop_stack.iter().rposition(|c| c.label.as_deref() == Some(l.as_str())) else { return };
+        let mut slot: Vec<String> = self.pembawa_aktif.iter().filter(|(d, _)| **d > i).map(|(_, s)| s.clone()).collect();
+        slot.sort();
+        for s in slot { self.emit(format!("store i64 0, ptr {}", s)); }
+    }
+
     pub(crate) fn codegen_break(&mut self, b: &BreakStmt) -> Result<(), String> {
+        self.reset_pembawa_dilompati(&b.label);
         let target = self.find_loop(&b.label).map(|c| c.break_bb.clone());
         match target {
             Some(bb) => { self.terminate(format!("br label %{}", bb)); Ok(()) }
@@ -990,6 +1000,7 @@ impl Codegen {
     }
 
     pub(crate) fn codegen_continue(&mut self, c: &ContinueStmt) -> Result<(), String> {
+        self.reset_pembawa_dilompati(&c.label);
         let target = self.find_loop(&c.label).map(|ctx| ctx.continue_bb.clone());
         match target {
             Some(bb) => { self.terminate(format!("br label %{}", bb)); Ok(()) }
@@ -1037,6 +1048,8 @@ impl Codegen {
     /// nilai seperti itu tetap bertipe aslinya, bukan dipotong ke induknya.
     pub(crate) fn turunan_dari(&self, nilai: &JrgType, anotasi: &JrgType) -> bool {
         match (nilai, anotasi) {
+            // Struct lebih (`json::merge`) membawa field tambahan: tempat bertipe struct asalnya memakai tipe aslinya.
+            (y @ JrgType::Struct(_), JrgType::Struct(x)) if self.asal_lebih(y).as_deref() == Some(super::generik::dasar(x)) => true,
             (JrgType::Struct(y), JrgType::Struct(x)) if y != x =>
                 self.tables.silsilah(y).iter().skip(1).any(|t| t == super::generik::dasar(x)),
             _ => false,

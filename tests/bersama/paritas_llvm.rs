@@ -1,6 +1,15 @@
 // Tabel bersama `tests/llvm_parity.rs` dan `tests/jit_parity.rs`; disisipkan lewat `include!`.
 
 const PARITAS_LLVM: &[(&str, &str)] = &[
+    // #1376: badan loop yang memakai operasi wadah bawaan (`push`, `arr::skip`, `dict::set`, `sort`, `join`, `get_or`,
+    // `unwrap_or`) dan konstruktor (`Some`) sekarang memenuhi syarat pemulihan/evakuasi — dulu ditolak analisis.
+    ("loop pembawa dengan operasi wadah dan konstruktor", "package main\npub fn main() {\n    var antre: []string = []\n    var peta = dict::new()\n    var tertinggi: Option<string> = None\n    for i in 0..60000 {\n        let k = \"k\" + str(i % 97)\n        antre = antre.push(k + \"!\" + str(i))\n        if len(antre) > 5 { antre = arr::skip(antre, 1) }\n        peta = dict::set(peta, k, str(i) + \"#\")\n        let urut = arr::sort([str(i % 7), str(i % 5), \"m\"])\n        tertinggi = Some(urut.join(\",\"))\n        let lama = peta.get_or(\"k1\", \"-\")\n        if i % 20000 == 0 { wok(i, lama, antre.first(), tertinggi.unwrap_or(\"?\")) }\n    }\n    wok(antre, dict::keys(peta).len(), peta[\"k3\"], tertinggi)\n}\n"),
+    // #1375: pembawa berisi dict (kunci teks dibangun tiap putaran), enum berpayload teks/larik, `Option<string>` —
+    // dievakuasi seperti teks dan larik (`jrg_evak_dict`, cabang per varian). Tabel ini jalan dengan racun arena.
+    ("loop pembawa berisi dict dan enum", "package main\nenum Mode { Diam, Jalan(string), Lompat(int, []string) }\nstruct Dunia { pub skor: dict<int>, pub mode: Mode, pub catatan: Option<string>, pub nama: map[string]string }\nfn langkah(d: Dunia, i: int) -> Dunia {\n    var b = d\n    b.skor = dict::set(b.skor, \"p\" + str(i % 50), i)\n    b.mode = i % 3 == 0 $ Mode::Jalan(\"j\" + str(i)) : (i % 3 == 1 $ Mode::Lompat(i, [\"x\" + str(i), \"y\"]) : Mode::Diam)\n    b.catatan = i % 2 == 0 $ Some(\"c\" + str(i)) : None\n    return b\n}\npub fn main() {\n    var d = Dunia { skor: dict { }, mode: Mode::Diam, catatan: None, nama: {\"a\": \"b\"} }\n    for i in 0..30001 { d = langkah(d, i) }\n    wok(len(dict::keys(d.skor)), d.skor[\"p7\"], d.mode, d.catatan, d.nama)\n}\n"),
+    // #1374: loop PEMBAWA — lokal luar berpenyangga ditulis tiap putaran (struct berisi teks dan larik, larik tuple, teks),
+    // `break`/`continue` berlabel, `return` dari dalam loop. Sampahnya dievakuasi ±30 kali; tabel ini jalan dengan racun arena.
+    ("loop pembawa dievakuasi", "package main\nstruct Catat { pub nama: string, pub isi: []string, pub n: int }\nfn tambah(c: Catat, i: int) -> Catat {\n    var b = c\n    b.nama = \"c\" + str(i % 5) + str::repeat(\"-\", i % 40)\n    if len(b.isi) > 3 { b.isi = b.isi[1:] }\n    b.isi = b.isi + [\"isi-\" + str(i) + str::repeat(\"#\", i % 30)]\n    b.n = b.n + len(b.nama)\n    return b\n}\nfn cari(batas: int) -> string {\n    var t = \"awal\"\n    for i in 0..60000 {\n        t = \"t\" + str(i) + \"-\" + str::repeat(\"x\", i % 70)\n        if i == batas { return t }\n    }\n    return t\n}\npub fn main() {\n    var c = Catat { nama: \"\", isi: [], n: 0 }\n    var label = \"\"\n    var pasang: [](string, int) = []\n    'luar: for j in 0..8 {\n        for i in 0..4000 {\n            c = tambah(c, j * 4000 + i)\n            label = \"L\" + str(i % 13) + str::repeat(\"y\", i % 60)\n            if i % 1000 == 999 { pasang = pasang + [(label, i)] }\n            if j == 7 && i == 2500 { break 'luar }\n            if i % 2 == 0 { continue }\n        }\n    }\n    wok(c.nama, c.isi, c.n, label, len(pasang), pasang[0], pasang[len(pasang) - 1])\n    wok(cari(54321))\n    var akhir = \"\"\n    for k in 0..30000 { akhir = str::repeat(\"z\", k % 90) + str(k) }\n    wok(len(akhir), akhir[0:5])\n}\n"),
     // #1373: `==`/`!=` antara struct berlainan tipe (juga induk lawan turunan, dan struct milik modul) menjawab
     // `false`/`true` seperti acuan — dulu ditolak saat kompilasi (temuan Yoga, `std/mesin/fisika`).
     ("== antara struct berlainan tipe", "package main\nimport \"std/mesin/fisika\"\nimport \"std/mesin/vek\"\nstruct A { pub x: int }\nstruct B: A { }\nstruct G<T> { pub v: T }\npub fn main() {\n let k = fisika::kotak(1.0, 2.0, 3.0, 4.0)\n let l = fisika::Lingkaran { pusat: vek::baru(0.0, 0.0), r: 1.0 }\n wok(k == l, k != l, k == k)\n wok(A { x: 1 } == B { x: 1 }, B { x: 1 } != A { x: 1 })\n wok(G { v: 1 } == G { v: 1 })\n}"),
@@ -196,6 +205,53 @@ pub fn main() {
     wok(json::merge(P { x: 1, y: 2 }, Q { w: "a" }), typeof(json::merge(Q { w: "a" }, P { x: 1, y: 2 })))
     wok(json::get(e, "z"), json::has(e, "q"), json::keys(e), json::values(c), json::stringify(e))
     wok(dict { ...e }, dict { b: 1, ...c }, d["k3"])
+}
+"#),
+    // Dict campur yang kuncinya ditulisi jenis lain dari CLOSURE (menangkap pengikatan): petunjuk tipe per kunci dibuang
+    // seperti tulisan di badan fungsinya sendiri (`infer_bentrok::tulisan_dict`).
+    ("dict campur ditulisi jenis lain dari closure", r#"package main
+pub fn main() {
+    var d = {"a": 1, "b": "teks"}
+    let f = || { d["a"] = "rahasia" }
+    f()
+    wok("mulai")
+    let x = d["a"]
+    wok(x)
+    var e = {"n": 1, "s": "x"}
+    let g = |v| { e["n"] = v }
+    g([1, 2])
+    wok(e["n"], e)
+    arr::each([1], |_| { e["s"] = 2.5 })
+    wok(e, typeof(e["s"]))
+}
+"#),
+    // Struct lebih berfield tambahan ke tempat bertipe struct asalnya: fungsi dan method diturunkan untuk struct lebih
+    // itu (`$turunan`/`$pada`), kembalian bertipe `P` ikut membawa field tambahannya.
+    ("json::merge berfield tambahan ke parameter, self dan kembalian bertipe struct", r#"package main
+struct P { pub x: int, pub y: int }
+impl P {
+    fn jum(self) -> int { self.x + self.y }
+    fn geser(self, d: int) -> P { var s = self
+ s.x = s.x + d
+ return s }
+    fn tampil(self) -> string { "P(" + str(self.x) + ")" }
+}
+fn f(p: P) -> int { p.x }
+fn g(p: P) -> P { p }
+fn h(p: P) { wok(p.z, typeof(p)) }
+pub fn main() {
+    let m = json::merge(dict { z: 2 }, P { x: 1, y: 3 })
+    wok(f(m), f(json::merge(dict { z: 2 }, P { x: 5, y: 0 })))
+    wok(g(m))
+    h(m)
+    wok(m.jum(), m.tampil())
+    wok(m.geser(10))
+    let t = json::merge(P { x: 1, y: 0 }, dict { y: "teks" })
+    wok(f(t), g(t))
+    let q: P = m
+    var r: P = json::merge(dict { w: 1 }, P { x: 2, y: 2 })
+    r.x = 9
+    wok(q, q.z, r, r.w)
 }
 "#),
     // K5 (2026-11-18): nilai fungsi yang baru diketahui saat jalan — urutan argumen bernama dari nama parameter
@@ -4483,6 +4539,76 @@ fn main() {
     wok(fs::safe_join(fs::join(d, "tidak-ada"), "a").is_err())
 }
 "#),
+    // Fase 9 E4 (#1381): memo analisis pemulihan — `b` selesai diperiksa saat `a` dianggap bersih sementara; `a`
+    // ternyata menulis teks ke `var` modul, jadi loop yang cuma memanggil `b` tidak boleh dipulihkan (dulu `[, , , ]`).
+    ("memo pemulihan tidak bersandar pada fungsi yang ternyata kotor", r#"package main
+var G: []string = []
+fn a(i: int, n: int) -> int {
+    if n > 0 { return b(i, n - 1) }
+    G = G + ["isi" + str(i * 7)]
+    return 0
+}
+fn b(i: int, n: int) -> int {
+    if n > 5 { return 0 }
+    return a(i, n)
+}
+pub fn main() {
+    var x = 0
+    for i in 0..3 { x = x + a(i, 9) }
+    var y = 0
+    for i in 0..4 { y = y + b(i + 10, 0) }
+    wok(x, y, G)
+}"#),
+    // Fase 9 D bagian 2 (#1380): `fs::safe_join` lewat jembatan mini (`jalur_inti`) — tautan simbolik di dalam,
+    // ke luar, menggantung, dan kembali ke dasarnya.
+    ("fs::safe_join dan tautan simbolik lewat jembatan mini", r#"package main
+fn main() {
+    let akar = fs::join(fs::temp_dir(), "jrg-gabung-tautan")
+    proses::jalankan("rm", ["-rf", akar])
+    let d = fs::join(akar, "dasar")
+    fs::mkdir(fs::join(d, "asli/sub"))
+    fs::mkdir(fs::join(akar, "luar"))
+    proses::jalankan("ln", ["-s", fs::join(d, "asli"), fs::join(d, "dalam")])
+    proses::jalankan("ln", ["-s", fs::join(akar, "luar"), fs::join(d, "kabur")])
+    proses::jalankan("ln", ["-s", fs::join(akar, "hilang"), fs::join(d, "gantung")])
+    proses::jalankan("ln", ["-s", "..", fs::join(d, "asli/balik")])
+    for _, r in ["dalam/a.txt", "dalam/sub/", "kabur/a.txt", "gantung", "asli/balik/asli", "asli/sub/x/y"] {
+        match fs::safe_join(d, r) {
+            Ok(p) => wok("ok", str::replace(p, akar, "<a>")),
+            Err(e) => wok(str::replace(e, akar, "<a>")),
+        }
+    }
+    wok(fs::safe_join(d + "/", "asli").unwrap() == d + "/asli", fs::safe_join(fs::join(d, "dalam"), "sub").is_ok())
+    wok(str::replace(fs::safe_join(fs::join(akar, "tidak-ada"), "a").unwrap_err(), akar, "<a>"))
+    wok(fs::safe_join("", "a"), fs::safe_join(d, "a\u0085b"))
+    proses::jalankan("rm", ["-rf", akar])
+}
+"#),
+    // Fase 9 D bagian 2 (#1380): `zip::`/`tar::` list/read/read_text lewat jembatan mini (`arsip_inti`), juga
+    // `.tar.gz`, arsip rusak, berkas hilang; `create` masih jembatan penuh.
+    ("zip:: dan tar:: baca lewat jembatan mini", r#"package main
+fn bersih(t) { return str::replace(str(t), fs::temp_dir(), "<t>") }
+fn main() {
+    let d = fs::join(fs::temp_dir(), "jrg-arsip-mini")
+    fs::mkdir(d)
+    let z = fs::join(d, "a.zip")
+    wok(zip::create(z, {"a.txt": "halo ✓", "dir/b.bin": [0, 255, 7], "dir/": ""}))
+    wok(zip::list(z))
+    wok(zip::read_text(z, "a.txt"), zip::read(z, "dir/b.bin"), zip::read(z, "a.txt"))
+    wok(zip::read(z, "hilang"), zip::read_text(z, "dir/"), zip::read_text(z, "dir/b.bin"))
+    fs::write(fs::join(d, "bukan.zip"), "bukan arsip")
+    wok(bersih(zip::list(fs::join(d, "bukan.zip"))), bersih(zip::read(fs::join(d, "tidak-ada.zip"), "a")))
+    for _, t in ["a.tar", "a.tar.gz"] {
+        let p = fs::join(d, t)
+        wok(tar::create(p, {"a.txt": "halo tar", "dir/b.bin": [1, 2, 255]}))
+        wok(tar::list(p))
+        wok(tar::read_text(p, "a.txt"), tar::read(p, "dir/b.bin"), tar::read(p, "dir"))
+        wok(tar::read(p, "hilang"), tar::read_text(p, "dir/b.bin"))
+    }
+    wok(bersih(tar::list(fs::join(d, "bukan.zip"))), bersih(tar::list(d)))
+    fs::delete(d)
+}
+"#),
     // Fase AMAN-28 (#906): `semver::` — awalan `v`, nol di depan, versi telanjang dan spasi di rentang jadi `Err`.
     ("semver::parse/compare/satisfies dan bentuk ambigunya", r#"package main
 fn main() {
@@ -4615,6 +4741,60 @@ fn main() {
     wok(dok::csrf_verify("1.AAAAAAAAAAAAAAAAAAAAAA.x", r, "sesi-a"))
     let h = dok::password_hash("a" * 100000, 1000)
     wok(dok::password_verify("a" * 100000, h), dok::password_verify("a" * 99999, h))
+}
+"#),
+    // Fase 9 E3 (#1379): loop yang memanggil lewat nilai fungsi. Closure yang menulis tangkapannya membuat penjaga
+    // program menolak pemulihan, jadi teks tangkapan tetap utuh (di bawah `JRG_ARENA_RACUN` ia jadi sampah kalau tidak).
+    ("arena: nilai fungsi dan closure penulis tangkapan", r#"package main
+struct K { pub n: int, pub s: string, pub f: fn(int) -> int }
+fn dua(x: int) -> int { return x * 2 }
+fn pakai(f: fn(int) -> int, n: int) -> int {
+    var t = 0
+    for i in 0..n { t = t + f(i) }
+    return t
+}
+fn putar(k: K, n: int) -> K {
+    var h = k
+    let f = h.f
+    for i in 0..n {
+        h.s = "x" + str(f(i))
+        h.n = h.n + len(h.s)
+    }
+    return h
+}
+pub fn main() {
+    var log = ""
+    let catat = |x| { log = log + str(x) + ","; x + 1 }
+    wok(pakai(catat, 5), log)
+    wok(pakai(dua, 4))
+    let k = putar(K { n: 0, s: "", f: dua }, 50)
+    wok(k.n, k.s)
+}
+"#),
+    // Fase 9 D (#1377): `jwt::`/`dok::` web lewat inti bersama `web_inti` (jembatan mini runtime); klaim dan data
+    // berisi struct tetap lewat penyandi `jrgc`, escape atas wadah lewat penampilnya.
+    ("jwt dan dok web lewat inti bersama", r#"package main
+struct Titik { pub x: int, pub y: int }
+pub fn main() {
+    let k = "rahasia-yang-panjangnya-32-byte!"
+    wok(jwt::sign({"a": [1, 2.5, true, nil], "b": {"z": "é\n\"", "a": -3}}, k)?)
+    wok(jwt::sign({"p": Titik { x: 1, y: 2 }}, k)?)
+    wok(jwt::sign({"n": 0.0 / 0.0}, k))
+    wok(typeof(jwt::verify(jwt::sign({"d": {"e": 1}}, k)?, k)?.d))
+    wok(dok::escape_html("<a href='x'>&\"</a>"), dok::escape_html(42), dok::escape_html(1.5), dok::escape_html(nil))
+    wok(dok::escape_html(["<b>", 1]))
+    let h = dok::password_hash("sandi", 1000)
+    wok(str::starts_with(h, "pbkdf2$sha256$1000$"), dok::password_verify("sandi", h), dok::password_verify("Sandi", h))
+    wok(dok::password_needs_rehash(h, 1000), dok::password_needs_rehash(h), dok::password_needs_rehash("x$y"))
+    wok(dok::password_verify("sandi", "pbkdf2$sha256$1000$AAAA$AAAA"))
+    let r = "rahasia-sesi-yang-panjang"
+    let s = dok::session_encode({"id": 7, "nama": "ani"}, r)
+    wok(dok::session_decode(s, r)?.nama, dok::session_decode(s, r, 100)?.id)
+    wok(dok::session_decode(s + "x", r))
+    let s2 = dok::session_encode({"t": Titik { x: 3, y: 4 }}, r)
+    wok(dok::session_decode(s2, r)?.t.y)
+    let c = dok::csrf_token(k, "sesi")
+    wok(dok::csrf_verify(c, k, "sesi"), dok::csrf_verify(c, k, "lain"))
 }
 "#),
     // Fase AMAN-18 (#892): `dok::render` menempatkan nilai menurut konteks HTML — URL berskema berbahaya

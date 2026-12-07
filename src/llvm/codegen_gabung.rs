@@ -91,6 +91,26 @@ impl Codegen {
         Ok(())
     }
 
+    /// Tipe `json::merge(a, b)` yang akan jadi struct lebih, sebelum diturunkan (argumen fungsi bertipe struct asalnya):
+    /// label dari argumen struct TERAKHIR, aturan yang sama dengan `gabung_json_struct`.
+    pub(crate) fn duga_gabung_struct(&mut self, e: &Expr) -> Option<JrgType> {
+        let Expr::Call { func, args, .. } = e else { return None };
+        let Expr::PathExpr { segments, .. } = func.as_ref() else { return None };
+        if args.len() != 2 || segments.iter().map(String::as_str).filter(|s| !s.is_empty()).collect::<Vec<_>>() != ["json", "merge"] {
+            return None;
+        }
+        let label = |cg: &Self, a: &Expr| match (a, cg.peek_expr_type(a)) {
+            (_, Some(t)) if cg.asal_lebih(&t).is_some() => cg.asal_lebih(&t),
+            (_, Some(JrgType::Struct(n))) if cg.types.structs.contains_key(&n) => Some(n),
+            (Expr::Struct { ty: crate::parser::TypeExpr::Named(nt), .. }, _)
+                if nt.package.is_none() && cg.tables.structs.contains_key(&nt.name) => Some(nt.name.clone()),
+            _ => None,
+        };
+        let p = label(self, &args[1]).or_else(|| label(self, &args[0]))?;
+        if self.struct_bisa_lebih(&p).is_err() { return None; }
+        Some(self.tipe_lebih(&p))
+    }
+
     /// `json::merge(a, b)` dengan sedikitnya satu struct: struct lebih berlabel struct TERAKHIR (acuan: `merge(P, Q)` adalah
     /// `Q`), isinya `dict::merge` kedua argumen sebagai dict — yang sesudah menimpa yang sebelum.
     pub(crate) fn gabung_json_struct(&mut self, args: &[Expr], span: Span) -> Option<Result<Val, String>> {

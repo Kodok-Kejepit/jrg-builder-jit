@@ -30,6 +30,9 @@ pub struct Kait {
     id: extern "C" fn() -> usize,
     /// Masih ada korutin lain yang siap atau tidur (`jrg_ko_siap_lain`).
     siap_lain: extern "C" fn() -> i64,
+    /// Kotak titipan baru dan perkiraan bitanya: dicatat biner supaya pemulihan arena bisa melepasnya
+    /// (`jrg_titipan_catat`), dan bitanya ikut ambang evakuasi.
+    catat: extern "C" fn(*mut u8, i64),
 }
 
 /// Korutin yang dibuat jembatan untuk menjalankan fungsi program atas nama aktor lain (callback `ptr::update`):
@@ -364,7 +367,7 @@ unsafe fn ke_any(akar: &VmValue, k: &Kait) -> KotakAny {
             VmValue::Bool(b) => kotak(1, *b as u64, 0),
             VmValue::Int(n) => match i64::try_from(*n) {
                 Ok(x) => kotak(2, x as u64, 0),
-                Err(_) => titip(v),
+                Err(_) => titip(v, k),
             },
             VmValue::Float(f) => kotak(3, f.to_bits(), 0),
             VmValue::Rune(c) => kotak(4, *c as u64, 0),
@@ -381,7 +384,7 @@ unsafe fn ke_any(akar: &VmValue, k: &Kait) -> KotakAny {
                 tumpuk.push(Tulis::Dict(isi, Box::new(Dua { ptr: std::ptr::null_mut(), len: 0 }), 0));
                 return None;
             }
-            lain => titip(lain),
+            lain => titip(lain, k),
         })
     };
     let mut tumpuk: Vec<Tulis> = Vec::new();
@@ -414,8 +417,11 @@ unsafe fn ke_any(akar: &VmValue, k: &Kait) -> KotakAny {
     }
 }
 
-fn titip(v: &VmValue) -> KotakAny {
-    kotak(TAG_TITIPAN, Box::into_raw(Box::new(v.clone())) as u64, 0)
+fn titip(v: &VmValue, k: &Kait) -> KotakAny {
+    let bita = match v { VmValue::Nd(a) => a.buf.len().saturating_mul(8).saturating_add(64), _ => 64 };
+    let p = Box::into_raw(Box::new(v.clone()));
+    (k.catat)(p as *mut u8, bita as i64);
+    kotak(TAG_TITIPAN, p as u64, 0)
 }
 
 /// Bebaskan satu kotak titipan (handle FFI yang tidak keluar dari bloknya); handle asingnya dilepas worker.

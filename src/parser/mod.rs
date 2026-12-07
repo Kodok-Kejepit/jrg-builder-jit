@@ -1415,7 +1415,7 @@ pub(crate) fn nama_mut_pola(p: &Pattern, keluar: &mut Vec<String>) {
     }
 }
 
-fn kumpul_nama_pola(p: &Pattern, keluar: &mut Vec<String>) {
+pub(crate) fn kumpul_nama_pola(p: &Pattern, keluar: &mut Vec<String>) {
     match p {
         Pattern::Ident { name, .. } => {
             // `_` tidak mengikat, dan nama varian unit MENGUJI alih-alih mengikat

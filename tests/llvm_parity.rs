@@ -917,11 +917,11 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
     // AGI-20261120-06 (#1083): `?` dulu menulis bit `Err` bertipe lain ke tempat `Err` kembalian (SIGSEGV).
     ("? meneruskan Err berjenis lain", "package main\nfn a() -> Result<int, int> { return Err(42) }\nfn b() -> Result<int, string> { let v = a()?\n return Ok(v) }\npub fn main() { wok(b()) }",
      "meneruskan `Err` bertipe `int`, sedangkan fungsi ini mengembalikan `Err` bertipe `string`"), // CELAH: sisi `Err` kembalian bertipe tetap
-    // 655: hasil `json::merge` atas struct adalah struct lebih (dict bertag berlabel `P`); yang membawa field tambahan
-    // tidak bisa masuk tempat bertipe `P` (parameter, `self`), acuan menjawab.
-    ("json::merge berfield tambahan ke tempat bertipe struct",
-     "package main\nstruct P { pub x: int, pub y: int }\nfn f(p: P) -> int { p.x }\npub fn main() { wok(f(json::merge(dict { z: 2 }, P { x: 1, y: 0 }))) }",
-     "membawa field selain milik `P`"), // CELAH: tata letak struct tetap, field tambahan cuma hidup di struct lebih
+    // 655: struct lebih (`json::merge`) berfield tambahan masuk parameter, `self`, kembalian dan `let`/`var` beranotasi
+    // `P` sejak 2026-12-07 (diturunkan per tipe); wadah dan field bertipe `P` bertata letak tetap.
+    ("json::merge berfield tambahan ke elemen larik bertipe struct",
+     "package main\nstruct P { pub x: int, pub y: int }\npub fn main() { let m = json::merge(dict { z: 2 }, P { x: 1, y: 3 })\n let a: []P = [m]\n wok(a) }",
+     "membawa field selain milik `P`"), // CELAH: tata letak elemen/field `P` tetap, field tambahan cuma hidup di struct lebih
     // Fase KEPUTUSAN-1: dulu literalnya diam-diam jadi `2.0` (dua mesin lain menyimpan `2`).
     ("literal bulat di let beranotasi float",
      "package main\npub fn main() { let x: float = 7\n wok(x / 2) }",
@@ -951,11 +951,6 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
     // tanpa pesan (pemeriksaan tagnya cuma tahu "ini array").
     ("nilai bertag: array<int> dibuka sebagai []string", "package main\npub fn main() {\n    var x = nil\n    x = [1, 2, 3]\n    let a: []string = x\n    wok(len(a))\n    wok(a[0])\n}\n",
      "nilai bertipe `array<int>` tidak bisa mengisi tempat yang bertipe `array<string>`"), // SENGAJA: tempat bertipe tetap, isi bertag yang lain gagal keras menyebut tipe aslinya
-    // AGI-20261118-02: kunci dict campur yang ditimpa jenis lain DARI CLOSURE (tak terlihat penyimpul) — tipe per kunci
-    // cuma petunjuk, dibuka lewat `buka_terperiksa`: gagal keras bernama tipe asli, bukan membaca memori mentah. Tulisan
-    // di badan fungsinya sendiri membuang petunjuknya sejak fase 9 (`PARITAS_LLVM`). CELAH.
-    ("dict campur: kunci int ditimpa string dari closure", "package main\npub fn main() {\n    var d = {\"a\": 1, \"b\": \"teks\"}\n    let f = || { d[\"a\"] = \"rahasia\" }\n    f()\n    wok(\"mulai\")\n    let x = d[\"a\"]\n    wok(x)\n}\n",
-     "tidak bisa mengisi tempat yang bertipe `int`"), // CELAH: tulisan dari closure tak terlihat penyimpul
     ("nilai bertag: isi dict campur dibuka sebagai []float", "package main\npub fn main() {\n    var d = {\"a\": 1, \"b\": \"teks\"}\n    d[\"c\"] = [1, 2, 3]\n    let a: []float = d[\"c\"]\n    wok(a)\n    let k = \"c\"\n    let b: [][]int = d[k]\n    wok(len(b))\n    wok(b)\n}\n",
      "nilai bertipe `array<int>` tidak bisa mengisi tempat yang bertipe `array<float>`"), // SENGAJA: tempat bertipe tetap, isi bertag yang lain gagal keras menyebut tipe aslinya
     // Fase BUNGKUS: nilai bertag yang tagnya tidak cocok dengan tipe variabelnya gagal saat
@@ -1944,6 +1939,9 @@ fn salinan_json_inti_di_runtime_identik() {
         ("src/url_inti.rs", "runtime/src/url_inti.rs", include_str!("../src/url_inti.rs"), include_str!("../runtime/src/url_inti.rs")),
         ("src/toml_inti.rs", "runtime/src/toml_inti.rs", include_str!("../src/toml_inti.rs"), include_str!("../runtime/src/toml_inti.rs")),
         ("src/form_inti.rs", "runtime/src/form_inti.rs", include_str!("../src/form_inti.rs"), include_str!("../runtime/src/form_inti.rs")),
+        ("src/web_inti.rs", "runtime/src/web_inti.rs", include_str!("../src/web_inti.rs"), include_str!("../runtime/src/web_inti.rs")),
+        ("src/jalur_inti.rs", "runtime/src/jalur_inti.rs", include_str!("../src/jalur_inti.rs"), include_str!("../runtime/src/jalur_inti.rs")),
+        ("src/arsip_inti.rs", "runtime/src/arsip_inti.rs", include_str!("../src/arsip_inti.rs"), include_str!("../runtime/src/arsip_inti.rs")),
         ("src/semver_inti.rs", "runtime/src/semver_inti.rs", include_str!("../src/semver_inti.rs"), include_str!("../runtime/src/semver_inti.rs")),
     ] {
         assert!(isi_asli == isi_salinan, "{} berbeda dari {} — salin ulang: cp {} {}", salinan, asli, asli, salinan);
@@ -2387,6 +2385,160 @@ fn arena_dipulihkan_tiap_putaran() {
     assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
         "tanpa pemulihan arena program ini seharusnya melewati 64 MiB (puncaknya ±95 MB) — instrumennya tidak membuktikan apa-apa:\n{}",
         String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Loop PEMBAWA (#1374, arena-rancangan langkah 3): keadaan berisi teks dan larik yang ditulis ulang tiap putaran
+/// dievakuasi lalu arena dipulihkan; sejuta putaran harus muat 64 MiB, dan tanpa mode itu (`JRGC_TANPA_PEMBAWA=1`)
+/// harus kehabisan — instrumennya sudah dilihat gagal.
+#[test]
+fn loop_pembawa_dievakuasi() {
+    if lewati_tanpa_clang("loop_pembawa_dievakuasi") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\nstruct Keadaan { pub nama: string, pub isi: []string, pub n: int }\nfn langkah(k: Keadaan, i: int) -> Keadaan {\n    var b = k\n    b.nama = \"k\" + str(i % 7)\n    b.isi = [\"a\" + str(i), \"b\" + str(i * 2), str(i % 3)]\n    b.n = b.n + len(b.nama)\n    return b\n}\npub fn main() {\n    var k = Keadaan { nama: \"awal\", isi: [], n: 0 }\n    var t = \"\"\n    for i in 0..1000000 {\n        k = langkah(k, i)\n        t = \"x\" + str(i % 10)\n    }\n    wok(k.nama, k.isi, k.n, t)\n}\n";
+    let dir = dir_uji("pembawa");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let jalan = |tanpa: bool| {
+        let mut c = Command::new(jrgc());
+        c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(if tanpa { "mati.bin" } else { "baru.bin" }))
+            .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64");
+        if tanpa { c.env("JRGC_TANPA_PEMBAWA", "1"); }
+        c.output().unwrap()
+    };
+    let baru = jalan(false);
+    let acuan = jalankan_interp(src);
+    assert!(baru.status.success(), "dengan evakuasi pembawa harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
+    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(), acuan.keluaran, "jawaban beda dengan acuan");
+    let mati = jalan(true);
+    assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+        "tanpa evakuasi pembawa program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",
+        String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// E3 "dua arena" (#1378): loop yang memanggil `canvas::` tiap putaran dipulihkan; keadaan kanvas (judul yang diganti tiap
+/// putaran) tinggal di `malloc`, jadi tetap utuh di bawah `JRG_ARENA_RACUN=1`. Tanpa pemulihan harus kehabisan 64 MiB.
+#[test]
+fn loop_kanvas_dipulihkan() {
+    if lewati_tanpa_clang("loop_kanvas_dipulihkan") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\npub fn main() {\n    let c = Canvas::new(8, 8, \"uji\", \"polos\")\n    var n = 0\n    for i in 0..1500000 {\n        canvas::set_title(c, \"bingkai \" + str(i % 1000) + \"/\" + str(i))\n        c.draw_text(0, 0, \"skor \" + str(i), 0xffffff)\n        if canvas::update(c) { n = n + canvas::width(c) }\n    }\n    wok(n, c)\n}\n";
+    let dir = dir_uji("kanvas_arena");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let jalan = |tanpa: bool| {
+        let mut c = Command::new(jrgc());
+        c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(if tanpa { "mati.bin" } else { "baru.bin" }))
+            .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+        if tanpa { c.env("JRGC_TANPA_PULIH_ARENA", "1"); }
+        c.output().unwrap()
+    };
+    let baru = jalan(false);
+    assert!(baru.status.success(), "dengan pemulihan arena harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
+    // Acuan (interpreter) untuk 3 putaran: `24 <Canvas 8x8 'bingkai 2/2'>`; di sini dipatok untuk 1,5 juta.
+    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(), "12000000 <Canvas 8x8 'bingkai 999/1499999'>");
+    let mati = jalan(true);
+    assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+        "tanpa pemulihan arena program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",
+        String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// E3 tahap 2 (#1379): pembawa berisi nilai fungsi, dipanggil lewat nilainya di badan yang dipulihkan (penjaga tingkat
+/// program), dan fungsi modul (`hitung::ukur`) diperiksa di unitnya. Dua juta putaran muat 64 MiB; tanpa evakuasi pembawa
+/// kehabisan.
+#[test]
+fn loop_nilai_fungsi_dipulihkan() {
+    if lewati_tanpa_clang("loop_nilai_fungsi_dipulihkan") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\nimport \"bantu/hitung\"\nstruct G { pub n: int, pub teks: string, pub f: fn(int, string) -> string }\nfn langkah(i: int, s: string) -> string { return str::repeat(\"ab\", 24) + str(i % 97) + \":\" + str(len(s) % 10) }\nfn jalan(g: G, k: int) -> G {\n    var h = g\n    let f = h.f\n    for i in 0..k {\n        h.teks = f(i, h.teks)\n        h.n = h.n + hitung::ukur(h.teks)\n    }\n    return h\n}\npub fn main() {\n    let g = jalan(G { n: 0, teks: \"\", f: langkah }, 2000000)\n    wok(g.n, g.teks)\n}\n";
+    let dir = dir_uji("nilai_fungsi_arena");
+    std::fs::create_dir_all(dir.join("bantu")).unwrap();
+    std::fs::write(dir.join("bantu/hitung.jrg"), "package hitung\npub fn ukur(s: string) -> int { return len(s) % 5 }\n").unwrap();
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let jalan = |tanpa: bool| {
+        let mut c = Command::new(jrgc());
+        c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(if tanpa { "mati.bin" } else { "baru.bin" }))
+            .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+        if tanpa { c.env("JRGC_TANPA_PEMBAWA", "1"); }
+        c.output().unwrap()
+    };
+    let baru = jalan(false);
+    assert!(baru.status.success(), "dengan evakuasi pembawa harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
+    // Acuan (`--vm`, 5,7 s): dipatok supaya tes ini tidak membayar dua juta putaran di interpreter.
+    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(), "3793810 abababababababababababababababababababababababab53:2");
+    let mati = jalan(true);
+    assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+        "tanpa evakuasi pembawa program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",
+        String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// E4 (#1381): pembawa berisi nilai bertag — larik campur (teks, bilangan, larik, struct buram) dan dict bertag — dievakuasi
+/// lewat `jrg_evak_any`; tipe ber-hook yang bersih (`add`, `to_string`) tidak lagi menolak `dict::`/operator di badan.
+/// Sejuta putaran muat 64 MiB di bawah `JRG_ARENA_RACUN=1`; tanpa evakuasi pembawa kehabisan.
+#[test]
+fn loop_nilai_bertag_dipulihkan() {
+    if lewati_tanpa_clang("loop_nilai_bertag_dipulihkan") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\nstruct V { pub x: int, pub y: int }\nimpl V {\n    pub fn add(self, o) { return V { x: self.x + o.x, y: self.y + o.y } }\n    pub fn to_string(self) { return \"V(\" + str(self.x) + \",\" + str(self.y) + \")\" }\n}\nstruct K { pub rek: array, pub d: dict, pub v: V, pub t: string }\nfn langkah(k: K, i: int) -> K {\n    var b = k\n    b.rek = [\"s\" + str(i % 11), i % 5, [i % 4, i % 3], V { x: i % 3, y: 1 }]\n    b.d = dict::set(b.d, \"k\" + str(i % 5), \"g\" + str(i % 9))\n    b.d = dict::set(b.d, \"n\", i % 7)\n    b.v = b.v + V { x: 1, y: i % 2 }\n    b.t = str(b.v.x) + \",\" + str(b.v.y) + \"/\" + str(len(b.rek)) + str(b.rek[2])\n    return b\n}\npub fn main() {\n    var k = K { rek: [], d: dict::new(), v: V { x: 0, y: 0 }, t: \"\" }\n    for i in 0..1000000 { k = langkah(k, i) }\n    wok(k.rek, k.d, k.t)\n}\n";
+    let dir = dir_uji("bertag_arena");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let jalan = |tanpa: bool| {
+        let mut c = Command::new(jrgc());
+        c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(if tanpa { "mati.bin" } else { "baru.bin" }))
+            .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+        // Alasan analisis ikut stderr kalau gagal (`JRGC_LOG_PULIH`).
+        if tanpa { c.env("JRGC_TANPA_PEMBAWA", "1"); } else { c.env("JRGC_LOG_PULIH", "1"); }
+        c.output().unwrap()
+    };
+    let baru = jalan(false);
+    assert!(baru.status.success(), "dengan evakuasi pembawa harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
+    // Acuan (`--vm`, 15 s; 20 putaran juga sama di interpreter dan LLVM): dipatok.
+    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(),
+        "[s0, 4, [3, 0], V(0,1)] dict {k0: g5, k1: g6, k2: g7, k3: g8, k4: g0, n: 0} 1000000,500000/4[3, 0]");
+    let mati = jalan(true);
+    assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+        "tanpa evakuasi pembawa program ini seharusnya melewati 64 MiB — instrumennya tidak membuktikan apa-apa:\n{}",
+        String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1382: di loop yang dipulihkan, indeks hash dict (>8 kunci, lahir di `calloc`) dan kotak titipan dari jembatan
+/// (`wokwok::`) dilepas bersama putarannya; titipan yang dibawa pembawa (`simpan`) tetap hidup. Dulu keduanya bocor:
+/// 3 juta dict 12 kunci "memori habis" di 64 MiB, 40 ribu `wokwok::full([4000], ..)` gagal di jembatan.
+#[test]
+fn loop_indeks_dict_dan_titipan_dilepas() {
+    if lewati_tanpa_clang("loop_indeks_dict_dan_titipan_dilepas") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\npub fn main() {\n    var simpan = wokwok::zeros([3])\n    var total = 0\n    for i in 0..40000 {\n        var d = dict::new()\n        for j in 0..12 { d = dict::set(d, \"k\" + str(j), i + j) }\n        total = total + d[\"k11\"] % 5\n        let z = wokwok::full([4000], i % 3)\n        total = total + int(wokwok::sum(z)) % 7\n        if i % 997 == 5 { simpan = wokwok::add(wokwok::arange(3), i) }\n    }\n    wok(total, simpan, wokwok::sum(simpan))\n}\n";
+    let dir = dir_uji("titipan_arena");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let h = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join("uji.bin"))
+        .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1").env("JRGC_LOG_PULIH", "1")
+        .output().unwrap();
+    assert!(h.status.success(), "harus muat 64 MiB:\n{}", String::from_utf8_lossy(&h.stderr));
+    // Acuan `--vm`, dipatok.
+    assert_eq!(String::from_utf8_lossy(&h.stdout).trim(), "199997 [39885, 39886, 39887] 119658");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

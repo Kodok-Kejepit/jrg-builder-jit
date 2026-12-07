@@ -749,7 +749,9 @@ impl Codegen {
             if Self::menyebut_param(&p.ty, &bebas) { continue; }
             if let Ok(t) = self.resolve_type_with_subst(&p.ty, &subst) {
                 // Struct turunan ke parameter bertipe induknya: fungsinya diturunkan untuk tipe aslinya (AGI-20261120-22).
-                if let Some(at) = self.peek_expr_type(&args[i]).filter(|at| self.turunan_dari(at, &t)) {
+                // Struct lebih (`json::merge`) juga turunan struct asalnya: `f(json::merge(..))` diduga sebelum diturunkan.
+                let duga = self.peek_expr_type(&args[i]).or_else(|| self.duga_gabung_struct(&args[i]));
+                if let Some(at) = duga.filter(|at| self.turunan_dari(at, &t)) {
                     subst.insert(format!("$turunan{}", i), at.clone());
                     concrete_tys[i] = Some(at);
                     continue;
@@ -1049,14 +1051,14 @@ impl Codegen {
             self.emit(format!("store {} {}, ptr {}", oty.llvm_ty(), salinan.text, slot));
             (slot, oty)
         } else { (optr, oty) };
-        // Struct hasil `json::merge`: method-nya milik struct asalnya, `self` diubah ke sana (field tambahan gagal).
+        // Struct hasil `json::merge`: method-nya milik struct asalnya, diturunkan untuk struct lebih itu (`$pada`), jadi
+        // `self` tetap membawa field tambahannya seperti acuan.
         if let Some(p) = self.asal_lebih(&oty) {
-            if self.tables.find_method(&p, method).is_none() { return self.metode_tak_ada_lebih(&optr, &oty, method, args); }
-            let v = self.load_place(&optr, &oty);
-            let s = self.lebih_ke_struct(&v, &p);
-            let tempat = self.spill_to_place(&s);
-            let penerima = self.lokal_sementara(tempat, s.ty, span);
-            return self.codegen_method(&penerima, method, args, _expected, span);
+            let Some(decl) = self.tables.find_method(&p, method).cloned() else {
+                return self.metode_tak_ada_lebih(&optr, &oty, method, args);
+            };
+            let takes_self = decl.params.first().map(|q| pattern_simple_name_pub(&q.pattern).as_deref() == Some("self")).unwrap_or(false);
+            if takes_self { return self.call_method_impl(&p, &decl, &optr, &oty, args, span); }
         }
         // Pegangan `Canvas::`: method-nya milik `canvas::layan` di runtime (`codegen_kanvas`).
         if oty == self.tipe_kanvas() {

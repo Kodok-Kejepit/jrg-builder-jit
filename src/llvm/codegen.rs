@@ -161,6 +161,12 @@ pub struct Codegen {
     pub(crate) milik_lokal: HashMap<String, String>,
     /// `codegen_arena::fungsi_bersih`, per nama fungsi.
     pub(crate) fungsi_bersih_memo: HashMap<String, bool>,
+    /// Baris yang dipancarkan begitu blok berlabel itu dimulai (reset titik loop pembawa di pintu keluarnya).
+    pub(crate) saat_mulai_blok: HashMap<String, Vec<String>>,
+    /// Kedalaman `loop_stack` → slot "titik sah" loop pembawa; `break`/`continue` berlabel me-reset yang dilompati.
+    pub(crate) pembawa_aktif: HashMap<usize, String>,
+    /// Analisis `codegen_arena`: nama luar bukan-skalar yang ditulis badan (pembawa), kalau sedang dikumpulkan.
+    pub(crate) kumpul_pembawa: Option<Vec<String>>,
     pub(crate) cur_label: String,
     pub(crate) cur_lines: Vec<String>,
     pub(crate) entry_allocas: Vec<String>,
@@ -291,6 +297,9 @@ pub struct Codegen {
     pub(crate) pakai_buram: bool,
     /// Pembanding `==` tipe buram: dipancarkan terpisah, cuma kalau dua kotak pernah dibandingkan.
     pub(crate) sama_terpancar: usize,
+    /// Penjelajah evakuasi per nomor tipe buram (`@evak.buram.N`, arena-rancangan E4).
+    pub(crate) evak_terpancar: usize,
+    pub(crate) pakai_evak_buram: bool,
     /// Penyeberang tipe buram ke jembatan (struct jadi dict bertanda), dipancarkan kalau dipakai.
     pub(crate) jemb_terpancar: usize,
     /// `json::` atas nilai buram: `@json.buram.N` yang sudah dipancarkan, dan apakah kaitnya dipakai.
@@ -424,6 +433,9 @@ impl Codegen {
             calon_bagi: std::collections::HashSet::new(),
             milik_lokal: HashMap::new(),
             fungsi_bersih_memo: HashMap::new(),
+            saat_mulai_blok: HashMap::new(),
+            pembawa_aktif: HashMap::new(),
+            kumpul_pembawa: None,
             cur_label: String::new(),
             tunda: None,
             tangkapan: std::collections::HashSet::new(),
@@ -491,6 +503,8 @@ impl Codegen {
             buram_terpancar: 0,
             pakai_buram: false,
             sama_terpancar: 0,
+            evak_terpancar: 0,
+            pakai_evak_buram: false,
             jemb_terpancar: 0,
             json_terpancar: 0,
             pakai_tup_larik: false,
@@ -723,6 +737,7 @@ impl Codegen {
         self.finished_blocks.push((lbl, lines));
         self.cur_label = label.into();
         self.terminated = false;
+        if let Some(v) = self.saat_mulai_blok.remove(&self.cur_label) { self.cur_lines.extend(v); }
     }
 
     pub fn is_terminated(&self) -> bool { self.terminated }
@@ -1184,6 +1199,11 @@ impl Codegen {
                 None if self.ada_metode_dinamis_tertunda() => {
                     if let Err(e) = self.pancarkan_metode_dinamis() { self.errors.push(e); }
                 }
+                None if self.pakai_evak_buram && self.evak_terpancar < self.tipe_buram.len() => {
+                    let no = self.evak_terpancar;
+                    self.evak_terpancar += 1;
+                    self.pancarkan_evak_buram(no);
+                }
                 None if self.pakai_sama_buram && self.sama_terpancar < self.tipe_buram.len() => {
                     let no = self.sama_terpancar;
                     self.sama_terpancar += 1;
@@ -1269,6 +1289,9 @@ impl Codegen {
         }
         if self.pakai_buram {
             out.push_str(&self.definisi_buram());
+        }
+        if self.pakai_evak_buram {
+            out.push_str(&self.definisi_evak_buram());
         }
         if self.pakai_sama_buram {
             out.push_str(&self.definisi_sama_buram());

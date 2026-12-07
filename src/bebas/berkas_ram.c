@@ -127,6 +127,17 @@ int stat(const char *p, struct stat *st) {
     return 0;
 }
 int lstat(const char *p, struct stat *st) { return stat(p, st); }
+/* Tanpa tautan simbolik, jalur asli adalah jalur ternormalkan yang memang ada (folder kerja `/`). */
+char *realpath(const char *p, char *keluar) {
+    pasang();
+    if (kepanjangan(p)) { errno = ENAMETOOLONG; return 0; }
+    if (!cari(p)) { errno = ENOENT; return 0; }
+    char *j = normal(p);
+    if (!j || !keluar) return j;
+    memcpy(keluar, j, strlen(j) + 1);
+    free(j);
+    return keluar;
+}
 
 int open(const char *p, int f, ...) {
     pasang();

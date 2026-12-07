@@ -1,7 +1,6 @@
 // src/stdlib/zip.rs — `zip::`: membaca, membongkar dan membuat arsip ZIP, tanpa dependensi.
 // Celah yang ditutup sejak lahir: zip-slip, tautan simbolik, bom zip, nama ganda atau ambigu, CRC dan ukuran bohong.
 
-use std::collections::HashMap;
 #[cfg(not(unix))]
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -9,204 +8,42 @@ use std::path::{Path, PathBuf};
 use crate::interpreter::{err_value, ok_value, Value};
 use crate::vm::vm::Vm;
 
-/// Batas arsip yang dibaca: jumlah entri, total isi terbongkar, dan isi satu entri di memori.
-pub const MAKS_ENTRI: usize = 65_535;
-pub const MAKS_TOTAL: u64 = 1 << 30;
-pub const MAKS_SATU: u64 = 256 << 20;
+/// Batas, penjaga nama dan pembaca daftar: satu definisi dengan runtime LLVM (`arsip_inti`).
+pub use crate::arsip_inti::{periksa_nama, periksa_tabrakan, MAKS_ENTRI, MAKS_SATU, MAKS_TOTAL};
+use crate::arsip_inti::{zip_daftar as baca_daftar, zip_isi as isi_entri};
 
 const SIG_LOKAL: u32 = 0x0403_4b50;
 const SIG_PUSAT: u32 = 0x0201_4b50;
 const SIG_AKHIR: u32 = 0x0605_4b50;
 
 pub fn register(vm: &mut Vm) {
-    vm.def("zip::list", |a| crate::stdlib::sistem::lewat_hasil(a, z_list));
-    vm.def("zip::read", |a| crate::stdlib::sistem::lewat_hasil(a, |a| z_read(a, false)));
-    vm.def("zip::read_text", |a| crate::stdlib::sistem::lewat_hasil(a, |a| z_read(a, true)));
+    vm.def("zip::list", |a| crate::stdlib::sistem::lewat_hasil(a, |a| lewat_arsip("zip::list", a)));
+    vm.def("zip::read", |a| crate::stdlib::sistem::lewat_hasil(a, |a| lewat_arsip("zip::read", a)));
+    vm.def("zip::read_text", |a| crate::stdlib::sistem::lewat_hasil(a, |a| lewat_arsip("zip::read_text", a)));
     vm.def("zip::extract", |a| crate::stdlib::sistem::lewat_hasil(a, z_extract));
     vm.def("zip::create", |a| crate::stdlib::sistem::lewat_hasil(a, z_create));
 }
 
-/// Satu entri dari direktori pusat, sudah diperiksa.
-struct Entri {
-    nama: String,
-    folder: bool,
-    metode: u16,
-    crc: u32,
-    mampat: u64,
-    ukuran: u64,
-    data: usize,
-    /// Bit eksekusi, cuma dipasang di sistem unix saat membongkar.
-    #[cfg_attr(not(unix), allow(dead_code))]
-    exe: bool,
-}
+/// Aturan nama jalur relatif, satu definisi dengan `fs::safe_join` dan runtime LLVM.
+pub use crate::jalur_inti::alasan_jalur;
 
-fn u16_di(b: &[u8], i: usize) -> Option<u16> { b.get(i..i + 2).map(|s| u16::from_le_bytes([s[0], s[1]])) }
-fn u32_di(b: &[u8], i: usize) -> Option<u32> { b.get(i..i + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]])) }
+/// Berkas arsip lewat `host::baca_berkas` untuk inti bersama `arsip_inti`.
+pub(crate) struct BacaJrgc;
 
-/// Nama di dalam arsip yang aman jadi jalur relatif: tanpa `..`, jalur absolut, `\`, huruf drive, NUL
-/// atau bagian kosong. Ini satu-satunya penjaga zip-slip, dipakai saat membaca DAN membuat arsip.
-pub fn periksa_nama(nama: &str) -> Result<(), String> {
-    match alasan_jalur(nama) {
-        Some(a) if a.contains("`..`") => Err(format!("nama `{}` di arsip ditolak: {} (zip-slip)", nama.escape_debug(), a)),
-        Some(a) => Err(format!("nama `{}` di arsip ditolak: {}", nama.escape_debug(), a)),
-        None => Ok(()),
+impl crate::arsip_inti::Baca for BacaJrgc {
+    fn baca(&self, jalur: &str) -> Result<Vec<u8>, String> {
+        crate::host::baca_berkas(jalur).map_err(|e| crate::host::galat_io(&e))
     }
 }
 
-/// Kenapa `nama` tidak aman jadi jalur relatif di bawah sebuah folder — aturan yang sama untuk arsip
-/// dan `fs::safe_join`; `None` kalau aman.
-pub fn alasan_jalur(nama: &str) -> Option<&'static str> {
-    let inti = nama.strip_suffix('/').unwrap_or(nama);
-    if inti.is_empty() { Some("namanya kosong") }
-        else if nama.len() > 4096 { Some("namanya lebih dari 4096 byte") }
-        else if nama.contains('\0') || nama.chars().any(|c| c.is_control()) { Some("namanya memuat karakter kendali") }
-        else if nama.contains('\\') { Some("memuat `\\` — di Windows itu pemisah folder") }
-        else if nama.starts_with('/') { Some("jalur absolut") }
-        else if nama.as_bytes().get(1) == Some(&b':') { Some("diawali huruf drive") }
-        else if inti.split('/').any(|b| b.is_empty()) { Some("memuat bagian jalur kosong (`//`)") }
-        else if inti.split('/').any(|b| b == "..") { Some("memuat `..` — bisa keluar dari folder tujuan") }
-        else if inti.split('/').any(|b| b == ".") { Some("memuat `.` sebagai bagian jalur") }
-        else if cfg!(windows) && inti.split('/').any(nama_windows_terlarang) {
-            Some("bagian jalurnya tidak sah di Windows (`:`, nama perangkat, atau titik/spasi di ujung)")
-        }
-        else { None }
-}
-
-/// `CON`, `a:b` (aliran data), `x.` — Windows membaca ketiganya sebagai sesuatu yang lain.
-fn nama_windows_terlarang(b: &str) -> bool {
-    let dasar = b.split('.').next().unwrap_or("").to_ascii_uppercase();
-    b.contains(':') || b.ends_with('.') || b.ends_with(' ')
-        || ["CON", "PRN", "AUX", "NUL"].contains(&dasar.as_str())
-        || (dasar.len() == 4 && (dasar.starts_with("COM") || dasar.starts_with("LPT"))
-            && dasar.as_bytes()[3].is_ascii_digit())
-}
-
-/// Nama yang jadi jalur sama (huruf besar-kecil tidak dibedakan, seperti sebagian sistem berkas), atau berkas
-/// yang juga dipakai sebagai folder (`a` dan `a/b`), ditolak sebelum apa pun dibongkar atau ditulis.
-pub fn periksa_tabrakan<'a>(nama: impl Iterator<Item = &'a str>) -> Result<(), String> {
-    let mut ada: HashMap<String, bool> = HashMap::new();
-    let semua: Vec<&str> = nama.collect();
-    for n in &semua {
-        let folder = n.ends_with('/');
-        if ada.insert(n.trim_end_matches('/').to_lowercase(), folder).is_some() {
-            return Err(format!("nama `{}` muncul dua kali (huruf besar-kecil tidak dibedakan)", n));
-        }
-    }
-    for n in &semua {
-        let inti = n.trim_end_matches('/').to_lowercase();
-        let mut induk = inti.as_str();
-        while let Some((i, _)) = induk.rsplit_once('/') {
-            if ada.get(i) == Some(&false) { return Err(format!("`{}` dipakai sebagai berkas dan juga folder", i)); }
-            induk = i;
-        }
-    }
-    Ok(())
-}
-
-/// Baca dan periksa seluruh direktori pusat. Tidak ada byte yang dibongkar di sini.
-fn baca_daftar(b: &[u8]) -> Result<Vec<Entri>, String> {
-    // Akhir direktori pusat: yang TERAKHIR yang komentarnya pas sampai ujung berkas.
-    let mulai = b.len().saturating_sub(22 + 65_535);
-    let akhir = (mulai..=b.len().saturating_sub(22)).rev()
-        .find(|&i| u32_di(b, i) == Some(SIG_AKHIR) && u16_di(b, i + 20).map(|k| i + 22 + k as usize) == Some(b.len()))
-        .ok_or("bukan arsip ZIP: penanda akhir direktori pusat tidak ada")?;
-    let (disk, disk_pusat) = (u16_di(b, akhir + 4).unwrap(), u16_di(b, akhir + 6).unwrap());
-    let (n_disk, n) = (u16_di(b, akhir + 8).unwrap(), u16_di(b, akhir + 10).unwrap() as usize);
-    let (ukuran_pusat, awal_pusat) = (u32_di(b, akhir + 12).unwrap() as usize, u32_di(b, akhir + 16).unwrap() as usize);
-    if disk != 0 || disk_pusat != 0 || n_disk as usize != n {
-        return Err("arsip ZIP berjilid banyak tidak didukung".into());
-    }
-    if n == 0xFFFF || awal_pusat == 0xFFFF_FFFF || ukuran_pusat == 0xFFFF_FFFF {
-        return Err("arsip ZIP64 (di atas 65 535 entri atau 4 GiB) tidak didukung".into());
-    }
-    if awal_pusat.checked_add(ukuran_pusat) != Some(akhir) {
-        return Err("direktori pusat tidak berakhir tepat di penanda akhirnya — arsipnya rusak, \
-                    atau ada data yang disisipkan di depannya".into());
-    }
-    if n > MAKS_ENTRI { return Err(format!("arsip berisi {} entri, batasnya {}", n, MAKS_ENTRI)); }
-    let mut hasil = Vec::with_capacity(n);
-    let mut total = 0u64;
-    let mut p = awal_pusat;
-    for _ in 0..n {
-        if u32_di(b, p) != Some(SIG_PUSAT) { return Err("entri direktori pusat rusak".into()); }
-        let dibuat = u16_di(b, p + 4).ok_or("entri terpotong")?;
-        let flag = u16_di(b, p + 8).ok_or("entri terpotong")?;
-        let metode = u16_di(b, p + 10).ok_or("entri terpotong")?;
-        let crc = u32_di(b, p + 16).ok_or("entri terpotong")?;
-        let mampat = u32_di(b, p + 20).ok_or("entri terpotong")? as u64;
-        let ukuran = u32_di(b, p + 24).ok_or("entri terpotong")? as u64;
-        let (ln, le, lk) = (u16_di(b, p + 28).ok_or("entri terpotong")? as usize,
-                            u16_di(b, p + 30).ok_or("entri terpotong")? as usize,
-                            u16_di(b, p + 32).ok_or("entri terpotong")? as usize);
-        let atribut = u32_di(b, p + 38).ok_or("entri terpotong")?;
-        let lokal = u32_di(b, p + 42).ok_or("entri terpotong")? as usize;
-        let mentah = b.get(p + 46..p + 46 + ln).ok_or("nama entri melewati akhir arsip")?;
-        p += 46 + ln + le + lk;
-        if p > akhir { return Err("direktori pusat melewati batasnya".into()); }
-        let nama = std::str::from_utf8(mentah).map_err(|_| {
-            "nama entri bukan UTF-8 — arsip ini memakai pengodean lama yang tidak bisa dibaca pasti".to_string()
-        })?.to_string();
-        periksa_nama(&nama)?;
-        if flag & 1 != 0 { return Err(format!("`{}` terenkripsi — arsip bersandi tidak didukung", nama)); }
-        if metode != 0 && metode != 8 {
-            return Err(format!("`{}` dimampatkan dengan metode {} — yang didukung cuma simpan (0) dan deflate (8)", nama, metode));
-        }
-        if mampat == 0xFFFF_FFFF || ukuran == 0xFFFF_FFFF || lokal == 0xFFFF_FFFF {
-            return Err(format!("`{}` memakai ukuran ZIP64 — tidak didukung", nama));
-        }
-        // Atribut Unix (dibuat di Unix): cuma berkas biasa dan folder; tautan simbolik ditolak.
-        let mode = if dibuat >> 8 == 3 { atribut >> 16 } else { 0 };
-        let jenis = mode & 0o170_000;
-        let folder = nama.ends_with('/');
-        if jenis == 0o120_000 { return Err(format!("`{}` adalah tautan simbolik — ditolak, ia bisa menunjuk ke luar folder tujuan", nama)); }
-        if jenis != 0 && jenis != 0o100_000 && jenis != 0o040_000 {
-            return Err(format!("`{}` bukan berkas biasa atau folder", nama));
-        }
-        if folder && ukuran != 0 { return Err(format!("folder `{}` punya isi", nama)); }
-        // Header lokal harus menyebut nama yang sama: pembaca lain memakai yang itu.
-        if u32_di(b, lokal) != Some(SIG_LOKAL) { return Err(format!("header lokal `{}` rusak", nama)); }
-        let (lnl, lel) = (u16_di(b, lokal + 26).ok_or("header lokal terpotong")? as usize,
-                          u16_di(b, lokal + 28).ok_or("header lokal terpotong")? as usize);
-        if b.get(lokal + 30..lokal + 30 + lnl) != Some(mentah) {
-            return Err(format!("nama `{}` di direktori pusat berbeda dengan di header lokalnya — dua pembaca \
-                                bisa melihat dua arsip berbeda", nama));
-        }
-        let data = lokal + 30 + lnl + lel;
-        if (data as u64).checked_add(mampat).map_or(true, |x| x > awal_pusat as u64) {
-            return Err(format!("isi `{}` melewati awal direktori pusat", nama));
-        }
-        total = total.saturating_add(ukuran);
-        if total > MAKS_TOTAL {
-            return Err(format!("isi arsip terbongkar lebih dari {} MiB — dianggap bom zip", MAKS_TOTAL >> 20));
-        }
-        hasil.push(Entri { nama, folder, metode, crc, mampat, ukuran, data, exe: mode & 0o111 != 0 });
-    }
-    if p != akhir { return Err("direktori pusat berisi lebih dari jumlah entri yang dinyatakan".into()); }
-    periksa_tabrakan(hasil.iter().map(|e| e.nama.as_str()))?;
-    // Isi dua entri tidak boleh berbagi byte: begitulah bom zip bertumpuk dibuat.
-    let mut rentang: Vec<(usize, u64)> = hasil.iter().map(|e| (e.data, e.data as u64 + e.mampat)).collect();
-    rentang.sort();
-    if rentang.windows(2).any(|w| (w[1].0 as u64) < w[0].1) {
-        return Err("isi dua entri saling tumpang-tindih — dianggap bom zip".into());
-    }
-    Ok(hasil)
-}
-
-/// Isi satu entri, dibongkar dan diperiksa ukuran serta CRC-nya.
-fn isi_entri(b: &[u8], e: &Entri) -> Result<Vec<u8>, String> {
-    let mentah = &b[e.data..e.data + e.mampat as usize];
-    let isi = match e.metode {
-        0 => mentah.to_vec(),
-        _ => crate::kompres::inflate(mentah, e.ukuran as usize)
-            .map_err(|g| format!("`{}`: {}", e.nama, g))?,
-    };
-    if isi.len() as u64 != e.ukuran {
-        return Err(format!("`{}`: isinya {} byte, arsipnya menyatakan {}", e.nama, isi.len(), e.ukuran));
-    }
-    if crate::kompres::crc32(&isi) != e.crc {
-        return Err(format!("`{}`: CRC tidak cocok — arsipnya rusak", e.nama));
-    }
-    Ok(isi)
+/// `zip::`/`tar::` `list`/`read`/`read_text` lewat `arsip_inti`; argumen bukan teks dijawab kalimat `teks_arg`
+/// (argumen nama dulu, seperti urutan pemeriksaan acuan).
+pub(crate) fn lewat_arsip(nama: &str, a: &[Value]) -> Result<Value, String> {
+    let k: Vec<crate::nilai_k::NilaiK> = a.iter().map(crate::dok::numeric::ke_nilai).collect();
+    if let Some(r) = crate::arsip_inti::panggil(nama, &k, &BacaJrgc) { return r.map(crate::dok::numeric::dari_keluar); }
+    if !nama.ends_with("::list") { teks_arg(a, 1, nama)?; }
+    teks_arg(a, 0, nama)?;
+    unreachable!("dua teks dijawab arsip_inti")
 }
 
 fn teks_arg(a: &[Value], ke: usize, nama: &str) -> Result<String, String> {
@@ -218,7 +55,7 @@ fn teks_arg(a: &[Value], ke: usize, nama: &str) -> Result<String, String> {
 }
 
 /// Baca berkas arsip lalu daftarnya; galat apa pun jadi `Err` berawalan nama builtin dan jalurnya.
-fn buka(a: &[Value], nama: &str) -> Result<Result<(Vec<u8>, Vec<Entri>), Value>, String> {
+fn buka(a: &[Value], nama: &str) -> Result<Result<(Vec<u8>, Vec<crate::arsip_inti::EntriZip>), Value>, String> {
     let jalur = teks_arg(a, 0, nama)?;
     let b = match crate::host::baca_berkas(&jalur) {
         Ok(b) => b,
@@ -227,45 +64,6 @@ fn buka(a: &[Value], nama: &str) -> Result<Result<(Vec<u8>, Vec<Entri>), Value>,
     Ok(match baca_daftar(&b) {
         Ok(d) => Ok((b, d)),
         Err(e) => Err(err_value(format!("{} '{}': {}", nama, jalur, e))),
-    })
-}
-
-fn dict(isi: Vec<(&str, Value)>) -> Value {
-    let m: HashMap<String, Value> = isi.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
-    Value::Struct { name: "dict".to_string(), fields: m.into() }
-}
-
-/// `zip::list(arsip)` → `Result<array>`: tiap entri `{nama, ukuran, mampat, folder}`, urut seperti di arsip.
-fn z_list(a: &[Value]) -> Result<Value, String> {
-    let (_, d) = match buka(a, "zip::list")? { Ok(x) => x, Err(e) => return Ok(e) };
-    Ok(ok_value(Value::Array(d.iter().map(|e| dict(vec![
-        ("nama", Value::Str(e.nama.clone().into())),
-        ("ukuran", Value::Int(e.ukuran as i128)),
-        ("mampat", Value::Int(e.mampat as i128)),
-        ("folder", Value::Bool(e.folder)),
-    ])).collect::<Vec<_>>().into())))
-}
-
-/// `zip::read(arsip, nama)` → `Result<array>` (byte); `zip::read_text` → `Result<string>`, bukan UTF-8 jadi `Err`.
-fn z_read(a: &[Value], teks: bool) -> Result<Value, String> {
-    let fname = if teks { "zip::read_text" } else { "zip::read" };
-    let dicari = teks_arg(a, 1, fname)?;
-    let (b, d) = match buka(a, fname)? { Ok(x) => x, Err(e) => return Ok(e) };
-    let Some(e) = d.iter().find(|e| e.nama == dicari) else {
-        return Ok(err_value(format!("{}: tidak ada `{}` di arsip", fname, dicari)));
-    };
-    if e.folder { return Ok(err_value(format!("{}: `{}` adalah folder", fname, dicari))); }
-    if e.ukuran > MAKS_SATU {
-        return Ok(err_value(format!("{}: `{}` berukuran {} MiB, di atas {} MiB yang dibaca ke memori — \
-                                     pakai `zip::extract`", fname, dicari, e.ukuran >> 20, MAKS_SATU >> 20)));
-    }
-    Ok(match isi_entri(&b, e) {
-        Err(g) => err_value(format!("{}: {}", fname, g)),
-        Ok(isi) if teks => match String::from_utf8(isi) {
-            Ok(s) => ok_value(Value::teks(s)),
-            Err(_) => err_value(format!("{}: `{}` bukan teks UTF-8 — baca byte-nya dengan `zip::read`", fname, dicari)),
-        },
-        Ok(isi) => ok_value(crate::dok::crypto::byte_ke_array(isi)),
     })
 }
 

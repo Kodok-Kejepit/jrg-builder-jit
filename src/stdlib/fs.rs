@@ -444,42 +444,23 @@ fn b_safe_join(a: &[Value]) -> Result<Value, String> {
     })
 }
 
+/// Sistem berkas `jrgc` untuk inti bersama `jalur_inti`.
+struct BerkasJrgc;
+
+impl crate::jalur_inti::Berkas for BerkasJrgc {
+    fn asli(&self, p: &str) -> Result<(String, bool), String> {
+        match std::fs::canonicalize(p) {
+            Ok(t) => { let dir = t.is_dir(); Ok((t.display().to_string(), dir)) }
+            Err(e) => Err(crate::host::galat_io(&e)),
+        }
+    }
+    fn tautan(&self, p: &str) -> Option<bool> {
+        std::fs::symlink_metadata(p).ok().map(|m| m.file_type().is_symlink())
+    }
+}
+
 pub fn gabung_aman(dasar: &str, rel: &str) -> Result<String, String> {
-    use std::path::{Path, PathBuf};
-    if dasar.is_empty() || dasar.contains('\0') {
-        return Err("folder dasar kosong atau memuat NUL".into());
-    }
-    let akar = Path::new(dasar);
-    let akar_asli = match std::fs::canonicalize(akar) {
-        Ok(p) if p.is_dir() => p,
-        Ok(_) => return Err(format!("folder dasar `{}` bukan folder", dasar)),
-        Err(e) => return Err(format!("folder dasar `{}`: {}", dasar, crate::host::galat_io(&e))),
-    };
-    // Diperiksa SEBELUM garis miring ekor dibuang: `"/"` dulu jadi `""` lalu menjawab `dasar` (AGI-20261119-26).
-    if !rel.is_empty() {
-        if let Some(alasan) = crate::stdlib::zip::alasan_jalur(rel) {
-            return Err(format!("`{}` ditolak: {}", rel.escape_debug(), alasan));
-        }
-    }
-    let inti = rel.strip_suffix('/').unwrap_or(rel);
-    if inti.is_empty() { return Ok(dasar.to_string()); }
-    let mut p = PathBuf::from(akar);
-    for (i, b) in inti.split('/').enumerate() {
-        p.push(b);
-        match std::fs::symlink_metadata(&p) {
-            Ok(m) if m.file_type().is_symlink() => {
-                let nama = inti.split('/').take(i + 1).collect::<Vec<_>>().join("/");
-                match std::fs::canonicalize(&p) {
-                    Ok(t) if t.starts_with(&akar_asli) => {}
-                    Ok(_) => return Err(format!("`{}` adalah tautan simbolik ke luar folder dasar", nama)),
-                    Err(_) => return Err(format!("`{}` adalah tautan simbolik yang tujuannya tidak ada", nama)),
-                }
-            }
-            Ok(_) => {}
-            Err(_) => break,
-        }
-    }
-    Ok(akar.join(inti).display().to_string())
+    crate::jalur_inti::gabung_aman(dasar, rel, &BerkasJrgc)
 }
 
 #[cfg(test)]

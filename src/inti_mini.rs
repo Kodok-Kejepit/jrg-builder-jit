@@ -10,5 +10,7 @@ pub fn dilayani(nama: &str) -> bool {
         || crate::gzip_inti::NAMA.contains(&nama) || crate::xml_inti::NAMA.contains(&nama)
         || crate::url_inti::NAMA.contains(&nama)
         || crate::toml_inti::NAMA.contains(&nama) || crate::form_inti::NAMA.contains(&nama)
+        || crate::web_inti::NAMA.contains(&nama) || crate::jalur_inti::NAMA.contains(&nama)
+        || crate::arsip_inti::NAMA.contains(&nama)
         || nama == "dok::json_decode" || nama == "::field"
 }

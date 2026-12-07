@@ -236,6 +236,36 @@ fn main() {
   coba(|| dok::berkas_aman(5))
 }
 "#),
+    ("jwt:: dan dok:: web lewat jembatan mini", r#"fn coba(f) { match tangkap(f) { Result::Ok(v) => wok("ok", v), Result::Err(g) => wok("err", g.pesan) } }
+fn main() {
+  let k = "rahasia-yang-panjangnya-32-byte!"
+  let t = jwt::sign({"sub": "ani", "n": [1, 2.5, nil], "exp": 4102444800}, k).unwrap()
+  wok(t)
+  wok(jwt::verify(t, "rahasia-lain-yang-juga-32-byte!!"), jwt::verify("a.b", k))
+  wok(str::contains(jwt::verify(jwt::sign({"exp": 1000}, k).unwrap(), k).unwrap_err(), "kedaluwarsa (exp 1000"))
+  coba(|| jwt::sign({"a": 1}, "pendek"))
+  wok(dok::escape_html("<a href='x'>&\"</a>"), dok::escape_html(42), dok::escape_html(nil))
+  let h = dok::password_hash("sandi", 1000)
+  wok(str::starts_with(h, "pbkdf2$sha256$1000$"), len(h), dok::password_verify("sandi", h), dok::password_verify("Sandi", h))
+  wok(dok::password_needs_rehash(h, 1000), dok::password_needs_rehash(h))
+  coba(|| dok::password_hash("x", 5))
+  let c = dok::csrf_token(k, "sesi")
+  wok(dok::csrf_verify(c, k, "sesi"), dok::csrf_verify(c, k, "lain"), dok::csrf_verify(c + "x", k, "sesi"))
+  coba(|| dok::csrf_token(k, ""))
+  let r = "rahasia-sesi-yang-panjang"
+  let s = dok::session_encode([1, "dua"], r)
+  wok(dok::session_decode(s, r), dok::session_decode(s + "x", r))
+}
+"#),
+    ("fs::safe_join lewat jembatan mini (realpath sistem berkas RAM)", r#"fn main() {
+  let d = "/tmp/jrg-sj-bebas"
+  fs::mkdir(d + "/a")
+  fs::write(d + "/f", "x")
+  wok(fs::safe_join(d, "a/b.txt"), fs::safe_join(d + "/", "a"), fs::safe_join(d, "../x"))
+  wok(fs::safe_join(d + "/hilang", "a"), fs::safe_join(d + "/a/../a", "b"), fs::safe_join(d + "/f", "a"))
+  fs::delete(d)
+}
+"#),
     ("stack habis di main, defer tetap jalan", r#"fn turun(n: int) -> int { return turun(n + 1) + 1 }
 fn main() {
   defer wok("defer jalan")

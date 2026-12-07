@@ -421,13 +421,35 @@ fn tulisan_dict(b: &crate::parser::Block, lahir: &mut Vec<(String, crate::parser
             _ => None,
         }
     }
+    // Closure menangkap PENGIKATAN: tulisan di badannya menulis lokal luar. Nama yang lahir di dalamnya dibuang
+    // (yang membayangi cuma membuat petunjuk dibuang, arah yang aman).
+    fn di_closure(e: &Expr, tulis: &mut Vec<(String, usize, Option<String>, Expr)>) {
+        match e {
+            Expr::Closure { body, .. } => match &**body {
+                Expr::Block(bb) => tulisan_dict(bb, &mut Vec::new(), tulis),
+                x => di_closure(x, tulis),
+            },
+            Expr::Call { func, args, .. } => { di_closure(func, tulis); for a in args { di_closure(a, tulis) } }
+            Expr::Method { obj, args, .. } => { di_closure(obj, tulis); for a in args { di_closure(a, tulis) } }
+            Expr::Binary { lhs, rhs, .. } => { di_closure(lhs, tulis); di_closure(rhs, tulis) }
+            Expr::Array { elems, .. } | Expr::Tuple { elems, .. } => for x in elems { di_closure(x, tulis) },
+            _ => {}
+        }
+    }
     for s in &b.stmts {
         match s {
-            Stmt::Let(l) => if let Some(n) = super::codegen::pattern_simple_name(&l.pattern) {
-                if l.ty.is_none() { lahir.push((n, (*l.init).clone())); }
-            },
-            Stmt::Var(v) => if let (Some(init), None) = (&v.init, &v.ty) { lahir.push((v.name.clone(), (**init).clone())); },
+            Stmt::Let(l) => {
+                if let Some(n) = super::codegen::pattern_simple_name(&l.pattern) {
+                    if l.ty.is_none() { lahir.push((n, (*l.init).clone())); }
+                }
+                di_closure(&l.init, tulis);
+            }
+            Stmt::Var(v) => {
+                if let (Some(init), None) = (&v.init, &v.ty) { lahir.push((v.name.clone(), (**init).clone())); }
+                if let Some(init) = &v.init { di_closure(init, tulis); }
+            }
             Stmt::Assign(a) => for (t, val) in a.targets.iter().zip(a.values.iter()) {
+                di_closure(val, tulis);
                 if let Some((n, d)) = akar(t, 0) { tulis.push((n, d, kunci_luar(t), val.clone())); }
                 // `d = dict::set(d, k, v)` menulis `v` ke isi `d`, sama dengan `d[k] = v`.
                 if let (Expr::Ident(n, _), Expr::Call { func, args, .. }) = (t, val) {
@@ -458,7 +480,7 @@ fn tulisan_dict(b: &crate::parser::Block, lahir: &mut Vec<(String, crate::parser
                 Expr::Match { arms, .. } => for a in arms {
                     if let MatchBody::Block(bb) = &a.body { tulisan_dict(bb, lahir, tulis); }
                 },
-                _ => {}
+                x => di_closure(x, tulis),
             },
             _ => {}
         }

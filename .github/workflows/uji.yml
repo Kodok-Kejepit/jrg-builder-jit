@@ -66,9 +66,10 @@ jobs:
           fi
           (cd $GITHUB_WORKSPACE/runtime && cargo build --release --target wasm32-wasip1)
 
-      # Kernel `--bebas` (tanpa sistem operasi) boot di QEMU: `tests/bebas.rs`.
+      # Kernel `--bebas` (tanpa sistem operasi) boot di QEMU: `tests/bebas.rs`. Indeks paket diperbarui dulu: indeks
+      # bawaan runner bisa menunjuk versi yang sudah ditarik mirror (404, Des 2026).
       - name: QEMU (--bebas)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf grub-efi-amd64-bin grub-common
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf grub-efi-amd64-bin grub-common
 
       # `JRG_SOPAN` sengaja tidak diset: `tests/nada.rs` menguji sapaan yang
       # variabel itu matikan.

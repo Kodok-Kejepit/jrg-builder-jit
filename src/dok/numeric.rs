@@ -57,13 +57,18 @@ fn lewat(nama: &str, args: &[Value]) -> Result<Value, String> {
 pub(crate) fn lewat_keluar(nama: &str, args: &[Value],
                            f: fn(&str, &[NilaiK]) -> Option<Result<Keluar, String>>) -> Result<Value, String> {
     let a: Vec<NilaiK> = args.iter().map(ke_nilai).collect();
-    f(nama, &a).expect("nama milik inti bersama").map(|k| match k {
+    f(nama, &a).expect("nama milik inti bersama").map(dari_keluar)
+}
+
+/// Jawaban inti bersama sebagai `Value`.
+pub(crate) fn dari_keluar(k: Keluar) -> Value {
+    match k {
         Keluar::Nilai(v) => dari_nilai(v),
         Keluar::Ok(v) => ok_value(dari_nilai(v)),
         Keluar::Some(v) => crate::interpreter::some_value(dari_nilai(v)),
         Keluar::None => crate::interpreter::none_value(),
         Keluar::Err(v) => Value::Enum { type_name: "Result".to_string(), variant: "Err".to_string(), payload: Some(Box::new(dari_nilai(v))) },
-    })
+    }
 }
 
 fn as_f64(v: &Value) -> Result<f64, String> { crate::numerik_inti::as_f64(&ke_nilai(v)) }
