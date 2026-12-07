@@ -908,11 +908,12 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
      "nilai 18446744073709551616 tidak muat di `int`"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
     ("u128 di atas i128::MAX masuk wadah campur", "package main\npub fn main() {\n let b: u128 = 170141183460469231731687303715884105727\n let xs = [b + 1, \"x\"]\n wok(xs)\n}",
      "tidak muat di nilai bertag"), // SENGAJA: tak punya padanan nilai JRG (acuan juga gagal)
-    // 655: struct lebih (`json::merge`) berfield tambahan masuk parameter, `self`, kembalian dan `let`/`var` beranotasi
-    // `P` sejak 2026-12-07 (diturunkan per tipe); wadah dan field bertipe `P` bertata letak tetap.
-    ("json::merge berfield tambahan ke elemen larik bertipe struct",
-     "package main\nstruct P { pub x: int, pub y: int }\npub fn main() { let m = json::merge(dict { z: 2 }, P { x: 1, y: 3 })\n let a: []P = [m]\n wok(a) }",
-     "membawa field selain milik `P`"), // CELAH: tata letak elemen/field `P` tetap, field tambahan cuma hidup di struct lebih
+    // 655: struct lebih (`json::merge`) berfield tambahan masuk parameter, `self`, kembalian, `let`/`var` beranotasi
+    // `P`/`[]P` sejak 2026-12-07 (diturunkan per tipe); field struct, `Option<P>` dan wadah `P` yang ditulisi struct
+    // lebih sesudahnya bertata letak tetap.
+    ("json::merge berfield tambahan ke field bertipe struct",
+     "package main\nstruct P { pub x: int, pub y: int }\nstruct K { pub p: P }\npub fn main() { let m = json::merge(dict { z: 2 }, P { x: 1, y: 3 })\n wok(K { p: m }) }",
+     "membawa field selain milik `P`"), // CELAH: tata letak field/`Option`/elemen `P` tetap, field tambahan cuma hidup di struct lebih
     // Fase KEPUTUSAN-1: dulu literalnya diam-diam jadi `2.0` (dua mesin lain menyimpan `2`).
     ("literal bulat di let beranotasi float",
      "package main\npub fn main() { let x: float = 7\n wok(x / 2) }",

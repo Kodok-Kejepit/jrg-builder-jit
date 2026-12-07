@@ -227,7 +227,7 @@ pub fn main() {
 "#),
     // Struct lebih berfield tambahan ke tempat bertipe struct asalnya: fungsi dan method diturunkan untuk struct lebih
     // itu (`$turunan`/`$pada`), kembalian bertipe `P` ikut membawa field tambahannya.
-    ("json::merge berfield tambahan ke parameter, self dan kembalian bertipe struct", r#"package main
+    ("json::merge berfield tambahan ke parameter, self, kembalian dan larik bertipe struct", r#"package main
 struct P { pub x: int, pub y: int }
 impl P {
     fn jum(self) -> int { self.x + self.y }
@@ -239,6 +239,9 @@ impl P {
 fn f(p: P) -> int { p.x }
 fn g(p: P) -> P { p }
 fn h(p: P) { wok(p.z, typeof(p)) }
+fn jumlah(ps: []P) -> int { var t = 0
+ for _, p in ps { t = t + p.x }
+ return t }
 pub fn main() {
     let m = json::merge(dict { z: 2 }, P { x: 1, y: 3 })
     wok(f(m), f(json::merge(dict { z: 2 }, P { x: 5, y: 0 })))
@@ -252,6 +255,12 @@ pub fn main() {
     var r: P = json::merge(dict { w: 1 }, P { x: 2, y: 2 })
     r.x = 9
     wok(q, q.z, r, r.w)
+    let a: []P = [m, json::merge(dict { w: 5 }, P { x: 2, y: 0 })]
+    wok(a, len(a), a[0].z, typeof(a[1]))
+    var b: []P = [m]
+    b = arr::push(b, m)
+    b[0].x = 7
+    wok(b, jumlah(b), jumlah([m, m]))
 }
 "#),
     // K5 (2026-11-18): nilai fungsi yang baru diketahui saat jalan — urutan argumen bernama dari nama parameter

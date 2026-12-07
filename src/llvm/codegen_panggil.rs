@@ -750,7 +750,8 @@ impl Codegen {
             if let Ok(t) = self.resolve_type_with_subst(&p.ty, &subst) {
                 // Struct turunan ke parameter bertipe induknya: fungsinya diturunkan untuk tipe aslinya (AGI-20261120-22).
                 // Struct lebih (`json::merge`) juga turunan struct asalnya: `f(json::merge(..))` diduga sebelum diturunkan.
-                let duga = self.peek_expr_type(&args[i]).or_else(|| self.duga_gabung_struct(&args[i]));
+                let duga = self.peek_expr_type(&args[i]).or_else(|| self.duga_gabung_struct(&args[i]))
+                    .or_else(|| self.harapan_lebih(&t, &args[i]));
                 if let Some(at) = duga.filter(|at| self.turunan_dari(at, &t)) {
                     subst.insert(format!("$turunan{}", i), at.clone());
                     concrete_tys[i] = Some(at);

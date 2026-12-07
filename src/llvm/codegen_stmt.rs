@@ -157,7 +157,8 @@ impl Codegen {
         // `let byparam = |p| p` bisa membaca tipe `p` dari `byparam(5)`.
         let nama_lama = std::mem::replace(
             &mut self.nama_diikat, pattern_simple_name(&l.pattern));
-        let v = self.codegen_expr(&l.init, expected.as_ref());
+        let lebih = expected.as_ref().and_then(|t| self.harapan_lebih(t, &l.init));
+        let v = self.codegen_expr(&l.init, lebih.as_ref().or(expected.as_ref()));
         self.nama_diikat = nama_lama;
         let v = v?;
         // `let b = a` atas lokal berbendera: berbagi penyangga sampai salah satunya menulis (`codegen_bagi.rs`).
@@ -167,7 +168,7 @@ impl Codegen {
         // Nama baru = pemilik baru. Lihat `ambil_milik`.
         let v = if bagi.is_some() { v } else { self.ambil_milik(&l.init, v)? };
         // Anotasi struct induk atas nilai struct turunan tidak memotongnya: acuan menyimpan nilai aslinya (AGI-20261120-22).
-        let expected = expected.filter(|t| !self.turunan_dari(&v.ty, t));
+        let expected = if lebih.is_some() { lebih } else { expected.filter(|t| !self.turunan_dari(&v.ty, t)) };
         let final_ty = expected.unwrap_or(v.ty.clone());
         // Span dipersempit ke INISIALISASINYA sebelum koersi.
         let lama = self.masuk_span(l.init.span());
@@ -189,10 +190,11 @@ impl Codegen {
             // panjangnya tidak ikut jadi bagian tipenya.
             None => self.lokal_tumbuh.get(&v.name).cloned(),
         };
+        let lebih = match (&expected, &v.init) { (Some(t), Some(e)) => self.harapan_lebih(t, e), _ => None };
         let val = match &v.init {
             Some(e) => {
                 let nama_lama = std::mem::replace(&mut self.nama_diikat, Some(v.name.clone()));
-                let hasil = self.codegen_expr(e, expected.as_ref());
+                let hasil = self.codegen_expr(e, lebih.as_ref().or(expected.as_ref()));
                 self.nama_diikat = nama_lama;
                 let hasil = hasil?;
                 // `var b = a` atas lokal berbendera: berbagi, seperti `let`.
@@ -219,7 +221,8 @@ impl Codegen {
         };
         // `var x = nil` tanpa anotasi: yang nanti mengisinya bertipe lain, jadi tempatnya
         // nilai bertag (lapis B). Dulu tempatnya bertipe `nil` dan pengisian pertama ditolak.
-        let expected = expected.filter(|t| !self.turunan_dari(&val.ty, t));
+        // Literal larik struct lebih di tempat `[]P`: tempatnya slice struct lebih (`harapan_lebih`), bukan tipe literalnya.
+        let expected = if lebih.is_some() { lebih } else { expected.filter(|t| !self.turunan_dari(&val.ty, t)) };
         let nil_polos = v.ty.is_none() && expected.is_none() && val.ty == JrgType::Nil;
         let final_ty = if nil_polos { JrgType::Any } else { expected.unwrap_or(val.ty.clone()) };
         // Array berukuran tetap di dalam tuple `var` diluruhkan: elemennya boleh ditulis array lain panjang
@@ -1046,10 +1049,37 @@ impl Codegen {
 
     /// `nilai` struct turunan dari struct `anotasi` (`struct Anak: Induk`)? Anotasi tidak ditegakkan acuan, jadi
     /// nilai seperti itu tetap bertipe aslinya, bukan dipotong ke induknya.
+    /// `turunan_dari` di dalam larik: cuma struct lebih (struct turunan di larik tetap aturan lamanya).
+    fn lebih_di_dalam(&self, nilai: &JrgType, anotasi: &JrgType) -> bool {
+        match (nilai, anotasi) {
+            (y @ JrgType::Struct(_), JrgType::Struct(x)) => self.asal_lebih(y).as_deref() == Some(super::generik::dasar(x)),
+            (JrgType::Slice(a) | JrgType::Array(a, _), JrgType::Slice(b) | JrgType::Array(b, _)) => self.lebih_di_dalam(a, b),
+            _ => false,
+        }
+    }
+
+    /// Literal larik yang elemennya struct lebih di tempat beranotasi `[]P`: harapannya larik struct lebih, supaya
+    /// elemennya tidak dipaksa jadi `P` (field tambahannya hilang) sebelum `turunan_dari` sempat melihatnya.
+    pub(crate) fn harapan_lebih(&mut self, anotasi: &JrgType, init: &Expr) -> Option<JrgType> {
+        let (JrgType::Slice(b) | JrgType::Array(b, _)) = anotasi else { return None };
+        let Expr::Array { elems, .. } = init else { return None };
+        let mut t = None;
+        for e in elems {
+            let et = self.peek_expr_type(e).or_else(|| self.duga_gabung_struct(e))?;
+            if !self.lebih_di_dalam(&et, b) { return None; }
+            t = Some(et);
+        }
+        Some(JrgType::Slice(Box::new(t?)))
+    }
+
     pub(crate) fn turunan_dari(&self, nilai: &JrgType, anotasi: &JrgType) -> bool {
         match (nilai, anotasi) {
-            // Struct lebih (`json::merge`) membawa field tambahan: tempat bertipe struct asalnya memakai tipe aslinya.
+            // Struct lebih (`json::merge`) membawa field tambahan: tempat bertipe struct asalnya memakai tipe aslinya,
+            // juga larik yang elemennya struct lebih.
             (y @ JrgType::Struct(_), JrgType::Struct(x)) if self.asal_lebih(y).as_deref() == Some(super::generik::dasar(x)) => true,
+            (JrgType::Slice(a) | JrgType::Array(a, _), JrgType::Slice(b) | JrgType::Array(b, _))
+                if matches!(&**a, JrgType::Struct(_) | JrgType::Slice(_) | JrgType::Array(..)) =>
+                self.lebih_di_dalam(a, b),
             (JrgType::Struct(y), JrgType::Struct(x)) if y != x =>
                 self.tables.silsilah(y).iter().skip(1).any(|t| t == super::generik::dasar(x)),
             _ => false,
