@@ -850,6 +850,11 @@ impl Codegen {
                 (self.coerce_longgar(&lv, &t), self.coerce_longgar(&rv, &t)),
             _ => (lv, rv),
         };
+        // Rencana pecahan (aturan A): dua lebar pecahan dihitung dan dibandingkan di yang LEBIH lebar — `f32` → `f64`
+        // tepat, jadi tidak ada pembulatan diam-diam.
+        let (lv, rv) = if lv.ty.is_float() && rv.ty.is_float() && lv.ty != rv.ty {
+            (self.coerce_longgar(&lv, &JrgType::F64), self.coerce_longgar(&rv, &JrgType::F64))
+        } else { (lv, rv) };
 
         if let Some(v) = Self::banding_beda_golongan(op, &lv.ty, &rv.ty) { return Ok(v); }
         // `<<`/`>>`: jumlah bulat bertipe apa pun — `geser_terperiksa` memeriksanya di tipenya sendiri (dulu `a >> n` atas
@@ -2153,8 +2158,16 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
                     .filter(|t| matches!(t, JrgType::U64 | JrgType::U128 | JrgType::I128)),
                 _ => None,
             };
+            let sasaran = self.resolve_type_pub(ty).ok();
+            // Rencana pecahan N6: `x as f32` menyempit; literal pecahan dibulatkan SEKALI dari teksnya (aturan L).
+            if sasaran == Some(JrgType::F32) {
+                if let Expr::Literal(lit @ LitKind::Float(..), _) = e {
+                    return self.codegen_literal(lit, Some(&JrgType::F32), span);
+                }
+            }
             let v = self.codegen_expr(e, lebar.as_ref())?;
-            return self.cast_eksplisit(&v, &s, span);
+            let hasil = self.cast_eksplisit(&v, &s, span)?;
+            return Ok(if sasaran == Some(JrgType::F32) { self.coerce_longgar(&hasil, &JrgType::F32) } else { hasil });
         }
         let target = self.resolve_type_pub(ty)?;
         let v = self.codegen_expr(e, None)?;

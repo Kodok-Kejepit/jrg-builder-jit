@@ -66,6 +66,9 @@ impl JrgType {
     /// Pecahan milik pemakai yang tidak menulis lebarnya: literal, nama `float`, `math::PI`, sasaran konversi
     /// (rencana pecahan P1). `JrgType::F64` tertulis berarti `f64` KONKRET (payload `TAG_FLOAT`, ABI runtime, intrinsik).
     pub const fn pecahan_bawaan() -> JrgType { JrgType::F64 }
+    /// Rencana pecahan P2: `f32` tertulis jadi `F32` sungguhan. Mati sampai interpreter/VM (`Value::F32`) menyala di
+    /// gabungan yang sama — selama mati, `sema` memetakan `f32` ke `f64` seperti dulu (satu arti di tiga mesin).
+    pub const F32_SUNGGUHAN: bool = false;
     /// Lebar mesin: panjang, indeks, ukuran, hitungan, isi pengganti. Tetap `i64` apa pun `int_bawaan()`.
     pub const fn lebar_mesin() -> JrgType { JrgType::I64 }
     /// Teks IR `int_bawaan()` untuk string format (`forget`: tidak ada destruktor di konteks konstanta).
@@ -246,6 +249,8 @@ impl JrgType {
             JrgType::I8 | JrgType::I16 | JrgType::I32 | JrgType::I64 | JrgType::I128
             | JrgType::U8 | JrgType::U16 | JrgType::U32 | JrgType::U64 | JrgType::U128
                 => "int".into(),
+            // Keputusan pemilik (rencana pecahan): `f32` tertulis menjawab `f32`, `float` tetap untuk `f64`.
+            JrgType::F32 if JrgType::F32_SUNGGUHAN => "f32".into(),
             JrgType::F32 | JrgType::F64 => "float".into(),
             JrgType::Rune => "rune".into(),
             JrgType::Nil => "nil".into(),
@@ -645,7 +650,7 @@ mod uji_int_bawaan {
     fn f64_tertulis_cuma_di_daftar_izin() {
         let izin: &[(&str, usize)] = &[
             ("codegen.rs", 1), ("codegen_access.rs", 2), ("codegen_agregat.rs", 1), ("codegen_any.rs", 12),
-            ("codegen_arr.rs", 3), ("codegen_builtins.rs", 19), ("codegen_eq.rs", 5), ("codegen_expr.rs", 11),
+            ("codegen_arr.rs", 3), ("codegen_builtins.rs", 19), ("codegen_eq.rs", 5), ("codegen_expr.rs", 13),
             ("codegen_kanvas.rs", 4), ("codegen_konversi.rs", 7), ("codegen_pattern.rs", 3), ("codegen_stmt.rs", 2),
             ("mod.rs", 1), ("sema.rs", 4), ("types.rs", TYPES_F64),
         ];

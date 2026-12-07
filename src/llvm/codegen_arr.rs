@@ -452,6 +452,8 @@ impl Codegen {
             // Bulat lebar lain (`i32`, `i128`, `u8`…): lewat pembanding yang dibangkitkan, seperti tipe gabungan.
             t if t.is_int() => return self.urut_dgn_pembanding(&koleksi, &elem),
             JrgType::F64 => ("jrg_sort_f64", "double"),
+            // `f32` (rencana pecahan P2): pembanding yang dibangkitkan di IR, tanpa fungsi runtime baru.
+            JrgType::F32 => return self.urut_dgn_pembanding(&koleksi, &elem),
             JrgType::Str => ("jrg_sort_str", "i8"),
             // Elemen gabungan (array, tuple): diurutkan stabil lewat pembanding yang dibangkitkan.
             JrgType::Array(..) | JrgType::Slice(_) | JrgType::Tuple(_) => return self.urut_dgn_pembanding(&koleksi, &elem),
