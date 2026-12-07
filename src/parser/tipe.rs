@@ -130,6 +130,10 @@ impl Parser {
                 };
                 if let Some(p) = prim {
                     self.advance();
+                    if matches!(p, PrimTy::F128) {
+                        return Err(ParseError { msg: crate::interpreter::konversi::pesan_f128_belum_ada(),
+                                                span: self.merge_span(lo) });
+                    }
                     return Ok(TypeExpr::Primitive(p));
                 }
                 let _tak_terpakai = match "" {

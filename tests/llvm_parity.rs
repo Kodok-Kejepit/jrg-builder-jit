@@ -1021,6 +1021,14 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
 
 /// `(nama, program, kata-kunci-interpreter, kata-kunci-llvm)`
 const DITOLAK_INTERP_DAN_LLVM: &[(&str, &str, &str, &str)] = &[
+    // Rencana pecahan P0 (keputusan pemilik 2026-12-07): `f128` ditolak PARSER sampai pecahan 128 bit dipasang — dulu
+    // ketiga mesin menghitungnya diam-diam sebagai `float` 64 bit.
+    ("f128 di anotasi ditolak, bukan dipersempit diam-diam",
+     "package main\npub fn main() { let c: f128 = 1.0 / 3.0\n wok(c) }",
+     "tipe `f128` belum ada", "tipe `f128` belum ada"),
+    ("f128 sebagai sasaran as dan parameter ditolak",
+     "package main\nfn f(x: f128) { wok(x) }\npub fn main() { wok(2 as f128) }",
+     "tipe `f128` belum ada", "tipe `f128` belum ada"),
     // #1368: `task::cancel`/`task::id` ditolak semua mesin dengan satu kalimat — LLVM dulu "belum mengimplementasikannya".
     ("task::cancel dengan kalimat bersama", "package main\npub fn main() {\n let t = Task::spawn(|| 1)\n task::cancel(t)\n}\n",
      "tidak pernah benar-benar membatalkan", "tidak pernah benar-benar membatalkan"),

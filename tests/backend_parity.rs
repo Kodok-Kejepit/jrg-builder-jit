@@ -175,6 +175,14 @@ fn konformans_semantik_nilai_jalan_di_dua_backend() {
 
 /// Program yang WAJIB ditolak oleh KEDUA backend, dengan alasan yang sama.
 const DITOLAK_DUA_BACKEND: &[(&str, &str, &str, &str)] = &[
+    // Rencana pecahan P0 (keputusan pemilik 2026-12-07): `f128` ditolak PARSER sampai pecahan 128 bit dipasang — dulu
+    // ketiga mesin menghitungnya diam-diam sebagai `float` 64 bit.
+    ("f128 di anotasi ditolak, bukan dipersempit diam-diam",
+     "package main\npub fn main() { let c: f128 = 1.0 / 3.0\n wok(c) }",
+     "tipe `f128` belum ada", "tipe `f128` belum ada"),
+    ("f128 sebagai sasaran as dan parameter ditolak",
+     "package main\nfn f(x: f128) { wok(x) }\npub fn main() { wok(2 as f128) }",
+     "tipe `f128` belum ada", "tipe `f128` belum ada"),
     // AGI-20261202-01: `spawn |x|` atas nama yang belum ada (interpreter dulu menjalankannya dengan `nil`).
     ("spawn menangkap nama yang belum ada", "package main\npub fn main() {\n    spawn |hantu| { wok(hantu) }\n}\n",
      "`hantu` belum ada di sini", "spawn tidak bisa menangkap local `hantu`"),

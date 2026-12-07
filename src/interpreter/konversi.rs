@@ -75,6 +75,14 @@ const NAMA_SASARAN: &[&str] = &[
     "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "f128",
 ];
 
+/// `f128` ditolak PARSER di posisi tipe mana pun sampai pecahan 128 bit dipasang (rencana pecahan, P0): dulu ketiga
+/// mesin menghitungnya diam-diam sebagai `float` 64 bit, jadi digit sesudah ke-16 salah tanpa pesan.
+pub fn pesan_f128_belum_ada() -> String {
+    "tipe `f128` belum ada — pecahan 128 bit belum dipasang di mesin mana pun, dan menghitungnya sebagai \
+     `float` 64 bit diam-diam memberi digit yang salah\n  \
+     bantuan: pakai `float` (pecahan 64 bit) untuk sekarang".to_string()
+}
+
 pub fn pesan_sasaran_cast_tak_sah(nama: &str) -> String {
     // `5 as itn` salah ketik, bukan niat membangun tipe lain.
     let saran = crate::diag::saran_nama_terdekat(nama, NAMA_SASARAN.iter().copied())
