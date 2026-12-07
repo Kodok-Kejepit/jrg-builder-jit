@@ -294,7 +294,7 @@ impl<'src> Lexer<'src> {
                 msg: format!("angka pecahan `{}` tidak sah", text),
                 span,
             })?;
-            return Ok(Token::new(TokenKind::FloatLit(val), span));
+            return Ok(Token::new(TokenKind::FloatLit(val, text.as_str().into()), span));
         }
         // Integer
         let val = u128::from_str_radix(&text, radix).map_err(|_| LexError {
@@ -903,7 +903,7 @@ impl<'src> Lexer<'src> {
         if is_float {
             let v: f64 = text.parse().map_err(|_| LexError {
                 msg: format!("angka pecahan `{}` tidak sah", text), span })?;
-            return Ok(Token::new(TokenKind::FloatLit(v), span));
+            return Ok(Token::new(TokenKind::FloatLit(v, text.as_str().into()), span));
         }
         // Tepat SATU prefiks sesuai basisnya: `trim_start_matches` berantai dulu membuang `0b` lagi sesudah `0x`
         // (`b` digit heksa sah), jadi `0x0b1` diam-diam terbaca `1` (AGI-20261119-01).
@@ -972,7 +972,7 @@ mod tests {
     #[test]
     pub(crate) fn test_float() {
         let kinds = lex_src("3.14e-2");
-        assert!(matches!(kinds[0], TokenKind::FloatLit(_)));
+        assert!(matches!(kinds[0], TokenKind::FloatLit(..)));
     }
 
     #[test]

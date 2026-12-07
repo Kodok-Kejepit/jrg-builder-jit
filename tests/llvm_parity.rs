@@ -2513,6 +2513,36 @@ fn loop_nilai_bertag_dipulihkan() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// #1385: pembawa bertipe rekursif (`Kotak`) dievakuasi lewat daftar kerja C (`jrg_evak_tunda`), bukan rekursi. Dulu
+/// "pembawa tidak bisa dievakuasi", loopnya tidak dipulihkan, dan 200 ribu putaran ini "memori habis" di 64 MiB.
+#[test]
+fn loop_kotak_dipulihkan() {
+    if lewati_tanpa_clang("loop_kotak_dipulihkan") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\nenum L { Isi(int, L), Kosong }\nstruct K { pub l: L, pub n: int, pub t: string }\nfn tambah(k: K, i: int) -> K {\n    var b = k\n    b.l = L::Isi(i, L::Isi(i * 2, L::Isi(len(b.t), L::Kosong)))\n    b.n = b.n + 1\n    b.t = \"t\" + str(i % 97)\n    return b\n}\nfn hitung(l: L) -> int {\n    var n = 0\n    var c = l\n    var jalan = true\n    while jalan {\n        match c {\n            L::Isi(x, r) => { n = n + x\n                c = r }\n            L::Kosong => { jalan = false }\n        }\n    }\n    return n\n}\npub fn main() {\n    var k = K { l: L::Kosong, n: 0, t: \"\" }\n    var sisa = 0\n    for i in 0..200000 {\n        k = tambah(k, i)\n        let s = str::repeat(\"x\", 300 + i % 3) + str(i)\n        sisa = sisa + len(s) % 7\n    }\n    wok(k.n, hitung(k.l), k.t, sisa)\n}\n";
+    let dir = dir_uji("kotak_arena");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let jalan = |tanpa: bool| {
+        let mut c = Command::new(jrgc());
+        c.arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join(if tanpa { "mati.bin" } else { "baru.bin" }))
+            .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1");
+        if tanpa { c.env("JRGC_TANPA_PEMBAWA", "1"); } else { c.env("JRGC_LOG_PULIH", "1"); }
+        c.output().unwrap()
+    };
+    let baru = jalan(false);
+    assert!(baru.status.success(), "dengan evakuasi Kotak harus muat 64 MiB:\n{}", String::from_utf8_lossy(&baru.stderr));
+    // Acuan `--vm`, dipatok.
+    assert_eq!(String::from_utf8_lossy(&baru.stdout).trim(), "200000 600000 t82 855558");
+    let mati = jalan(true);
+    assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
+        "tanpa evakuasi pembawa program ini seharusnya melewati 64 MiB:\n{}", String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// #1382: di loop yang dipulihkan, indeks hash dict (>8 kunci, lahir di `calloc`) dan kotak titipan dari jembatan
 /// (`wokwok::`) dilepas bersama putarannya; titipan yang dibawa pembawa (`simpan`) tetap hidup. Dulu keduanya bocor:
 /// 3 juta dict 12 kunci "memori habis" di 64 MiB, 40 ribu `wokwok::full([4000], ..)` gagal di jembatan.

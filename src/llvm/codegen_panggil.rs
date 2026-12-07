@@ -1109,7 +1109,7 @@ impl Codegen {
                     if matches!(method, "or" | "and" | "xor") && !(tipe == "Result" && method == "xor") {
                         let t = args.first().and_then(|a| match a {
                             Expr::Literal(LitKind::Int(_, l), _) => Some(JrgType::dari_label(*l)),
-                            Expr::Literal(LitKind::Float(_), _) => Some(JrgType::F64),
+                            Expr::Literal(LitKind::Float(_, _), _) => Some(JrgType::F64),
                             _ => self.peek_expr_type(a),
                         });
                         let sekeluarga = |c: &Self, t: &JrgType| match t {

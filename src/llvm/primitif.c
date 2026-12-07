@@ -685,6 +685,34 @@ void jrg_any_salin(JrgAny *a) { jrg_lukis_salin(a, JRG_L_ANY); }
 // `jrg_evak_cek`: lahir sesudah titik = evakuasi putaran itu batal.
 void jrg_evak_cek(const void *p);
 void jrg_titipan_tandai(void *kotak);
+
+// Daftar kerja penjelajah `Kotak` (tipe rekursif, #1385): `@evak.kotak.N` menunda slot di sini alih-alih memanggil
+// dirinya, dan fase evakuasi mengurasnya — rantai sejuta simpul tidak memakan stack C.
+typedef struct { void (*f)(void *); void *slot; } JrgEvakTunda;
+static JrgEvakTunda *jrg_evak_tunda_isi;
+static int64_t jrg_evak_tunda_n, jrg_evak_tunda_kap;
+void jrg_evak_tunda(void (*f)(void *), void *slot) {
+    if (jrg_evak_tunda_n == jrg_evak_tunda_kap) {
+        int64_t k = jrg_evak_tunda_kap < 64 ? 64 : jrg_evak_tunda_kap * 2;
+        JrgEvakTunda *b = realloc(jrg_evak_tunda_isi, (size_t)k * sizeof *b);
+        if (b == 0) {
+            static const char pesan[] = "memori habis";
+            jrg_panic((const unsigned char *)pesan, (int64_t)(sizeof pesan - 1));
+        }
+        jrg_evak_tunda_isi = b;
+        jrg_evak_tunda_kap = k;
+    }
+    jrg_evak_tunda_isi[jrg_evak_tunda_n].f = f;
+    jrg_evak_tunda_isi[jrg_evak_tunda_n].slot = slot;
+    jrg_evak_tunda_n++;
+}
+void jrg_evak_kuras(void) {
+    while (jrg_evak_tunda_n > 0) {
+        JrgEvakTunda t = jrg_evak_tunda_isi[--jrg_evak_tunda_n];
+        t.f(t.slot);
+    }
+}
+
 void jrg_evak_any(JrgAny *a0, void (*buram)(int32_t, void *)) {
     JrgLukisDaftar kerja = { 0, 0, 0 };
     jrg_lukis_dorong(&kerja, 0, JRG_L_ANY, a0, 0);

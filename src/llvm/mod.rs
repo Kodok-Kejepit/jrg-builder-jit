@@ -995,6 +995,26 @@ mod tests {
     use crate::lexer::{lex, SourceFile};
     use crate::parser::parse;
 
+    /// Penulis konstanta pecahan per lebar (rencana pecahan P1): jawaban yang diukur dari clang 21 (`0.1f` →
+    /// `0x3FB99999A0000000`), dan tiap `f32` yang ditulis kembali ke bit `f32` yang sama (`llvm-as` menolak yang tidak tepat).
+    #[test]
+    fn konstanta_pecahan_per_lebar_bolak_balik() {
+        use codegen_expr::konstanta_pecahan;
+        use types::JrgType;
+        assert_eq!(konstanta_pecahan(0.1, Some("0.1"), &JrgType::F32), "0x3FB99999A0000000");
+        assert_eq!(konstanta_pecahan(0.1, Some("0.1"), &JrgType::F64), "0x3FB999999999999A");
+        assert_eq!(konstanta_pecahan(0.1, None, &JrgType::F32), "0x3FB99999A0000000");
+        let t = "1.0000000596046447753906250001";
+        assert_eq!(konstanta_pecahan(t.parse().unwrap(), Some(t), &JrgType::F32),
+                   codegen_expr::fmt_hexfloat((1.0f32 + f32::EPSILON) as f64));
+        for bit in [0u32, 1, 0x3F80_0000, 0x7F7F_FFFF, 0x0080_0000, 0x8000_0001, 0x7F80_0000, 0xC2F6_E979] {
+            let f = f32::from_bits(bit);
+            let teks = konstanta_pecahan(f as f64, None, &JrgType::F32);
+            let kembali = f64::from_bits(u64::from_str_radix(&teks[2..], 16).unwrap()) as f32;
+            assert_eq!(kembali.to_bits(), bit, "{} lewat {}", f, teks);
+        }
+    }
+
     fn parse_source(source: &str) -> ParsedFile {
         let source = SourceFile {
             id: 0,

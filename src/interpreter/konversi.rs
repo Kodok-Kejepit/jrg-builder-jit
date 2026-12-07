@@ -75,6 +75,10 @@ const NAMA_SASARAN: &[&str] = &[
     "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "f128",
 ];
 
+/// Literal pecahan ke `f32`, dibulatkan SEKALI dari teks desimalnya (`parse::<f32>` membulatkan tepat ke terdekat).
+/// Lewat `f64` dulu kadang beda satu ulp — tes `f32_dari_teks_bukan_lewat_f64`. Satu definisi untuk tiga mesin.
+pub fn pecahan32_dari_teks(teks: &str) -> Option<f32> { teks.parse::<f32>().ok() }
+
 /// `f128` ditolak PARSER di posisi tipe mana pun sampai pecahan 128 bit dipasang (rencana pecahan, P0): dulu ketiga
 /// mesin menghitungnya diam-diam sebagai `float` 64 bit, jadi digit sesudah ke-16 salah tanpa pesan.
 pub fn pesan_f128_belum_ada() -> String {
@@ -334,6 +338,19 @@ pub fn parse_float(nama: &str, v: &Value) -> Result<f64, String> {
 #[cfg(test)]
 mod tes {
     use super::*;
+
+    /// Desimal sedikit di atas titik tengah dua `f32` (1 dan 1 + 2^-23): langsung ke `f32` naik, lewat `f64` jatuh
+    /// tepat di titik tengah lalu dibulatkan ke genap (turun). Ini sebabnya literal membawa teksnya.
+    #[test]
+    fn f32_dari_teks_bukan_lewat_f64() {
+        let t = "1.0000000596046447753906250001";
+        let langsung = pecahan32_dari_teks(t).unwrap();
+        let lewat = t.parse::<f64>().unwrap() as f32;
+        assert_eq!(langsung, 1.0 + f32::EPSILON);
+        assert_eq!(lewat, 1.0);
+        assert_eq!(pecahan32_dari_teks("-0.1"), Some(-0.1f32));
+        assert_eq!(pecahan32_dari_teks("1e40"), Some(f32::INFINITY));
+    }
 
     /// Tabel nomor dan pemetaannya dua daftar; yang menjaga keduanya tetap
     /// sepakat adalah nama yang ditulis parser untuk tipe yang sama.

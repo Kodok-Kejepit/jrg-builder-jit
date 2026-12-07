@@ -488,7 +488,11 @@ impl Parser {
                 }
                 Ok(Expr::Literal(LitKind::bulat(v), sp))
             }
-            TokenKind::FloatLit(v) => { let v = *v; self.advance(); Ok(Expr::Literal(LitKind::Float(v), self.merge_span(lo))) }
+            TokenKind::FloatLit(v, t) => {
+                let lit = LitKind::pecahan_teks(*v, t.clone());
+                self.advance();
+                Ok(Expr::Literal(lit, self.merge_span(lo)))
+            }
             TokenKind::ImaginaryLit(v) => { let v = *v; self.advance(); Ok(Expr::Literal(LitKind::Imag(v), self.merge_span(lo))) }
             TokenKind::RuneLit(c) => { let c = *c; self.advance(); Ok(Expr::Literal(LitKind::Rune(c), self.merge_span(lo))) }
             TokenKind::StringLit(s) => { let s = s.clone(); self.advance(); Ok(Expr::Literal(LitKind::Str(s), self.merge_span(lo))) }
@@ -655,7 +659,7 @@ impl Parser {
         }
         // `f(c ? a : b)`: di daftar argumen galatnya sudah di `a`, tepat sesudah `?`.
         if matches!(kb(1), Some(TokenKind::Question)) && matches!(self.current().kind,
-            TokenKind::IntLit(_) | TokenKind::FloatLit(_) | TokenKind::StringLit(_) | TokenKind::Ident(_)
+            TokenKind::IntLit(_) | TokenKind::FloatLit(..) | TokenKind::StringLit(_) | TokenKind::Ident(_)
             | TokenKind::KwTrue | TokenKind::KwFalse) {
             return Some(concat!(
                 "ternary di JRG ditulis `syarat $ a : b` — `?` di JRG cuma berarti meneruskan ",

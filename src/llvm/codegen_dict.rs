@@ -260,7 +260,7 @@ impl Codegen {
             let kv = match e {
                 Expr::Array { elems: kv, .. } | Expr::Tuple { elems: kv, .. } => kv,
                 Expr::Literal(lit, _) => {
-                    let t = match lit { LitKind::Int(_, _) => "int", LitKind::Float(_) => "float", LitKind::Bool(_) => "bool",
+                    let t = match lit { LitKind::Int(_, _) => "int", LitKind::Float(_, _) => "float", LitKind::Bool(_) => "bool",
                                         LitKind::Rune(_) => "rune", _ => "string" };
                     return self.gagal_sesudah_argumen(
                         &crate::interpreter::pesan_bukan_pasangan("dict::from_pairs", i, t), elems)

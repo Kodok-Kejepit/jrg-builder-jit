@@ -28,7 +28,7 @@ impl Interpreter {
     pub(crate) fn eval_lit(&self, lit: &LitKind) -> Value {
         match lit {
             LitKind::Int(n, _)    => Value::Int(*n as i128),
-            LitKind::Float(f)  => Value::Float(*f),
+            LitKind::Float(f, _)  => Value::Float(*f),
             LitKind::Imag(f)   => Value::Float(*f),
             LitKind::Rune(c)   => Value::Rune(*c),
             LitKind::Str(s)    => Value::Str(std::sync::Arc::new(s.clone())),

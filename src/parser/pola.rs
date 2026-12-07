@@ -136,7 +136,7 @@ impl Parser {
                 self.advance();
                 let lit = match self.current().kind.clone() {
                     TokenKind::IntLit(v) => { let sp = self.span_lo(); self.advance(); self.lit_pola_int(v, true, sp)? }
-                    TokenKind::FloatLit(v) => { self.advance(); LitKind::Float(-v) }
+                    TokenKind::FloatLit(v, t) => { self.advance(); LitKind::pecahan_teks(-v, format!("-{}", t).into()) }
                     other => return Err(self.error(
                         format!("sesudah `-` di dalam pola harusnya ada angka, yang ketemu malah {}", other.tulisan()))),
                 };
@@ -150,10 +150,10 @@ impl Parser {
                 let first = Pattern::Literal { lit, span: self.merge_span(lo) };
                 self.parse_pattern_range_tail(first, lo)
             }
-            TokenKind::FloatLit(v) => {
-                let v = *v;
+            TokenKind::FloatLit(v, t) => {
+                let lit = LitKind::pecahan_teks(*v, t.clone());
                 self.advance();
-                let first = Pattern::Literal { lit: LitKind::Float(v), span: self.merge_span(lo) };
+                let first = Pattern::Literal { lit, span: self.merge_span(lo) };
                 self.parse_pattern_range_tail(first, lo)
             }
             TokenKind::RuneLit(c) => {
@@ -311,7 +311,7 @@ impl Parser {
     /// number (optionally negative) or a rune.
     pub(crate) fn at_pattern_bound_start(&self) -> bool {
         matches!(self.current().kind,
-            TokenKind::IntLit(_) | TokenKind::FloatLit(_) | TokenKind::RuneLit(_) | TokenKind::Minus)
+            TokenKind::IntLit(_) | TokenKind::FloatLit(..) | TokenKind::RuneLit(_) | TokenKind::Minus)
     }
 
     /// Literal integer di pola: positif sampai `i128::MAX`, negatif sampai `-2^127` (disimpan
@@ -335,7 +335,7 @@ impl Parser {
                 self.advance();
                 let lit = match self.current().kind.clone() {
                     TokenKind::IntLit(v) => { let sp = self.span_lo(); self.advance(); self.lit_pola_int(v, true, sp)? }
-                    TokenKind::FloatLit(v) => { self.advance(); LitKind::Float(-v) }
+                    TokenKind::FloatLit(v, t) => { self.advance(); LitKind::pecahan_teks(-v, format!("-{}", t).into()) }
                     other => return Err(self.error(
                         format!("sesudah `-` di dalam pola jangkauan harusnya ada angka, yang ketemu malah {}", other.tulisan()))),
                 };
@@ -346,9 +346,9 @@ impl Parser {
                 let lit = self.lit_pola_int(v, false, self.merge_span(lo))?;
                 Ok(Pattern::Literal { lit, span: self.merge_span(lo) })
             }
-            TokenKind::FloatLit(v) => {
+            TokenKind::FloatLit(v, t) => {
                 self.advance();
-                Ok(Pattern::Literal { lit: LitKind::Float(v), span: self.merge_span(lo) })
+                Ok(Pattern::Literal { lit: LitKind::pecahan_teks(v, t), span: self.merge_span(lo) })
             }
             TokenKind::RuneLit(c) => {
                 self.advance();

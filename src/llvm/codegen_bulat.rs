@@ -48,7 +48,7 @@ pub const SLOT_JENUH: &[(&str, usize, bool)] = &[
 impl Codegen {
     pub(crate) fn pasti_pecahan(&self, e: &Expr) -> bool {
         match e {
-            Expr::Literal(LitKind::Float(_), _) => true,
+            Expr::Literal(LitKind::Float(_, _), _) => true,
             Expr::Unary { op: UnaryOp::Neg, expr, .. } => self.pasti_pecahan(expr),
             _ => self.peek_expr_type(e).map_or(false, |t| t.is_float()),
         }

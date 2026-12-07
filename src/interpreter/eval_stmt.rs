@@ -721,7 +721,7 @@ pub(crate) fn pola_rentang_rune(lo: &Option<Box<Pattern>>, hi: &Option<Box<Patte
 pub(crate) fn banding_batas(n: i128, p: &Pattern) -> Option<std::cmp::Ordering> {
     match p {
         Pattern::Literal { lit: LitKind::Int(a, _), .. } => Some(n.cmp(&(*a as i128))),
-        Pattern::Literal { lit: LitKind::Float(a), .. } => crate::interpreter::banding_bulat_pecahan(n, *a),
+        Pattern::Literal { lit: LitKind::Float(a, _), .. } => crate::interpreter::banding_bulat_pecahan(n, *a),
         _ => None,
     }
 }
@@ -739,7 +739,7 @@ pub(crate) fn pattern_bound_i128(p: &Pattern) -> Option<i128> {
 /// `0.0..1.5`). Returns `None` for any other literal kind.
 pub(crate) fn pattern_bound_f64(p: &Pattern) -> Option<f64> {
     match p {
-        Pattern::Literal { lit: LitKind::Float(a), .. } => Some(*a),
+        Pattern::Literal { lit: LitKind::Float(a, _), .. } => Some(*a),
         Pattern::Literal { lit: LitKind::Int(a, _), .. }    => Some(*a as i128 as f64),
         _ => None,
     }

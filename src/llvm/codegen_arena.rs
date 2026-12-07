@@ -125,7 +125,7 @@ impl Codegen {
 
     fn expr_mengalokasi(&self, e: &Expr) -> bool {
         // Konversi tertulis ke tipe dasar (`x as uint`) skalar walau penebak tipe tidak menjawabnya.
-        let skalar = |x: &Expr| matches!(x, Expr::Literal(LitKind::Int(_, _) | LitKind::Float(_) | LitKind::Bool(_) | LitKind::Rune(_), _))
+        let skalar = |x: &Expr| matches!(x, Expr::Literal(LitKind::Int(_, _) | LitKind::Float(_, _) | LitKind::Bool(_) | LitKind::Rune(_), _))
             || matches!(x, Expr::Cast { ty, .. } if !super::codegen_konversi::sasaran_alamat(ty)
                 && self.tipe_dari_anotasi(ty, &Default::default()).is_some_and(|t| Self::skalar(&t)))
             || self.peek_expr_type(x).is_some_and(|t| Self::skalar(&t));
@@ -577,19 +577,28 @@ impl Codegen {
     }
 
     /// Bisa dievakuasi penjelajah E2: skalar, teks, larik/slice, tuple dan struct yang isinya juga begitu.
-    pub(crate) fn evakuabel(&self, t: &JrgType) -> bool { self.evakuabel_d(t, 0) }
+    pub(crate) fn evakuabel(&self, t: &JrgType) -> bool { self.evakuabel_d(t, 0, &mut Vec::new()) }
 
-    fn evakuabel_d(&self, t: &JrgType, d: u8) -> bool {
+    /// `jalan`: tipe isi `Kotak` yang sedang diperiksa — siklus lewat `Kotak` berarti bisa (ko-induktif).
+    fn evakuabel_d(&self, t: &JrgType, d: u8, jalan: &mut Vec<String>) -> bool {
         if d > 16 { return false; }
         match t {
+            JrgType::Kotak(isi) => {
+                let k = isi.mangle_frag();
+                if jalan.contains(&k) { return true; }
+                jalan.push(k);
+                let r = self.evakuabel_d(isi, d + 1, jalan);
+                jalan.pop();
+                r
+            }
             _ if Self::skalar(t) => true,
             JrgType::Str | JrgType::Nil | JrgType::Fn(..) | JrgType::Any => true,
-            JrgType::Array(e, _) | JrgType::Slice(e) => self.evakuabel_d(e, d + 1),
-            JrgType::Tuple(ts) => ts.iter().all(|x| self.evakuabel_d(x, d + 1)),
-            JrgType::Struct(n) => self.types.structs.get(n).is_some_and(|l| l.fields.iter().all(|f| self.evakuabel_d(&f.1, d + 1))),
-            JrgType::Dict(v) => self.evakuabel_d(v, d + 1),
+            JrgType::Array(e, _) | JrgType::Slice(e) => self.evakuabel_d(e, d + 1, jalan),
+            JrgType::Tuple(ts) => ts.iter().all(|x| self.evakuabel_d(x, d + 1, jalan)),
+            JrgType::Struct(n) => self.types.structs.get(n).is_some_and(|l| l.fields.iter().all(|f| self.evakuabel_d(&f.1, d + 1, jalan))),
+            JrgType::Dict(v) => self.evakuabel_d(v, d + 1, jalan),
             JrgType::Enum(n) => self.types.enums.get(n).is_some_and(|l| l.variants.iter()
-                .all(|x| x.payload.field_types().iter().all(|t| self.evakuabel_d(t, d + 1)))),
+                .all(|x| x.payload.field_types().iter().all(|t| self.evakuabel_d(t, d + 1, jalan)))),
             _ => false,
         }
     }
@@ -684,6 +693,7 @@ impl Codegen {
         self.start_block(evak);
         self.emit(format!("call void @jrg_evak_mulai(ptr {})", titik));
         for (_, slot, ty) in pembawa { self.evak_tempat(slot, ty); }
+        self.kuras_evak_kotak();
         let ok = self.fresh("evo.");
         self.emit(format!("{} = call i1 @jrg_evak_tengah()", ok));
         self.terminate(format!("br i1 {}, label %{}, label %{}", ok, balik, akhir));
@@ -694,6 +704,7 @@ impl Codegen {
                 _ => self.evak_tempat(slot, ty),
             }
         }
+        self.kuras_evak_kotak();
         // Alamat lama sudah dilepas: memo teks, kursor UTF-8, dan kapasitas lokal yang menunjuk ke sana dilupakan.
         let (lp, ll, _) = self.memo_lokal();
         self.emit(format!("store ptr null, ptr {}", lp));
@@ -812,6 +823,17 @@ impl Codegen {
                 }
                 self.start_block(usai);
             }
+            // Tipe rekursif: isi kotak lewat `@evak.kotak.N` yang DITUNDA ke daftar kerja C, bukan dipanggil — rantai
+            // panjang tidak menghabiskan stack (`jrg_evak_tunda`, dikuras sesudah tiap fase).
+            JrgType::Kotak(isi) => {
+                let k = isi.mangle_frag();
+                let no = match self.evak_kotak.iter().position(|t| t.mangle_frag() == k) {
+                    Some(i) => i,
+                    None => { self.evak_kotak.push((**isi).clone()); self.evak_kotak.len() - 1 }
+                };
+                self.ensure_extern("declare void @jrg_evak_tunda(ptr, ptr)", "jrg_evak_tunda");
+                self.emit(format!("call void @jrg_evak_tunda(ptr @evak.kotak.{}, ptr {})", no + 1, tempat));
+            }
             JrgType::Struct(nama) => {
                 let Some(layout) = self.types.structs.get(nama).cloned() else { return };
                 for (i, f) in layout.fields.iter().enumerate() {
@@ -845,7 +867,7 @@ impl Codegen {
     /// Nilai bertipe ini memuat penyangga (teks atau slice) di kedalaman mana pun?
     fn perlu_jelajah(&self, t: &JrgType) -> bool {
         match t {
-            JrgType::Str | JrgType::Slice(_) | JrgType::Fn(..) | JrgType::Any => true,
+            JrgType::Str | JrgType::Slice(_) | JrgType::Fn(..) | JrgType::Any | JrgType::Kotak(_) => true,
             JrgType::Array(e, n) => *n > 0 && self.perlu_jelajah(e),
             JrgType::Tuple(ts) => ts.iter().any(|x| self.perlu_jelajah(x)),
             JrgType::Struct(n) => self.types.structs.get(n).is_some_and(|l| l.fields.iter().any(|f| self.perlu_jelajah(&f.1))),
@@ -926,6 +948,34 @@ impl Codegen {
         self.terminate("ret void".to_string());
         let badan = self.take_function_body();
         self.tambah_definisi(format!("define internal void @evak.buram.{}(ptr %s) nounwind {{\n{}}}\n", no + 1, badan));
+        self.selesai_fungsi_kosong();
+    }
+
+    /// Kuras daftar kerja `Kotak` di akhir sebuah fase evakuasi. Selalu: isi tipe buram yang memuat `Kotak` baru
+    /// diketahui sesudah loop ini dipancarkan, dan evakuasi jarang (ambang 1 MiB).
+    fn kuras_evak_kotak(&mut self) {
+        self.ensure_extern("declare void @jrg_evak_kuras()", "jrg_evak_kuras");
+        self.emit("call void @jrg_evak_kuras()".to_string());
+    }
+
+    /// Badan `@evak.kotak.N(ptr slot)`: isi kotak disalin kalau lahir sesudah titik, lalu dijelajahi; kotak di dalamnya
+    /// ditunda lagi, jadi kedalaman rantai tidak memakan stack.
+    pub(crate) fn pancarkan_evak_kotak(&mut self, no: usize) {
+        let t = self.evak_kotak[no].clone();
+        self.mulai_fungsi_kosong(JrgType::Unit);
+        self.ensure_extern("declare ptr @jrg_evak_salin(ptr, i64)", "jrg_evak_salin");
+        let lama = self.fresh("ekl.");
+        self.emit(format!("{} = load ptr, ptr %s", lama));
+        let (g, uk) = (self.fresh("ekg."), self.fresh("eku."));
+        self.emit(format!("{} = getelementptr {}, ptr null, i64 1", g, t.llvm_ty()));
+        self.emit(format!("{} = ptrtoint ptr {} to i64", uk, g));
+        let baru = self.fresh("ekb.");
+        self.emit(format!("{} = call ptr @jrg_evak_salin(ptr {}, i64 {})", baru, lama, uk));
+        self.emit(format!("store ptr {}, ptr %s", baru));
+        if self.perlu_jelajah(&t) { self.evak_tempat(&baru, &t); }
+        self.terminate("ret void".to_string());
+        let badan = self.take_function_body();
+        self.tambah_definisi(format!("define internal void @evak.kotak.{}(ptr %s) nounwind {{\n{}}}\n", no + 1, badan));
         self.selesai_fungsi_kosong();
     }
 

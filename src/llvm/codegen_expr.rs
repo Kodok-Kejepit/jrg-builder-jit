@@ -14,11 +14,23 @@ pub fn fmt_hexfloat(v: f64) -> String {
     format!("0x{:016X}", v.to_bits())
 }
 
+/// Konstanta pecahan di IR teks menurut lebar tempatnya: `double` = bit `f64`; `float` = bit `f64` dari nilai yang SUDAH
+/// `f32` (llvm-as menolak yang tidak tepat), dibulatkan sekali dari teks literal kalau ada. `fp128` menyusul (P4).
+pub fn konstanta_pecahan(v: f64, teks: Option<&str>, ty: &JrgType) -> String {
+    match ty {
+        JrgType::F32 => {
+            let f = teks.and_then(crate::interpreter::konversi::pecahan32_dari_teks).unwrap_or(v as f32);
+            fmt_hexfloat(f as f64)
+        }
+        _ => fmt_hexfloat(v),
+    }
+}
+
 /// Tipe yang dipakai sebuah literal kalau TIDAK ada konteks yang memberinya.
 fn tipe_literal_tanpa_konteks(lit: &LitKind) -> Option<JrgType> {
     match lit {
         LitKind::Int(_, l) => Some(JrgType::dari_label(*l)),
-        LitKind::Float(_) => Some(JrgType::F64),
+        LitKind::Float(_, _) => Some(JrgType::F64),
         _ => None,
     }
 }
@@ -34,7 +46,7 @@ pub(crate) fn tipe_bawaan_ekspresi(e: &Expr) -> Option<JrgType> {
 
 fn is_malleable_literal(e: &Expr) -> bool {
     match e {
-        Expr::Literal(LitKind::Int(_, _), _) | Expr::Literal(LitKind::Float(_), _) => true,
+        Expr::Literal(LitKind::Int(_, _), _) | Expr::Literal(LitKind::Float(_, _), _) => true,
         Expr::Unary { op: UnaryOp::Neg, expr, .. } => is_malleable_literal(expr),
         // `[]` termasuk di sini karena sifatnya PERSIS sama dengan literal angka:
         // tipenya belum ditentukan sampai konteks memberinya.
@@ -211,12 +223,12 @@ impl Codegen {
                     Ok(Val { text: v.to_string(), ty })
                 }
             }
-            LitKind::Float(v) => {
+            LitKind::Float(v, label) => {
                 let ty = match expected {
                     Some(t) if t.is_float() => t.clone(),
                     _ => tipe_literal_tanpa_konteks(lit).expect("Float selalu punya bawaan"),
                 };
-                Ok(Val { text: fmt_hexfloat(*v), ty })
+                Ok(Val { text: konstanta_pecahan(*v, label.teks.as_deref(), &ty), ty })
             }
             LitKind::Imag(_) => Err("bilangan imajiner/kompleks belum didukung backend LLVM v1".into()),
             LitKind::Rune(c) => Ok(Val { text: (*c as u32).to_string(), ty: JrgType::Rune }),
@@ -408,7 +420,7 @@ impl Codegen {
             match (e, t) {
                 (Expr::Array { elems, .. }, JrgType::Array(el, _) | JrgType::Slice(el)) => elems.iter().any(|x| beda(x, el)),
                 (Expr::Literal(lit, _), t) => {
-                    let j = match lit { LitKind::Int(_, _) => 0, LitKind::Float(_) => 1, LitKind::Str(_) | LitKind::RawStr(_) => 2,
+                    let j = match lit { LitKind::Int(_, _) => 0, LitKind::Float(_, _) => 1, LitKind::Str(_) | LitKind::RawStr(_) => 2,
                                         LitKind::Bool(_) => 3, _ => return false };
                     let k = if t.is_int() { 0 } else { match t { JrgType::F64 => 1, JrgType::Str => 2, JrgType::Bool => 3, _ => return false } };
                     j != k

@@ -646,7 +646,7 @@ pub enum TemplatePart {
 
 #[derive(Debug, Clone)]
 pub enum LitKind {
-    Int(u128, LabelBulat), Float(f64), Imag(f64), Rune(char),
+    Int(u128, LabelBulat), Float(f64, LabelPecahan), Imag(f64), Rune(char),
     Str(String), RawStr(String), Bool(bool), Nil,
 }
 
@@ -655,9 +655,18 @@ pub enum LitKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LabelBulat { Bawaan }
 
+/// Literal pecahan: nilai `float` (`f64`) bawaan plus TEKS sumbernya, supaya tempat `f32` membulatkannya SEKALI dari
+/// desimalnya (desimal → `f64` → `f32` kadang beda satu ulp). `None` untuk literal sintetis (tidak pernah ditulis).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LabelPecahan { pub teks: Option<std::sync::Arc<str>> }
+
 impl LitKind {
     /// Literal bulat berlabel bawaan — bentuk yang ditulis pemakai tanpa akhiran tipe.
     pub fn bulat(n: u128) -> LitKind { LitKind::Int(n, LabelBulat::Bawaan) }
+    /// Literal pecahan sintetis (dibangun penurun, tanpa teks).
+    pub fn pecahan(v: f64) -> LitKind { LitKind::Float(v, LabelPecahan { teks: None }) }
+    /// Literal pecahan yang ditulis pemakai, dengan teksnya.
+    pub fn pecahan_teks(v: f64, teks: std::sync::Arc<str>) -> LitKind { LitKind::Float(v, LabelPecahan { teks: Some(teks) }) }
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -12,7 +12,8 @@ use super::*;
 pub enum TokenKind {
     // ── Literals ──────────────────────────────────────────────────────────
     IntLit(u128),
-    FloatLit(f64),
+    /// Nilai `f64`-nya dan TEKS sumbernya (tanpa `_`): lebar lain dibulatkan sekali dari teks (rencana pecahan P1).
+    FloatLit(f64, std::sync::Arc<str>),
     ImaginaryLit(f64),
     RuneLit(char),
     StringLit(String),        // interpreted "..." string
@@ -75,7 +76,7 @@ impl TokenKind {
         match self {
             // Literal: yang ditampilkan NILAINYA, bukan nama jenisnya.
             IntLit(n)        => t(&n.to_string()),
-            FloatLit(f)      => t(&f.to_string()),
+            FloatLit(_, s)   => t(s),
             ImaginaryLit(f)  => t(&format!("{}i", f)),
             RuneLit(c)       => t(&format!("'{}'", c)),
             StringLit(s)     => t(&format!("\"{}\"", potong(s))),

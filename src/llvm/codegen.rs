@@ -300,6 +300,9 @@ pub struct Codegen {
     /// Penjelajah evakuasi per nomor tipe buram (`@evak.buram.N`, arena-rancangan E4).
     pub(crate) evak_terpancar: usize,
     pub(crate) pakai_evak_buram: bool,
+    /// Tipe isi `Kotak` yang dievakuasi (`@evak.kotak.N`), dan berapa yang sudah dipancarkan.
+    pub(crate) evak_kotak: Vec<JrgType>,
+    pub(crate) evak_kotak_terpancar: usize,
     /// Penyeberang tipe buram ke jembatan (struct jadi dict bertanda), dipancarkan kalau dipakai.
     pub(crate) jemb_terpancar: usize,
     /// `json::` atas nilai buram: `@json.buram.N` yang sudah dipancarkan, dan apakah kaitnya dipakai.
@@ -507,6 +510,8 @@ impl Codegen {
             sama_terpancar: 0,
             evak_terpancar: 0,
             pakai_evak_buram: false,
+            evak_kotak: Vec::new(),
+            evak_kotak_terpancar: 0,
             jemb_terpancar: 0,
             json_terpancar: 0,
             pakai_tup_larik: false,
@@ -1206,6 +1211,11 @@ impl Codegen {
                     let no = self.evak_terpancar;
                     self.evak_terpancar += 1;
                     self.pancarkan_evak_buram(no);
+                }
+                None if self.evak_kotak_terpancar < self.evak_kotak.len() => {
+                    let no = self.evak_kotak_terpancar;
+                    self.evak_kotak_terpancar += 1;
+                    self.pancarkan_evak_kotak(no);
                 }
                 None if self.pakai_sama_buram && self.sama_terpancar < self.tipe_buram.len() => {
                     let no = self.sama_terpancar;

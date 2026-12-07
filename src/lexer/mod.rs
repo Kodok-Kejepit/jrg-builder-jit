@@ -103,7 +103,7 @@ pub struct Komentar {
 pub(crate) fn triggers_auto_semi(kind: &TokenKind) -> bool {
     matches!(kind,
         TokenKind::Ident(_)
-        | TokenKind::IntLit(_) | TokenKind::FloatLit(_)
+        | TokenKind::IntLit(_) | TokenKind::FloatLit(..)
         | TokenKind::ImaginaryLit(_) | TokenKind::RuneLit(_)
         | TokenKind::StringLit(_) | TokenKind::RawStringLit(_)
         | TokenKind::BoolLit(_) | TokenKind::NilLit

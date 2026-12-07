@@ -476,7 +476,7 @@ impl Parser {
             TokenKind::StringLit(_)
                 | TokenKind::RawStringLit(_)
                 | TokenKind::IntLit(_)
-                | TokenKind::FloatLit(_)
+                | TokenKind::FloatLit(..)
                 | TokenKind::RuneLit(_)
                 | TokenKind::BoolLit(_)
                 | TokenKind::Ident(_)

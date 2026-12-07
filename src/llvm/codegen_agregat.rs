@@ -210,7 +210,7 @@ impl Codegen {
         fn tipe_literal(e: &Expr) -> Option<JrgType> {
             Some(match e {
                 Expr::Literal(LitKind::Int(_, l), _) => JrgType::dari_label(*l),
-                Expr::Literal(LitKind::Float(_), _) => JrgType::F64,
+                Expr::Literal(LitKind::Float(_, _), _) => JrgType::F64,
                 Expr::Literal(LitKind::Bool(_), _) => JrgType::Bool,
                 Expr::Literal(LitKind::Str(_), _) | Expr::Literal(LitKind::RawStr(_), _) => JrgType::Str,
                 Expr::Literal(LitKind::Nil, _) => JrgType::Nil,
@@ -273,7 +273,7 @@ impl Codegen {
         fn inti(e: &Expr) -> &Expr {
             match e { Expr::Unary { op: UnaryOp::Neg, expr, .. } => inti(expr), lain => lain }
         }
-        let pecahan = |e: &Expr| matches!(inti(e), Expr::Literal(LitKind::Float(_), _));
+        let pecahan = |e: &Expr| matches!(inti(e), Expr::Literal(LitKind::Float(_, _), _));
         let bulat = |e: &Expr| matches!(inti(e), Expr::Literal(LitKind::Int(_, _), _));
         let campur = elem_hint.is_none() && elems.iter().any(pecahan) && elems.iter().any(bulat);
         // Literal yang jenisnya beda-beda: array beda panjang jadi array biasa, sisanya bertag.

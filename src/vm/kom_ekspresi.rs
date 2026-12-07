@@ -791,7 +791,7 @@ impl Compiler {
                     n
                 )));
             }
-            LitKind::Float(f) | LitKind::Imag(f) => {
+            LitKind::Float(f, _) | LitKind::Imag(f) => {
                 let ci = self.chunk.add_constant(VmValue::Float(*f));
                 self.chunk.emit_arg(OpCode::Const, ci);
             }
