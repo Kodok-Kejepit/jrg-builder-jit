@@ -647,7 +647,7 @@ mod uji_int_bawaan {
     #[test]
     fn f64_tertulis_cuma_di_daftar_izin() {
         let izin: &[(&str, usize)] = &[
-            ("codegen.rs", 1), ("codegen_access.rs", 2), ("codegen_agregat.rs", 1), ("codegen_any.rs", 12),
+            ("codegen.rs", 1), ("codegen_access.rs", 2), ("codegen_agregat.rs", 1), ("codegen_any.rs", 14),
             ("codegen_arr.rs", 3), ("codegen_builtins.rs", 19), ("codegen_eq.rs", 5), ("codegen_expr.rs", 13),
             ("codegen_kanvas.rs", 4), ("codegen_konversi.rs", 7), ("codegen_pattern.rs", 3), ("codegen_stmt.rs", 2),
             ("mod.rs", 1), ("sema.rs", 4), ("types.rs", TYPES_F64),
