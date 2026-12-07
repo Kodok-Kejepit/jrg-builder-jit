@@ -1451,26 +1451,6 @@ pub extern "C" fn jrg_str_contains(aptr: *const u8, alen: i64, bptr: *const u8, 
 }
 
 #[no_mangle]
-pub extern "C" fn jrg_str_reverse(ptr: *const u8, len: i64, out_ptr: *mut *const u8, out_len: *mut i64) {
-    // Panjang byte hasilnya PERSIS sama dengan masukannya — membalik urutan
-    // karakter tidak mengubah berapa byte yang dipakai masing-masing.
-    // ASCII: tiap byte satu karakter, dibalik langsung tanpa mendekode.
-    let b = unsafe { borrow_bytes(ptr, len) };
-    if b.is_ascii() {
-        let v: Vec<u8> = b.iter().rev().copied().collect();
-        unsafe { emit_bytes(v, out_ptr, out_len) };
-        return;
-    }
-    let s = unsafe { borrow_str(ptr, len) };
-    let mut v: Vec<u8> = Vec::with_capacity(s.len());
-    for c in s.chars().rev() {
-        let mut buf = [0u8; 4];
-        v.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
-    }
-    unsafe { emit_bytes(v, out_ptr, out_len) };
-}
-
-#[no_mangle]
 pub extern "C" fn jrg_str_repeat(ptr: *const u8, len: i64, n: i64, out_ptr: *mut *const u8, out_len: *mut i64) {
     // Aturan dan kalimatnya `interpreter::ulang_string`: negatif dan hasil di atas 256 MiB ditolak.
     let s = unsafe { borrow_bytes(ptr, len) };

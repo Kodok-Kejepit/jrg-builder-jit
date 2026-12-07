@@ -221,6 +221,16 @@ pub fn main() {
     wok(e)
 }
 "#),
+    // Runtime ringan R2: `reverse`, `upper`/`lower` ASCII dan `replace` satu bita di IR — UTF-8 2–4 bita, emoji, tepi
+    // ASCII sekitar huruf, jatuh ke tabel Unicode runtime (`straße`), pengganti kosong dan multi-bita.
+    ("teks R2: reverse, upper/lower, replace satu bita", r#"package main
+pub fn main() {
+    wok(str::reverse(""), str::reverse("abc"), str::reverse("héllo"), "日本語".reverse(), str::reverse("a😀b𝄞"))
+    wok(str::upper(""), str::upper("abc-XYZ_09 z{`@["), "Hello".lower(), str::lower("ÀBÇ"), str::upper("straße"))
+    wok(str::replace("a-b-c", "-", "_"), str::replace("--", "-", ""), str::replace("héllo-é", "-", "+"))
+    wok("x-y".replace("-", "é"), str::replace("é-é", "é", "e"), str::replace("", "-", "_"), str::replace("aaa", "a", "bb"))
+}
+"#),
     // Runtime ringan R1: baris `wok` berisi bulat sampai 64 bit, `bool` dan literal teks dirakit di satu penyangga IR
     // lalu dicetak sekali — tepi `i64`, `i32` negatif, UTF-8, teks kosong, `wok_`, `wok()` kosong.
     ("wok dirakit satu penyangga", r#"package main

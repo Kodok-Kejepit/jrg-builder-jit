@@ -1502,6 +1502,27 @@ impl Codegen {
     // ── str:: helpers ────────────────────────────────────────────────────
 
     pub fn builtin_str1_val(&mut self, v: &Val, fname: &str) -> Result<Val, String> {
+        // Runtime ringan R2: `upper`/`lower` ASCII di IR; bita non-ASCII menyerahkan seluruh panggilan ke runtime.
+        if fname == "jrg_str_to_upper" || fname == "jrg_str_to_lower" {
+            self.pastikan_huruf_teks();
+            self.ensure_extern(&format!("declare void @{}(ptr, i64, ptr, ptr)", fname), fname);
+            let (p, l) = self.split_str(v);
+            let outp = self.alloca_raw("s1p.", "ptr", None);
+            let outl = self.alloca_raw("s1l.", "i64", None);
+            let besar = if fname == "jrg_str_to_upper" { "true" } else { "false" };
+            self.emit(format!("call void @jrg.huruf_teks(ptr {}, i64 {}, ptr {}, ptr {}, i1 {}, ptr @{})",
+                p, l, outp, outl, besar, fname));
+            return self.join_str(&outp, &outl);
+        }
+        // Runtime ringan R2: `reverse` di IR (`@jrg.balik_teks`); `jrg_str_reverse` cuma kunci, fungsi runtime-nya dibuang.
+        if fname == "jrg_str_reverse" {
+            self.pastikan_balik_teks();
+            let (p, l) = self.split_str(v);
+            let outp = self.alloca_raw("s1p.", "ptr", None);
+            let outl = self.alloca_raw("s1l.", "i64", None);
+            self.emit(format!("call void @jrg.balik_teks(ptr {}, i64 {}, ptr {}, ptr {})", p, l, outp, outl));
+            return self.join_str(&outp, &outl);
+        }
         self.ensure_extern(&format!("declare void @{}(ptr, i64, ptr, ptr)", fname), fname);
         let (p, l) = self.split_str(v);
         let outp = self.alloca_raw("s1p.", "ptr", None);
@@ -1792,6 +1813,45 @@ impl Codegen {
         Ok(Val { text: l, ty: JrgType::lebar_mesin() })
     }
 
+    /// `@jrg.balik_teks(s, n, op, ol)`: satu `jrg_alloc` seukuran masukan, satu putaran maju — panjang tiap karakter
+    /// dari bita pertamanya (teks JRG selalu UTF-8 sah), bitanya disalin ke posisi cerminnya; ASCII ditulis langsung.
+    fn pastikan_balik_teks(&mut self) {
+        if !self.declared_externs.insert("jrg.balik_teks".to_string()) { return; }
+        self.ensure_extern("declare ptr @jrg_alloc(i64, i64)", "jrg_alloc");
+        self.ensure_extern("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)", "llvm.memcpy.p0.p0.i64");
+        self.tambah_definisi("define internal void @jrg.balik_teks(ptr %s, i64 %n, ptr %op, ptr %ol) nounwind {\n\
+entry:\n  %dst = call ptr @jrg_alloc(i64 %n, i64 1)\n  br label %k\n\
+k:\n  %i = phi i64 [0, %entry], [%i1, %satu], [%i2, %banyak]\n  %habis = icmp uge i64 %i, %n\n\
+  br i1 %habis, label %usai, label %badan\n\
+badan:\n  %pb = getelementptr inbounds i8, ptr %s, i64 %i\n  %b = load i8, ptr %pb\n\
+  %ascii = icmp sge i8 %b, 0\n  br i1 %ascii, label %satu, label %banyak\n\
+satu:\n  %j1 = sub i64 %n, %i\n  %j = sub i64 %j1, 1\n  %pd1 = getelementptr inbounds i8, ptr %dst, i64 %j\n\
+  store i8 %b, ptr %pd1\n  %i1 = add i64 %i, 1\n  br label %k\n\
+banyak:\n  %bz = zext i8 %b to i32\n  %a2 = icmp ult i32 %bz, 224\n  %a3 = icmp ult i32 %bz, 240\n\
+  %k3 = select i1 %a3, i64 3, i64 4\n  %kk = select i1 %a2, i64 2, i64 %k3\n\
+  %u = sub i64 %n, %i\n  %awal = sub i64 %u, %kk\n  %pd = getelementptr inbounds i8, ptr %dst, i64 %awal\n\
+  call void @llvm.memcpy.p0.p0.i64(ptr %pd, ptr %pb, i64 %kk, i1 false)\n  %i2 = add i64 %i, %kk\n  br label %k\n\
+usai:\n  store ptr %dst, ptr %op\n  store i64 %n, ptr %ol\n  ret void\n}\n".to_string());
+    }
+
+    /// `@jrg.huruf_teks(s, n, op, ol, besar, lambat)`: huruf ASCII diubah per bita dalam satu putaran; bita pertama yang
+    /// bukan ASCII menyerahkan seluruh teks ke `lambat` (runtime, tabel Unicode) — hasil tetap satu definisi.
+    fn pastikan_huruf_teks(&mut self) {
+        if !self.declared_externs.insert("jrg.huruf_teks".to_string()) { return; }
+        self.ensure_extern("declare ptr @jrg_alloc(i64, i64)", "jrg_alloc");
+        self.tambah_definisi("define internal void @jrg.huruf_teks(ptr %s, i64 %n, ptr %op, ptr %ol, i1 %besar, ptr %lambat) nounwind {\n\
+entry:\n  %dst = call ptr @jrg_alloc(i64 %n, i64 1)\n  %awal = select i1 %besar, i8 97, i8 65\n\
+  %geser = select i1 %besar, i8 -32, i8 32\n  br label %k\n\
+k:\n  %i = phi i64 [0, %entry], [%i1, %ascii]\n  %habis = icmp uge i64 %i, %n\n  br i1 %habis, label %usai, label %badan\n\
+badan:\n  %pb = getelementptr inbounds i8, ptr %s, i64 %i\n  %b = load i8, ptr %pb\n  %bukan = icmp slt i8 %b, 0\n\
+  br i1 %bukan, label %runtime, label %ascii, !prof !0\n\
+ascii:\n  %d = sub i8 %b, %awal\n  %huruf = icmp ult i8 %d, 26\n  %ubah = add i8 %b, %geser\n\
+  %c = select i1 %huruf, i8 %ubah, i8 %b\n  %pd = getelementptr inbounds i8, ptr %dst, i64 %i\n  store i8 %c, ptr %pd\n\
+  %i1 = add i64 %i, 1\n  br label %k\n\
+runtime:\n  call void %lambat(ptr %s, i64 %n, ptr %op, ptr %ol)\n  ret void\n\
+usai:\n  store ptr %dst, ptr %op\n  store i64 %n, ptr %ol\n  ret void\n}\n".to_string());
+    }
+
     fn builtin_str1(&mut self, args: &[Expr], fname: &str, span: Span) -> Result<Val, String> {
         if args.len() != 1 { return Err(format!("[{}:{}] `str::*` butuh 1 argumen string", span.lo.0, span.hi.0)); }
         let v0 = self.codegen_expr(&args[0], Some(&JrgType::Str))?;
@@ -1845,9 +1905,9 @@ impl Codegen {
         Expr::Call { func: Box::new(jalur), args: vec![e.clone()], span }
     }
 
-    /// `@jrg_ganti_teks`: `str::replace` di IR (hitung, satu `jrg_alloc` pas, salin); pola kosong dan hasil kegedean ke
-    /// `jrg_str_replace`. Nama `jrg_` = `emit` memasang situs. `noinline`: disisipkan, `string_ops` +5% jam (salah
-    /// tebak cabang di loop pemanggil).
+    /// `@jrg_ganti_teks`: `str::replace` di IR (hitung, satu `jrg_alloc` pas, salin; pola+pengganti satu bita ASCII = satu
+    /// putaran pemetaan). Pola kosong dan hasil kegedean ke `jrg_str_replace`; nama `jrg_` = `emit` memasang situs.
+    /// `noinline`: disisipkan, `string_ops` +5% jam (salah tebak cabang di loop pemanggil).
     pub(crate) fn pastikan_ganti_teks(&mut self) {
         if !self.declared_externs.insert("jrg_ganti_teks".to_string()) { return; }
         self.ensure_extern("declare void @jrg_str_replace(ptr, i64, ptr, i64, ptr, i64, ptr, ptr)", "jrg_str_replace");
@@ -2026,7 +2086,34 @@ impl Codegen {
 const GANTI_TEKS_IR: &str = "define internal void @jrg_ganti_teks(ptr %s, i64 %sl, ptr %f, i64 %fl, ptr %t, i64 %tl, ptr %op, ptr %ol) nounwind noinline {
 entry:
   %kosong = icmp eq i64 %fl, 0
-  br i1 %kosong, label %runtime, label %mulai
+  br i1 %kosong, label %runtime, label %cek1
+cek1:
+  %f_satu = icmp eq i64 %fl, 1
+  %t_satu = icmp eq i64 %tl, 1
+  %dua_satu = and i1 %f_satu, %t_satu
+  br i1 %dua_satu, label %cepat, label %mulai
+cepat:
+  %qf = load i8, ptr %f
+  %qt = load i8, ptr %t
+  %qo = call ptr @jrg_alloc(i64 %sl, i64 1)
+  br label %q
+q:
+  %qi = phi i64 [0, %cepat], [%qi1, %q_isi]
+  %qhabis = icmp uge i64 %qi, %sl
+  br i1 %qhabis, label %q_usai, label %q_isi
+q_isi:
+  %qp = getelementptr inbounds i8, ptr %s, i64 %qi
+  %qb = load i8, ptr %qp
+  %qsama = icmp eq i8 %qb, %qf
+  %qc = select i1 %qsama, i8 %qt, i8 %qb
+  %qd = getelementptr inbounds i8, ptr %qo, i64 %qi
+  store i8 %qc, ptr %qd
+  %qi1 = add i64 %qi, 1
+  br label %q
+q_usai:
+  store ptr %qo, ptr %op
+  store i64 %sl, ptr %ol
+  ret void
 mulai:
   %f0 = load i8, ptr %f
   %akhir = sub i64 %sl, %fl
