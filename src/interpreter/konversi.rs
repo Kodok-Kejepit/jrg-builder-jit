@@ -82,6 +82,13 @@ pub fn f32_sungguhan() -> bool {
     *S.get_or_init(|| std::env::var("JRG_F32").is_ok_and(|v| v == "1"))
 }
 
+/// Bilangan bulat di titik N bertipe `f32` yang tidak terwakili tepat (keputusan Agus 2026-12-08): gagal keras, satu
+/// kalimat untuk tiga mesin. `hasil` = tampilan `f32` terdekatnya (`16777216.0`).
+pub fn pesan_bulat_tak_tepat_f32(nilai: &str, hasil: &str) -> String {
+    format!("bilangan bulat `{}` tidak terwakili tepat di `f32` (terdekat `{}`) — tempat bertipe `f32` tidak \
+             membulatkan bilangan bulat diam-diam\n  bantuan: tulis `x as f32` kalau pembulatan memang dimaui", nilai, hasil)
+}
+
 /// Literal pecahan ke `f32`, dibulatkan SEKALI dari teks desimalnya (`parse::<f32>` membulatkan tepat ke terdekat).
 /// Lewat `f64` dulu kadang beda satu ulp — tes `f32_dari_teks_bukan_lewat_f64`. Satu definisi untuk tiga mesin.
 pub fn pecahan32_dari_teks(teks: &str) -> Option<f32> { teks.parse::<f32>().ok() }

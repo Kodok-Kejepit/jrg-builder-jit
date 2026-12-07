@@ -27,6 +27,49 @@ pub fn pesan_ganti_jenis(dari: &str, ke: &str) -> String {
 }
 
 impl Codegen {
+    /// Bulat ke tempat `f32` (keputusan 2026-12-08): `sitofp`, lalu dibalik dan dibandingkan — beda (atau di luar
+    /// jangkauan tipenya) gagal keras saat jalan dengan kalimat bersama `pesan_bulat_tak_tepat_f32`.
+    fn bulat_ke_f32(&mut self, v: &Val) -> Val {
+        use crate::interpreter::konversi::pesan_bulat_tak_tepat_f32 as pesan;
+        // Literal yang pasti tepat tanpa pemeriksaan; selain itu diperiksa SAAT JALAN, juga yang pasti gagal — waktu
+        // gagalnya sama dengan acuan (keluaran sebelumnya tetap tercetak), pengoptimal melipat sisanya.
+        if let Ok(n) = v.text.parse::<i128>() {
+            if (n as f32) as i128 == n && n.unsigned_abs() <= 1 << 24 { return self.coerce_longgar(v, &JrgType::F32); }
+        }
+        let f = self.coerce_longgar(v, &JrgType::F32);
+        let (bit, bertanda) = (v.ty.int_bits().unwrap_or(64), v.ty.is_signed_int());
+        let batas = if bertanda { 2f64.powi(bit as i32 - 1) } else { 2f64.powi(bit as i32) };
+        let (lewat, balik, beda, gagal) = (self.fresh("bf.l."), self.fresh("bf.b."), self.fresh("bf.d."), self.fresh("bf.g."));
+        let d = self.fresh("bf.x.");
+        self.emit(format!("{} = fpext float {} to double", d, f.text));
+        self.emit(format!("{} = fcmp oge double {}, {}", lewat, d, super::codegen_expr::fmt_hexfloat(batas)));
+        let aman = self.fresh("bf.a.");
+        self.emit(format!("{} = select i1 {}, float 0.0, float {}", aman, lewat, f.text));
+        self.emit(format!("{} = {} float {} to {}", balik, if bertanda { "fptosi" } else { "fptoui" }, aman, v.ty.llvm_ty()));
+        self.emit(format!("{} = icmp ne {} {}, {}", beda, v.ty.llvm_ty(), balik, v.text));
+        self.emit(format!("{} = or i1 {}, {}", gagal, lewat, beda));
+        let (vv, ff) = (v.clone(), f.clone());
+        let nol = Span { lo: crate::lexer::BytePos(0), hi: crate::lexer::BytePos(0), file_id: 0 };
+        self.gagal_bila(&gagal, |cg| {
+            let pola = pesan("\u{E003}", "\u{E004}");
+            let (pre, sisa) = pola.split_once('\u{E003}').unwrap_or((&pola, ""));
+            let (tengah, suf) = sisa.split_once('\u{E004}').unwrap_or((sisa, ""));
+            let isi = (|| {
+                let a = cg.do_cast(&vv, &JrgType::Str, nol)?;
+                let t = cg.intern_string(tengah);
+                let b = cg.do_cast(&ff, &JrgType::Str, nol)?;
+                let x = cg.str_concat(&a, &t)?;
+                cg.str_concat(&x, &b)
+            })();
+            match isi {
+                Ok(isi) => cg.panik_sisip(&format!("{}{}{}", pre, super::codegen_konversi::PENANDA, suf),
+                    &super::codegen_konversi::Cetak::Teks(isi)),
+                Err(_) => cg.panik(&pesan("?", "?")),
+            }
+        });
+        f
+    }
+
     // ── coercion ─────────────────────────────────────────────────────────
 
     /// `coerce` yang boleh mengganti jenis: promosi bulat ke pecahan, rune lawan angka, dan
@@ -261,6 +304,11 @@ impl Codegen {
                     return Val { text: s2, ty: target.clone() };
                 }
             }
+        }
+        // Titik N bertipe `f32`: anotasinya BERLAKU, bulat yang tepat jadi `f32`, yang tidak tepat gagal keras.
+        if !self.koersi_longgar && *target == JrgType::F32 && v.ty.is_int()
+            && crate::interpreter::konversi::f32_sungguhan() {
+            return self.bulat_ke_f32(v);
         }
         // JENIS sebuah nilai tidak pernah berubah diam-diam: bulat jadi pecahan, rune jadi
         // angka (atau sebaliknya), dan apa pun jadi `bool` cuma lewat `coerce_longgar`.
