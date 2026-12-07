@@ -860,7 +860,7 @@ impl Codegen {
         self.emit(format!("store i1 false, ptr {}", hasil));
         let l_end = self.fresh_label("pany.end.");
         let golongan: Vec<(i32, JrgType, bool)> = match contoh {
-            LitKind::Int(_, _) | LitKind::Float(_, _) => vec![(TAG_INT, JrgType::int_bawaan(), !semua_bulat), (TAG_FLOAT, JrgType::F64, false)],
+            LitKind::Int(_, _) | LitKind::Float(_, _) => vec![(TAG_INT, JrgType::int_bawaan(), !semua_bulat), (TAG_FLOAT, JrgType::pecahan_bawaan(), false)],
             LitKind::Bool(_) => vec![(TAG_BOOL, JrgType::Bool, false)],
             LitKind::Str(_) | LitKind::RawStr(_) => vec![(TAG_STR, JrgType::Str, false)],
             LitKind::Rune(_) => vec![(TAG_RUNE, JrgType::Rune, false)],
@@ -1006,11 +1006,11 @@ impl Codegen {
             }
             match (segments[0].as_str(), segments[1].as_str()) {
                 // Daftarnya sengaja LENGKAP sesuai yang ada di dua backend lain.
-                ("math", "PI") => return Ok(Val { text: fmt_hexfloat(std::f64::consts::PI), ty: JrgType::F64 }),
-                ("math", "E") => return Ok(Val { text: fmt_hexfloat(std::f64::consts::E), ty: JrgType::F64 }),
-                ("math", "TAU") => return Ok(Val { text: fmt_hexfloat(std::f64::consts::TAU), ty: JrgType::F64 }),
-                ("math", "INF") => return Ok(Val { text: fmt_hexfloat(f64::INFINITY), ty: JrgType::F64 }),
-                ("math", "NAN") => return Ok(Val { text: fmt_hexfloat(f64::NAN), ty: JrgType::F64 }),
+                ("math", "PI") => return Ok(Val { text: fmt_hexfloat(std::f64::consts::PI), ty: JrgType::pecahan_bawaan() }),
+                ("math", "E") => return Ok(Val { text: fmt_hexfloat(std::f64::consts::E), ty: JrgType::pecahan_bawaan() }),
+                ("math", "TAU") => return Ok(Val { text: fmt_hexfloat(std::f64::consts::TAU), ty: JrgType::pecahan_bawaan() }),
+                ("math", "INF") => return Ok(Val { text: fmt_hexfloat(f64::INFINITY), ty: JrgType::pecahan_bawaan() }),
+                ("math", "NAN") => return Ok(Val { text: fmt_hexfloat(f64::NAN), ty: JrgType::pecahan_bawaan() }),
                 // `Option::None` berkualifikasi: aturan yang sama dengan `None` telanjang.
                 ("Option", "None") => {
                     let t = match _expected {

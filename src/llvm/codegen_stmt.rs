@@ -39,6 +39,8 @@ impl Codegen {
                 // Penanda pemindahan argumen tidak boleh bertahan melewati pernyataannya.
                 self.arg_pindah = None;
                 self.elemen_pindah = None;
+                self.ktor_pindah = None;
+                self.ktor_terpakai = false;
                 self.lit_milik = false;
                 self.hasil_pindah_milik = false;
                 hasil
@@ -506,6 +508,7 @@ impl Codegen {
         if self.coba_panggil_milik(a)? { return Ok(()); }
         self.arg_pindah = self.argumen_dipindahkan(a);
         self.elemen_pindah = self.elemen_dipindahkan(a);
+        self.ktor_pindah = self.ktor_dipindahkan(a);
         // `d = dict::set(d, k, v)` adalah `d[k] = v`: disisipkan di tempat, tanpa menyalin dict.
         if let Some(langsung) = Self::pasang_di_tempat(a) { return self.codegen_assign(&langsung); }
         // Semua sisi kanan dulu, baru ditulis (`a, b = b, a`). Sasaran tunggal `a[i]`/`p.x` juga
@@ -560,6 +563,7 @@ impl Codegen {
                 ),
             );
             let v = self.codegen_expr(val_expr, expected.as_ref());
+            self.ktor_pindah = None;
             self.catatan_koersi = catatan_lama;
             self.nama_diikat = nama_lama;
             let v = v?;

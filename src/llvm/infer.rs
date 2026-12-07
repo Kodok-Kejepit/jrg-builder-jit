@@ -357,7 +357,7 @@ impl Codegen {
     ) -> Option<JrgType> {
         match e {
             Expr::Literal(LitKind::Int(_, l), _) => Some(JrgType::dari_label(*l)),
-            Expr::Literal(LitKind::Float(_, _), _) => Some(JrgType::F64),
+            Expr::Literal(LitKind::Float(_, _), _) => Some(JrgType::pecahan_bawaan()),
             Expr::Literal(LitKind::Bool(_), _) => Some(JrgType::Bool),
             Expr::Literal(LitKind::Rune(_), _) => Some(JrgType::Rune),
             Expr::Literal(LitKind::Str(_), _) | Expr::Literal(LitKind::RawStr(_), _) => Some(JrgType::Str),
@@ -513,7 +513,7 @@ impl Codegen {
                     let kanan = self.tipe_ekspresi(rhs, lokal, subst, nama_diri);
                     match (&kiri, &kanan) {
                         (Some(a), _) if *op == BinaryOp::Pow && a.is_int()
-                            && super::codegen_expr::eksponen_negatif_tertulis(rhs).is_some() => Some(JrgType::F64),
+                            && super::codegen_expr::eksponen_negatif_tertulis(rhs).is_some() => Some(JrgType::pecahan_bawaan()),
                         // Bulat lawan pecahan menjawab pecahan, di sisi mana pun pecahannya.
                         (Some(a), Some(b)) if a.is_int() && b.is_float() => kanan,
                         // Teks di salah satu sisi `+` menyambung tampilan sisi lainnya (`[1] + "z"`, `1 + "x"`);
@@ -997,7 +997,7 @@ pub(crate) fn tipe_hasil_bawaan(nama: &str) -> Option<JrgType> {
     if !crate::vm::ada_builtin(nama) { return None; }
     let t = crate::interpreter::arity::tanda_tangan(nama)?;
     match t.rsplit("->").next()?.trim() {
-        "bool" => Some(JrgType::Bool), "int" => Some(JrgType::int_bawaan()), "float" => Some(JrgType::F64),
+        "bool" => Some(JrgType::Bool), "int" => Some(JrgType::int_bawaan()), "float" => Some(JrgType::pecahan_bawaan()),
         "string" => Some(JrgType::Str), _ => None,
     }
 }

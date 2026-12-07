@@ -30,7 +30,7 @@ pub fn konstanta_pecahan(v: f64, teks: Option<&str>, ty: &JrgType) -> String {
 fn tipe_literal_tanpa_konteks(lit: &LitKind) -> Option<JrgType> {
     match lit {
         LitKind::Int(_, l) => Some(JrgType::dari_label(*l)),
-        LitKind::Float(_, _) => Some(JrgType::F64),
+        LitKind::Float(_, _) => Some(JrgType::pecahan_bawaan()),
         _ => None,
     }
 }

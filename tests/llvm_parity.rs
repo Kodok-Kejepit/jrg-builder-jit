@@ -705,6 +705,14 @@ const BIAYA_LLVM: &[(&str, &str, &str, usize, f64)] = &[
     ("let r = arr::pop(a); a = r[0]", "", "var a = arr::fill(1, N)\n var s = 0\n while len(a) > 0 {\n let r = arr::pop(a)\n a = r[0]\n s += 1 }\n wok(s)", 100_000, 24.0),
     // Fase AMAN-34 (#918): `x = [.., x, ..]` memindahkan `x` — dulu disalin utuh tiap langkah (20 ribu langkah 3 GB).
     ("a = [a, x] membungkus dirinya", "", "var a = []\n var i = 0\n while i < N { a = [a, i]\n i += 1 }\n wok(len(a))", 50_000, 24.0),
+    // #1386: `d = L::Isi(i, d)` memindahkan `d` ke kotaknya — dulu dua salinan rantai utuh tiap langkah (8 000 simpul 3 s).
+    ("d = L::Isi(i, d) membangun rantai", "enum L { Isi(int, L), Kosong }\n",
+     "var d = L::Kosong\n var i = 0\n while i < N { d = L::Isi(i, d)\n i += 1 }\n match d { L::Isi(x, _) => wok(x), L::Kosong => wok(0) }", 50_000, 24.0),
+    // `None` di kepala: badan diganti `N` → angka di semua tempat, juga di dalam `None`.
+    ("n = S { v: i, next: Some(n) } membangun rantai", "struct S { pub v: int, pub next: Option<S> }\nfn ujung() -> S { return S { v: 0, next: None } }\n",
+     "var n = ujung()\n var i = 0\n while i < N { n = S { v: i, next: Some(n) }\n i += 1 }\n wok(n.v)", 50_000, 24.0),
+    ("d = E::V { a: i, b: d } membangun rantai", "enum E { V { a: int, b: E }, K }\n",
+     "var d = E::K\n var i = 0\n while i < N { d = E::V { a: i, b: d }\n i += 1 }\n match d { E::V { a, b: _ } => wok(a), E::K => wok(0) }", 50_000, 24.0),
     // Fase AMAN-35 (#922): rune ditempel lewat penyangga stack — dulu tiap rune teks arena baru, `s` disalin.
     ("s = s + rune", "", "let cs = str::chars(str::repeat(\"ab,\", N))\n var s = \"\"\n for _, c in cs { s = s + c }\n wok(len(s))", 50_000, 24.0),
     ("x = arr::pop(x)[0] di antara push", "", "var a: []string = []\n for _, i in range(N) { a = arr::push(a, \"a\")\n a = arr::pop(a)[0]\n a = arr::push(a, \"b\") }\n wok(len(a))", 50_000, 24.0),
@@ -2540,6 +2548,28 @@ fn loop_kotak_dipulihkan() {
     let mati = jalan(true);
     assert!(!mati.status.success() && String::from_utf8_lossy(&mati.stderr).contains("memori habis"),
         "tanpa evakuasi pembawa program ini seharusnya melewati 64 MiB:\n{}", String::from_utf8_lossy(&mati.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1385/#1386: rantai 200 ribu simpul di PEMBAWA, tumbuh tiap putaran (`daftar = L::Isi(x, daftar)`, linear sejak
+/// #1386) dan dievakuasi lewat daftar kerja C. Ekornya sengaja tidak diikat: `L::Isi(x, r)` menyalin `r` rekursif.
+#[test]
+fn loop_kotak_rantai_dalam() {
+    if lewati_tanpa_clang("loop_kotak_rantai_dalam") { return; }
+    if std::env::var("JRGC_BATAS_MEMORI").is_ok_and(|v| v.trim().is_empty()) {
+        eprintln!("lewati: tanpa batas memori (sapuan sanitizer)");
+        return;
+    }
+    let src = "package main\nenum L { Isi(int, L), Kosong }\nfn dua(l: L) -> int {\n    return match l { L::Isi(x, r) => match r { L::Isi(y, _) => x * 1000 + y, L::Kosong => x }, L::Kosong => -1 }\n}\npub fn main() {\n    var daftar = L::Kosong\n    var sisa = 0\n    for i in 0..200000 {\n        let s = str::repeat(\"x\", 300 + i % 3) + str(i)\n        sisa = sisa + len(s) % 7\n        daftar = L::Isi(i % 1000, daftar)\n    }\n    wok(sisa, match daftar { L::Isi(x, _) => x, L::Kosong => -1 })\n}\n";
+    let dir = dir_uji("kotak_rantai");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, src).unwrap();
+    let h = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join("uji.bin"))
+        .env("JRG_SOPAN", "1").env("JRGC_BATAS_MEMORI", "64").env("JRG_ARENA_RACUN", "1").env("JRGC_LOG_PULIH", "1")
+        .output().unwrap();
+    assert!(h.status.success(), "harus muat 64 MiB dan tidak kehabisan stack:\n{}", String::from_utf8_lossy(&h.stderr));
+    // Acuan `--vm`, dipatok.
+    assert_eq!(String::from_utf8_lossy(&h.stdout).trim(), "855558 999");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

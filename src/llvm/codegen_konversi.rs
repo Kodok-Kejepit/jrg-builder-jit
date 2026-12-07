@@ -52,7 +52,7 @@ impl Sasaran {
     }
 
     fn tipe_hasil(&self) -> JrgType {
-        match self { Sasaran::Bulat { repr, .. } => repr.clone(), Sasaran::Pecahan => JrgType::F64,
+        match self { Sasaran::Bulat { repr, .. } => repr.clone(), Sasaran::Pecahan => JrgType::pecahan_bawaan(),
                      Sasaran::Rune => JrgType::Rune }
     }
 }

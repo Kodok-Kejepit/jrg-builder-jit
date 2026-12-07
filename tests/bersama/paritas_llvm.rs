@@ -7375,4 +7375,45 @@ pub fn main() {
     wok(jawa::stats())
 }
 "#),
+    // #1386: `x = E::V(.., x, ..)` memindahkan `x` — salinan yang dibuat SEBELUMNYA tidak ikut berubah, argumen lain
+    // tetap disalin (larik yang ditulis sesudahnya tidak terlihat dari dalam).
+    ("konstruktor varian memindahkan argumennya sendiri", r#"package main
+enum L { Isi(int, L), Kosong }
+enum T { Daun([]int), Simpul(T, []int, T) }
+fn jumlah(l: L) -> int { return match l { L::Isi(x, r) => x + jumlah(r), L::Kosong => 0 } }
+pub fn main() {
+    var d = L::Kosong
+    for i in 0..5 { d = L::Isi(i, d) }
+    let salinan = d
+    d = L::Isi(100, d)
+    wok(jumlah(salinan), jumlah(d))
+    var xs = [1, 2]
+    var t = T::Daun(xs)
+    t = T::Simpul(t, xs, T::Daun([7]))
+    xs[0] = 50
+    wok(t, xs)
+}
+"#),
+    // #1386: pemindahan lewat `Some(..)` di literal struct dan varian ber-field; default bernilai konstanta modul dan
+    // larik yang ditulis sesudahnya tidak ikut berubah.
+    ("literal struct dan varian ber-field memindahkan argumennya sendiri", r#"package main
+const AWAL = [9, 9]
+struct S { pub v: int, pub xs: []int = AWAL, pub next: Option<S> }
+enum E { V { a: []int, b: E }, K }
+fn panjang(s: S) -> int { return match s.next { Some(t) => 1 + panjang(t), None => 1 } }
+pub fn main() {
+    var n = S { v: 0, next: None }
+    for i in 1..4 { n = S { v: i, next: Some(n) } }
+    let lama = n
+    n = S { v: 99, next: Some(n) }
+    n.xs[0] = 5
+    wok(panjang(lama), panjang(n), lama.v, n.v, n.xs, lama.xs, AWAL)
+    var ys = [1]
+    var d = E::K
+    d = E::V { a: ys, b: d }
+    d = E::V { a: [2], b: d }
+    ys[0] = 7
+    wok(d, ys)
+}
+"#),
 ];

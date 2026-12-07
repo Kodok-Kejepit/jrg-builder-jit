@@ -378,7 +378,7 @@ fn resolve_named(nt: &NamedType, ctx: &TypeResolveCtx) -> Result<JrgType, String
         }
         "int" => Ok(JrgType::int_bawaan()),
         "uint" => Ok(JrgType::U64),
-        "float" => Ok(JrgType::F64),
+        "float" => Ok(JrgType::pecahan_bawaan()),
         "bool" => Ok(JrgType::Bool),
         "byte" => Ok(JrgType::U8),
         "rune" => Ok(JrgType::I32),

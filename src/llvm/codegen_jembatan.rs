@@ -213,7 +213,7 @@ impl Codegen {
         let tujuan = match bentuk.as_str() {
             "bool" => JrgType::Bool,
             "int" => JrgType::int_bawaan(),
-            "float" => JrgType::F64,
+            "float" => JrgType::pecahan_bawaan(),
             "string" => JrgType::Str,
             "array" => JrgType::Slice(Box::new(JrgType::Any)),
             "dict" => JrgType::Dict(Box::new(JrgType::Any)),

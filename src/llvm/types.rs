@@ -63,6 +63,9 @@ impl JrgType {
     pub const fn dari_label(l: crate::parser::LabelBulat) -> JrgType {
         match l { crate::parser::LabelBulat::Bawaan => JrgType::int_bawaan() }
     }
+    /// Pecahan milik pemakai yang tidak menulis lebarnya: literal, nama `float`, `math::PI`, sasaran konversi
+    /// (rencana pecahan P1). `JrgType::F64` tertulis berarti `f64` KONKRET (payload `TAG_FLOAT`, ABI runtime, intrinsik).
+    pub const fn pecahan_bawaan() -> JrgType { JrgType::F64 }
     /// Lebar mesin: panjang, indeks, ukuran, hitungan, isi pengganti. Tetap `i64` apa pun `int_bawaan()`.
     pub const fn lebar_mesin() -> JrgType { JrgType::I64 }
     /// Teks IR `int_bawaan()` untuk string format (`forget`: tidak ada destruktor di konteks konstanta).
@@ -635,4 +638,32 @@ mod uji_int_bawaan {
         assert!(beda.is_empty(), "`JrgType::I64` tertulis di luar daftar izin — pilih `int_bawaan()` atau \
             `lebar_mesin()` (dokumentasi/src/llvm/rencana-int-bawaan.md): {:?}", beda);
     }
+
+    /// Padanan untuk pecahan (rencana pecahan P1): pecahan milik pemakai lahir lewat `pecahan_bawaan()`; `f64` tertulis
+    /// cuma untuk yang memang 64 bit (payload `TAG_FLOAT`, ABI runtime `double`, intrinsik). Situs baru memilih.
+    #[test]
+    fn f64_tertulis_cuma_di_daftar_izin() {
+        let izin: &[(&str, usize)] = &[
+            ("codegen.rs", 1), ("codegen_access.rs", 2), ("codegen_agregat.rs", 1), ("codegen_any.rs", 12),
+            ("codegen_arr.rs", 3), ("codegen_builtins.rs", 19), ("codegen_eq.rs", 5), ("codegen_expr.rs", 11),
+            ("codegen_kanvas.rs", 4), ("codegen_konversi.rs", 7), ("codegen_pattern.rs", 3), ("codegen_stmt.rs", 2),
+            ("mod.rs", 1), ("sema.rs", 4), ("types.rs", TYPES_F64),
+        ];
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/llvm");
+        let mut beda = Vec::new();
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.extension().is_none_or(|x| x != "rs") { continue; }
+            let isi = std::fs::read_to_string(&p).unwrap();
+            let n = isi.match_indices("JrgType::F64").filter(|(i, _)| {
+                !isi[i + 12..].starts_with(|c: char| c.is_alphanumeric() || c == '_')
+            }).count();
+            let nama = p.file_name().unwrap().to_str().unwrap().to_string();
+            let boleh = izin.iter().find(|(f, _)| *f == nama).map_or(0, |(_, k)| *k);
+            if n != boleh { beda.push(format!("{}: {} (izin {})", nama, n, boleh)); }
+        }
+        assert!(beda.is_empty(), "`JrgType::F64` tertulis di luar daftar izin — pilih `pecahan_bawaan()` atau tulis \
+            `f64` konkret dan perbarui izinnya (dokumentasi/src/llvm/rencana-pecahan-simd.md): {:?}", beda);
+    }
+    const TYPES_F64: usize = 11;
 }
