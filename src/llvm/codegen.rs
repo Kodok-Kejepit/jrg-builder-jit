@@ -198,6 +198,8 @@ pub struct Codegen {
     pub(crate) rekursi_nomor: HashMap<usize, usize>,
     /// Span panggilan yang sedang diturunkan di posisi kembali (`return f(..)`, ekor badan).
     pub(crate) span_ekor: Option<Span>,
+    /// Anotasi kembalian closure yang sedang diturunkan (`|x| -> f32 { .. }`), diambil `closure_dgn`.
+    pub(crate) ret_closure_tertulis: Option<JrgType>,
     /// Closure badan `spawn` (hasilnya dibuang): `?` yang gagal di dalamnya mengakhiri goroutine-nya.
     pub(crate) spawn_berikut: bool,
     pub(crate) closure_spawn: std::collections::HashSet<String>,
@@ -490,6 +492,7 @@ impl Codegen {
             rekursi_rekaman: Vec::new(),
             rekursi_nomor: HashMap::new(),
             span_ekor: None,
+            ret_closure_tertulis: None,
             spawn_berikut: false,
             closure_spawn: std::collections::HashSet::new(),
             badan_spawn: false,

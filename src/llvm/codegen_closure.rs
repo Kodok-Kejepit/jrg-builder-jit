@@ -89,6 +89,7 @@ impl Codegen {
         // Tipe parameter closure: dari anotasinya, atau dari tipe yang
         // diharapkan di posisi ini (`fn pakai(f: fn(int) -> int)`).
         let nama_tampil = self.closure_bernama.take();
+        let ret_tertulis = self.ret_closure_tertulis.take();
         let desk_metode = self.desk_metode.take();
         let badan_spawn = std::mem::take(&mut self.spawn_berikut);
         let harap_fn: Option<(Vec<JrgType>, Option<JrgType>)> = match harap {
@@ -178,7 +179,16 @@ impl Codegen {
         let luruhkan = std::mem::replace(&mut self.hasil_closure_luruh, false);
         let ret = match &harap_fn {
             Some((_, Some(r))) => r.clone(),
-            _ => self.simpulkan_ret_closure(params, &ptys, body, &tangkap, &rantai_hasil, span)?,
+            _ => {
+                let t = self.simpulkan_ret_closure(params, &ptys, body, &tangkap, &rantai_hasil, span)?;
+                // Titik N4 pecahan: `-> f32` menyempitkan; `-> float` melebarkan hasil `f32` (pilihan 1). Anotasi lain
+                // tetap tidak ditegakkan, seperti acuan (`-> float` atas hasil bulat tetap bulat, KEPUTUSAN-1).
+                match ret_tertulis {
+                    Some(JrgType::F32) => JrgType::F32,
+                    Some(f) if f == JrgType::pecahan_bawaan() && t == JrgType::F32 => f,
+                    _ => t,
+                }
+            }
         };
         let ret = if luruhkan { super::codegen_any::luruh(&ret) } else { ret };
 

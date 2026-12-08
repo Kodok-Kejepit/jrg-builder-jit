@@ -156,8 +156,11 @@ impl Codegen {
             Expr::Call { func, args, span } => self.codegen_call(func, args, expected, *span),
             Expr::Await { .. } => Err("`await` belum didukung backend LLVM v1 (async/concurrency belum diimplementasi)".into()),
             Expr::Propagate { expr, span, .. } => self.codegen_propagate(expr, *span),
-            Expr::Closure { params, body, is_move, span, .. } =>
-                self.codegen_closure(params, body, *is_move, expected, *span),
+            Expr::Closure { params, body, is_move, span, ret } => {
+                // Anotasi kembalian pecahan adalah titik N4 (rencana pecahan); dititipkan ke `closure_dgn`.
+                self.ret_closure_tertulis = ret.as_ref().and_then(|t| self.resolve_type_pub(t).ok());
+                self.codegen_closure(params, body, *is_move, expected, *span)
+            }
             Expr::Block(b) => self.codegen_block_expr(b, expected),
             Expr::Struct { ty, fields, spread, span } => self.codegen_struct_lit(ty, fields, spread, expected, *span),
             Expr::Array { elems, span } => self.codegen_array_lit(elems, expected, *span),
