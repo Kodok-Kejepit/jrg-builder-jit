@@ -2130,8 +2130,161 @@ pub fn main() {
         // identik dengan LLVM P2a selama yang masuk titik N pecahan.
         assert_eq!(jalan(vm, TITIK_N, true), "0.1 f32 16777216.0 f32 300000000549775575777803994281145270272.0 [0.1, 1.0, 2.5] f32 (0.7, 3) f32 Option::Some(1.1)\n0.3 f32 1.5 0.2 f32 [0.1, 0.2, 7.0] f32\n0.1 float",
             "titik N, vm={}", vm);
+        // Keputusan Agus 2026-12-08: bulat di titik N `f32` diterima kalau TEPAT (jadi `f32`), selain itu gagal keras
+        // (`16777217`, baris terakhir tidak tercetak); literal argumen dibulatkan dari TEKSNYA, juga lewat nilai fungsi.
+        assert_eq!(jalan(vm, BULAT_F32, true), "7.0 f32 [1.0, 2.5, 16777216.0] 3.0 f32\ntrue true", "bulat dan argumen, vm={}", vm);
+        // N2: penugasan ulang ke tempat beranotasi `f32` (nama, gabungan, elemen, field tuple, tangkapan closure,
+        // bayangan `for` tidak ikut), keluaran sama dengan LLVM.
+        assert_eq!(jalan(vm, N2_F32, true), "0.1 f32\n0.2 f32\n0.3 f32\n[0.1, 1.6] f32 f32\n(0.1, 2) f32\n0.2 f32\n0 int\n7.0 f32",
+            "N2, vm={}", vm);
+        // N5: field struct beranotasi `f32` — literal, default, warisan, tulis field biasa dan gabungan.
+        assert_eq!(jalan(vm, N5_F32, true), "false f32 0.1 f32\n0.1 f32 [0.1, 2.0] f32\nf32 false\n0.2 f32\n1.0 f32 0.25 f32",
+            "N5, vm={}", vm);
+        // Pola literal adalah uji `==`: literal pecahan lawan nilai `f32` ikut aturan L (juga di dalam pola larik).
+        assert_eq!(jalan(vm, POLA_F32, true), "sepersepuluh dua sepersepuluh lain\nlarik cocok", "pola, vm={}", vm);
+        // Closure beranotasi `f32`: parameter (literal argumen dari teks), kembalian, callback HOF.
+        assert_eq!(jalan(vm, CLOSURE_F32, true), "0.1 f32 true\n0.2 f32\n3.0 f32\n[0.33333334, 0.6666667] f32",
+            "closure, vm={}", vm);
+        // Tempat beranotasi `float` MELEBARKAN `f32` (keputusan Agus 2026-12-09); bulat di sana tetap bulat (KEPUTUSAN-1).
+        assert_eq!(jalan(vm, LEBAR_F32, true), "0.10000000149011612 float\n0.10000000149011612 float 0.10000000149011612 float\n\
+0.10000000149011612 float\n[0.10000000149011612, 2.0, 3] float int\n0.10000000149011612 float\n0.10000000149011612 float",
+            "pelebaran, vm={}", vm);
+        // `dict<K, f32>`: nilainya menyempit saat diikat dan saat ditulis lewat indeks.
+        assert_eq!(jalan(vm, DICT_F32, true), "dict {a: 0.1, b: 2.5} f32\nf32 false", "dict, vm={}", vm);
+        // N5 payload: varian tuple, varian ber-field, konstruktor sebagai nilai.
+        assert_eq!(jalan(vm, ENUM_F32, true), "0.1 f32 0.1 f32 3 f32\n0.1 f32", "enum, vm={}", vm);
     }
 }
+const ENUM_F32: &str = r#"package main
+enum E { A(f32), B { x: f32 }, C(int, f32) }
+fn nilai(e: E) -> string {
+    match e { E::A(v) => str(v) + " " + typeof(v), E::B { x } => str(x) + " " + typeof(x), E::C(n, v) => str(n) + " " + typeof(v) }
+}
+pub fn main() {
+    let d = 0.1
+    wok(nilai(E::A(d)), nilai(E::B { x: d }), nilai(E::C(3, 1)))
+    let f = E::A
+    wok(nilai(f(d)))
+    wok(nilai(E::A(16777217)))
+}
+"#;
+const DICT_F32: &str = r#"package main
+pub fn main() {
+    let d = 0.1
+    let m: dict<string, f32> = {"a": d, "b": 2.5}
+    wok(m, typeof(m["a"]))
+    var n: dict<string, f32> = {"x": 1.0}
+    n["y"] = d
+    wok(typeof(n["y"]), n["y"] == d)
+}
+"#;
+const LEBAR_F32: &str = r#"package main
+struct P { pub q: float }
+fn lebar(x: f32) -> float { x }
+fn ambil(x: float) -> string { str(x) + " " + typeof(x) }
+pub fn main() {
+    let a: f32 = 0.1
+    wok(lebar(a), typeof(lebar(a)))
+    let y: float = a
+    wok(y, typeof(y), ambil(a))
+    var z: float = 1.5
+    z = a
+    wok(z, typeof(z))
+    let xs: []float = [a, 2.0, 3]
+    wok(xs, typeof(xs[0]), typeof(xs[2]))
+    wok(P { q: a }.q, typeof(P { q: a }.q))
+    let g = |x: f32| -> float { x }
+    wok(g(0.1), typeof(g(0.1)))
+}
+"#;
+const CLOSURE_F32: &str = r#"package main
+pub fn main() {
+    let f = |x: f32| x
+    wok(f(0.1), typeof(f(0.1)), f(1.0000000596046447753906250001) == 1.0000001192092896)
+    let g = |x: float| -> f32 { x * 2.0 }
+    wok(g(0.1), typeof(g(0.1)))
+    let h = |x: f32| -> f32 { return x + 1 }
+    wok(h(2), typeof(h(2)))
+    wok([1.0, 2.0].map(|x: f32| x / 3), typeof([1.0].map(|x: f32| x)[0]))
+    wok(f(16777217))
+}
+"#;
+const POLA_F32: &str = r#"package main
+fn jenis(a) -> string {
+    match a {
+        0.1 => "sepersepuluh",
+        2 => "dua",
+        _ => "lain",
+    }
+}
+pub fn main() {
+    let a: f32 = 0.1
+    let b: f32 = 2.0
+    wok(jenis(a), jenis(b), jenis(0.1), jenis(0.1 as f32 + 1.0))
+    let xs: []f32 = [0.1]
+    match xs { [0.1] => wok("larik cocok"), _ => wok("larik tidak") }
+}
+"#;
+const N5_F32: &str = r#"package main
+struct T { pub v: f32, pub n: int, pub xs: []f32 = [1.5] }
+struct U: T { pub w: f32 = 0.25 }
+pub fn main() {
+    let d = 0.1
+    let t = T { v: d, n: 3 }
+    wok(t.v == d, typeof(t.v), t.v, typeof(t.xs[0]))
+    var p = T { v: 0.1, n: 2, xs: [d, 2] }
+    wok(p.v, typeof(p.v), p.xs, typeof(p.xs[1]))
+    p.v = d
+    wok(typeof(p.v), p.v == d)
+    p.v += d
+    wok(p.v, typeof(p.v))
+    let u = U { v: 1, n: 0 }
+    wok(u.v, typeof(u.v), u.w, typeof(u.w))
+    p.v = 16777217
+    wok("tidak sampai")
+}
+"#;
+const N2_F32: &str = r#"package main
+pub fn main() {
+    var b: f32 = 1.0
+    let d = 0.1
+    b = d
+    wok(b, typeof(b))
+    b += d
+    wok(b, typeof(b))
+    b = 0.1
+    b *= 3.0
+    wok(b, typeof(b))
+    var xs: []f32 = [0.5, 1.5]
+    xs[0] = d
+    xs[1] += 0.1
+    wok(xs, typeof(xs[0]), typeof(xs[1]))
+    var t: (f32, int) = (1.0, 2)
+    t.0 = d
+    wok(t, typeof(t.0))
+    let tambah = || { b = 0.2 }
+    tambah()
+    wok(b, typeof(b))
+    for b in [0.3] { wok(b, typeof(b)) }
+    var n: f32 = 1.0
+    n = 7
+    wok(n, typeof(n))
+    n = 16777217
+    wok("tidak sampai")
+}
+"#;
+const BULAT_F32: &str = r#"package main
+fn f(x: f32) -> f32 { x }
+pub fn main() {
+    let g = f
+    let a: f32 = 7
+    let b: []f32 = [1, 2.5, 16777216]
+    wok(a, typeof(a), b, f(3), typeof(f(3)))
+    wok(f(1.0000000596046447753906250001) == 1.0000001192092896, g(1.0000000596046447753906250001) == 1.0000001192092896)
+    let c: f32 = 16777217
+    wok("tidak sampai", c)
+}
+"#;
 const TITIK_N: &str = r#"package main
 fn tambah(a: f32, b: f32) -> f32 { return a + b }
 fn separuh(x: f32) -> f32 { x / 2 }

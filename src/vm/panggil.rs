@@ -222,6 +222,16 @@ impl Vm {
                 }
                 let mut args: Vec<VmValue> = self.stack[fn_idx + 1..].to_vec();
                 self.stack.truncate(fn_idx);
+                // N5: payload beranotasi `f32` menyempit (konstruktor sebagai nilai).
+                if crate::interpreter::konversi::ada_varian_f32() {
+                    let kunci = format!("{}::{}", k.nama.tipe, k.nama.varian);
+                    for (i, a) in args.iter_mut().enumerate() {
+                        if let Some(t) = crate::interpreter::konversi::tipe_payload_f32(&kunci, i) {
+                            *a = crate::vm::value::sempitkan_vm(std::mem::replace(a, VmValue::Nil), &t)
+                                .map_err(|g| VmError::at(g, sp))?;
+                        }
+                    }
+                }
                 let payload = match args.len() {
                     0 => None,
                     1 => args.pop(),

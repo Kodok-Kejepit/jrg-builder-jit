@@ -24,6 +24,48 @@ use crate::interpreter::builtin::{NativeFnKind, fisher_yates_shuffle};
 use crate::runtime_err;
 
 impl Interpreter {
+    /// N5: anotasi field `field` milik struct `nama` (deklarasi TERDEKAT di silsilahnya) kalau memuat `f32`.
+    pub(crate) fn tipe_field_f32(&self, silsilah: &[String], field: &str) -> Option<TypeExpr> {
+        silsilah.iter().find_map(|t| self.struct_defs.get(t)?.fields.iter().find(|f| f.name == field))
+            .map(|f| f.ty.clone())
+            .filter(crate::interpreter::konversi::memuat_f32)
+    }
+
+    /// N5: nilai yang ditulis ke field `field` struct `nama` menyempit kalau field itu dideklarasikan `f32`.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn sempit_tulis_field(&self, nama: &str, field: &str, v: Value) -> Result<Value, Signal> {
+        match self.tipe_field_f32(&self.lineage_of(nama), field) {
+            Some(t) => crate::interpreter::konversi::sempitkan(v, &t).map_err(|m| Signal::RuntimeError(RuntimeError::new(m))),
+            None => Ok(v),
+        }
+    }
+
+    /// N5: field literal struct yang dideklarasikan `f32` menyempit — literal dari teksnya, bulat tak tepat gagal keras.
+    #[cold]
+    #[inline(never)]
+    fn sempit_field_struct(&self, silsilah: &[String], fields: &[crate::parser::FieldInit],
+                           fm: &mut HashMap<String, Value>, varian: Option<&str>) -> Result<(), Signal> {
+        use crate::interpreter::konversi as k;
+        let nama: Vec<String> = fm.keys().cloned().collect();
+        for n in nama {
+            let t = match varian {
+                Some(kunci) => crate::interpreter::konversi::tipe_field_varian_f32(kunci, &n),
+                None => self.tipe_field_f32(silsilah, &n),
+            };
+            let Some(t) = t else { continue };
+            let v = fm.remove(&n).unwrap_or(Value::Nil);
+            let fi = fields.iter().find(|fi| fi.name == n);
+            let v = match fi {
+                Some(fi) => k::sempitkan_ekspr(&fi.value, v, &t)
+                    .map_err(|m| { let mut g = RuntimeError::new(m); g.span = Some(fi.value.span()); Signal::RuntimeError(g) })?,
+                None => k::sempitkan(v, &t).map_err(|m| Signal::RuntimeError(RuntimeError::new(m)))?,
+            };
+            fm.insert(n, v);
+        }
+        Ok(())
+    }
+
     /// Evaluasi ekspresi, sekaligus menempelkan lokasi ke error yang lewat.
     pub fn eval_expr(&mut self, expr: &Expr, env: &mut Env) -> EvalResult {
         match self.eval_expr_inner(expr, env) {
@@ -182,6 +224,11 @@ impl Interpreter {
                 return runtime_err!("{}", crate::interpreter::galat_index::field_wajib_varian(
                     &format!("{}::{}", crate::ruang_tipe::bersih(pemilik), tname), f));
             }
+        }
+        // N5 rencana pecahan: field beranotasi `f32` menyempit (cuma kalau ada struct ber-field `f32`, `JRG_F32=1`).
+        if self.ada_struct_f32 || crate::interpreter::konversi::ada_varian_f32() {
+            let varian = self.struct_variant_owner.get(&kunci_varian).map(|o| format!("{}::{}", o, tname));
+            self.sempit_field_struct(&silsilah, fields, &mut fm, varian.as_deref())?;
         }
         let plain = Value::Struct { name: tname.clone(), fields: fm.into() };
         // If `tname` names a struct-variant of some enum (registered by
@@ -438,6 +485,18 @@ impl Interpreter {
                 let fv = self.eval_expr(func, env)?;
                 let mut av = Vec::with_capacity(args.len());
                 for a in args { av.push(self.eval_expr(a, env)?); }
+                // N3 rencana pecahan: literal argumen untuk parameter `f32` dibulatkan dari TEKSNYA (sama dengan LLVM).
+                match &fv {
+                    Value::Function(f) => if let Some(b) = f.bentuk_f32.as_deref() {
+                        crate::interpreter::konversi::literal_argumen(b, args, &mut av);
+                    },
+                    Value::Closure { body, .. } if crate::interpreter::konversi::ada_closure_f32() => {
+                        if let Some(b) = crate::interpreter::konversi::bentuk_closure_f32(body) {
+                            crate::interpreter::konversi::literal_argumen(&b, args, &mut av);
+                        }
+                    }
+                    _ => {}
+                }
                 self.call_fn_dari(fv, av, Some(func))
             }
 
@@ -474,7 +533,7 @@ impl Interpreter {
             }
 
             // Closure menangkap BINDING (sel bersama), bukan salinan nilai.
-            Expr::Closure { params, body, is_move, .. } => {
+            Expr::Closure { params, body, is_move, ret, .. } => {
                 let pnames: Vec<String> = params.iter().map(|p| match &p.pattern {
                     Pattern::Ident { name, .. } => name.clone(),
                     _ => "_".to_string(),
@@ -507,6 +566,9 @@ impl Interpreter {
                     if let Some(cell) = cell {
                         captures.push((name, cell));
                     }
+                }
+                if crate::interpreter::konversi::f32_sungguhan() {
+                    crate::interpreter::konversi::daftar_closure_f32(body, params, ret.as_ref());
                 }
                 Ok(Value::Closure {
                     params: pnames.into(),

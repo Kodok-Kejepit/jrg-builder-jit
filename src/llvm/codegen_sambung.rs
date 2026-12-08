@@ -221,7 +221,7 @@ impl Codegen {
             self.push_scope();
             self.define_local("$tulis_wadah", tmp.clone(), wadah.clone());
             self.define_local("$tulis_nilai", nilai_slot.clone(), JrgType::Any);
-            let tugas = AssignStmt {
+            let tugas = AssignStmt { bentuk_f32: Default::default(),
                 targets: vec![Expr::Index { obj: Box::new(Expr::Ident("$tulis_wadah".into(), span)),
                     idx: Box::new(indeks.clone()), span }],
                 op: AssignOp::Eq, values: vec![Expr::Ident("$tulis_nilai".into(), span)], span,

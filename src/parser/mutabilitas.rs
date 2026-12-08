@@ -18,9 +18,11 @@ enum Ikat {
 
 /// Satu nama di satu lingkup: aturannya, dan (untuk lokal ber-kata-kunci) tempat deklarasinya
 /// serta apakah ia pernah dibaca — bahan `jrgm lint`.
-struct Entri { ikat: Ikat, deklarasi: Option<Span>, dibaca: bool, tipe: Option<String> }
+struct Entri { ikat: Ikat, deklarasi: Option<Span>, dibaca: bool, tipe: Option<String>, f32: Option<super::TypeExpr> }
 
 pub struct Pemeriksa {
+    /// `JRG_F32=1`: lacak anotasi `f32` untuk N2 (`AssignStmt::bentuk_f32`).
+    f32: bool,
     /// Tumpukan lingkup. Nama yang sama di lingkup lebih dalam MENUTUPI yang
     /// di luar (shadowing), jadi `let x = 1` di dalam blok tidak membuat
     /// `x` milik luar ikut terkunci.
@@ -64,6 +66,7 @@ pub struct Pemeriksa {
 impl Pemeriksa {
     pub fn baru() -> Self {
         Pemeriksa {
+            f32: crate::interpreter::konversi::f32_sungguhan(),
             lingkup: vec![HashMap::new()], tak_dibaca: Vec::new(), pola_lokal: false, galat: Vec::new(), belum_ada: Vec::new(),
             arity: Vec::new(), periksa_arity: false, fungsi_atas: HashMap::new(), jalur_atas: HashMap::new(), aritas_pemakai: Vec::new(),
             tipe_sendiri: std::collections::HashSet::new(),
@@ -115,8 +118,30 @@ impl Pemeriksa {
 
     fn ikat_di(&mut self, nama: &str, k: Ikat, deklarasi: Option<Span>) {
         let lama = self.lingkup.last_mut()
-            .and_then(|l| l.insert(nama.to_string(), Entri { ikat: k, deklarasi, dibaca: false, tipe: None }));
+            .and_then(|l| l.insert(nama.to_string(), Entri { ikat: k, deklarasi, dibaca: false, tipe: None, f32: None }));
         if let Some(e) = lama { self.catat_tak_dibaca(nama.to_string(), &e) }
+    }
+
+    /// N2 rencana pecahan: catat anotasi `f32` nama yang BARU diikat di lingkup teratas (cuma di bawah `JRG_F32=1`).
+    fn anotasi_f32(&mut self, nama: &str, ty: Option<&super::TypeExpr>) {
+        if let Some(t) = ty.filter(|t| self.f32 && crate::interpreter::konversi::memuat_f32(t)) {
+            if let Some(e) = self.lingkup.last_mut().and_then(|l| l.get_mut(nama)) { e.f32 = Some(t.clone()); }
+        }
+    }
+
+    /// Anotasi `f32` untuk sasaran `t` (nama, `x[i]`, `t.0`, bertingkat) menurut deklarasi akarnya yang terlihat.
+    fn bentuk_sasaran(&self, t: &Expr) -> Option<super::TypeExpr> {
+        use crate::interpreter::konversi as k;
+        match t {
+            Expr::Ident(n, _) => self.lingkup.iter().rev().find_map(|l| l.get(n.as_str())).and_then(|e| e.f32.clone()),
+            Expr::Index { obj, .. } => self.bentuk_sasaran(obj)
+                .and_then(|ty| k::elemen_anotasi(&ty).or_else(|| k::nilai_dict(&ty)).cloned()),
+            Expr::Field { obj, field, .. } => match (self.bentuk_sasaran(obj)?, field.parse::<usize>()) {
+                (super::TypeExpr::Tuple(ts), Ok(i)) => ts.get(i).cloned(),
+                _ => None,
+            },
+            _ => None,
+        }.filter(k::memuat_f32)
     }
 
     fn cari(&self, nama: &str) -> Option<Ikat> {
@@ -263,7 +288,7 @@ impl Pemeriksa {
         for it in items {
             match it {
                 Item::Const(c) => self.ikat(&c.name, Ikat::Mengikat(c.kata)),
-                Item::Var(v) => self.ikat(&v.name, Ikat::BisaUbah),
+                Item::Var(v) => { self.ikat(&v.name, Ikat::BisaUbah); self.anotasi_f32(&v.name, v.ty.as_ref()); }
                 _ => {}
             }
         }
@@ -326,6 +351,7 @@ impl Pemeriksa {
                 self.pola_lokal = true;
                 self.ikat_pola(&l.pattern, k);
                 self.pola_lokal = false;
+                if let Pattern::Ident { name, .. } = &l.pattern { self.anotasi_f32(name, l.ty.as_ref()); }
                 // `let x = T { .. }` atas struct berkas ini: tipe `x` pasti selama namanya tidak dibayangi.
                 if let (false, Pattern::Ident { name, .. }, Expr::Struct { ty: super::TypeExpr::Named(nt), .. })
                     = (l.is_mut, &l.pattern, &*l.init) {
@@ -338,6 +364,7 @@ impl Pemeriksa {
                 if let Some(i) = &v.init { self.ekspr(i) }
                 self.tabrak_varian(&v.name, "var", v.span);
                 self.ikat_di(&v.name, Ikat::BisaUbah, Some(v.span));
+                self.anotasi_f32(&v.name, v.ty.as_ref());
             }
             Stmt::Const(c) => {
                 self.ekspr(&c.value);
@@ -378,6 +405,12 @@ impl Pemeriksa {
 
     fn penugasan(&mut self, a: &AssignStmt) {
         for v in &a.values { self.ekspr(v) }
+        if self.f32 && a.targets.len() == 1 && a.values.len() == 1 {
+            if let Some(t) = self.bentuk_sasaran(&a.targets[0]) {
+                let _ = a.bentuk_f32.set(t);
+                crate::interpreter::konversi::tandai_tugas_f32();
+            }
+        }
         for t in &a.targets {
             // `_ = …` membuang nilainya; `_ += 1` dan `_[0] = 1` MEMBACA `_`.
             if let Some(("_", span)) = Self::akar(t) {
@@ -419,6 +452,7 @@ impl Pemeriksa {
             // menguncinya tidak melindungi siapa pun. Alasan lengkapnya di
             // kepala berkas ini. `mut` di sini diterima dan tidak berpengaruh.
             self.ikat_pola(&p.pattern, Ikat::BisaUbah);
+            if let Pattern::Ident { name, .. } = &p.pattern { self.anotasi_f32(name, Some(&p.ty)); }
             if let Some(d) = &p.default { self.ekspr(d) }
         }
     }

@@ -52,6 +52,7 @@ fn akar_jalur(tgt: &Expr) -> Option<(&str, crate::lexer::Span)> {
 
 impl Interpreter {
     pub(crate) fn exec_assign(&mut self, s: &crate::parser::AssignStmt, env: &mut Env) -> EvalResult {
+        // N2 rencana pecahan: sasaran beranotasi `f32` (ditandai pengurai di bawah `JRG_F32=1`) — jalur dingin sendiri.
         if let Some(v) = self.coba_tumbuh_di_tempat(s, env)? { return Ok(v); }
         if let Some(v) = self.coba_ubah_di_tempat(s, env)?   { return Ok(v); }
         if let Some(v) = self.coba_tumbuh_jalur(s, env)?     { return Ok(v); }
@@ -71,6 +72,46 @@ impl Interpreter {
             let r = rhs.get(i).cloned().unwrap_or(Value::Unit);
             self.assign_target(tgt, s.op.clone(), r, env)?;
         }
+        Ok(Value::Unit)
+    }
+
+    /// N2: `x = e` / `x op= e` atas tempat beranotasi `t` (memuat `f32`): nilai barunya disempitkan seperti N1 — literal
+    /// dari teksnya, bulat tak tepat gagal keras di ekspresi nilainya.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn exec_assign_dgn_f32(&mut self, s: &crate::parser::AssignStmt, env: &mut Env) -> EvalResult {
+        match s.bentuk_f32.get() {
+            Some(t) => self.exec_assign_f32(s, t, env),
+            None => self.exec_assign(s, env),
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn exec_assign_f32(&mut self, s: &crate::parser::AssignStmt, t: &crate::parser::TypeExpr, env: &mut Env) -> EvalResult {
+        use crate::interpreter::konversi as k;
+        let (tgt, e) = (&s.targets[0], &s.values[0]);
+        // Lokasi galat = seluruh pernyataan, sama dengan LLVM.
+        let galat = |m: String| galat_di(m, s.span);
+        let v = self.eval_expr(e, env)?;
+        if matches!(s.op, AssignOp::Eq) {
+            let v = k::sempitkan_ekspr(e, v, t).map_err(galat)?;
+            return self.assign_target(tgt, AssignOp::Eq, v, env);
+        }
+        // Gabungan: literal kanan berpasangan dengan `f32` (aturan L), hasilnya disempitkan sebelum ditulis.
+        let v = match (k::anotasi_f32(t), k::literal_f32(e)) { (true, Some(f)) => Value::F32(f), _ => v };
+        if let Expr::Ident(name, span) = tgt {
+            let cur = env.get_variabel(name).ok_or_else(|| galat_di(env.pesan_sasaran_tugas(name), *span))?;
+            let baru = self.apply_assign_op(s.op.clone(), cur, v)?;
+            let baru = k::sempitkan(baru, t).map_err(galat)?;
+            return self.assign_target(tgt, AssignOp::Eq, baru, env);
+        }
+        let (root, steps) = self.flatten_assign_path(tgt, env)?;
+        let lama = self.tulis_jalur(&root, &steps, None, false, env)?.expect("lintasan ambil selalu membawa nilai lama");
+        let baru = self.apply_assign_op(s.op.clone(), lama, v)
+            .map_err(|g| match steps.last() { Some(l) => beri_span(g, l), None => g })?;
+        let baru = k::sempitkan(baru, t).map_err(galat)?;
+        self.tulis_jalur(&root, &steps, Some(baru), false, env)?;
         Ok(Value::Unit)
     }
 
@@ -231,6 +272,8 @@ impl Interpreter {
                         None => Value::Nil,
                     }));
                 };
+                // N5: field beranotasi `f32` menyempit saat ditulis (`p.v = d`, `p.v += d`).
+                let baru = if me.ada_struct_f32 { me.sempit_tulis_field(name, nama, baru)? } else { baru };
                 fields.insert(nama.clone(), baru);
             }
             Langkah::Index(ixv, _) => { let wadah = if matches!(kursor, Value::Tuple(_)) { "tuple" } else { "array" };

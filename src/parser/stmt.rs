@@ -366,7 +366,7 @@ impl Parser {
                     let targets = vec![expr];
                     self.periksa_sasaran(&targets)?;
                     let values  = self.parse_expr_list()?;
-                    return Ok(Stmt::Assign(AssignStmt { targets, op, values,
+                    return Ok(Stmt::Assign(AssignStmt { bentuk_f32: Default::default(), targets, op, values,
                         span: self.merge_span(awal) }));
                 }
                 // `wok "halo"` — pemanggilan tanpa kurung. Lihat
@@ -543,7 +543,7 @@ impl Parser {
         // `a, b = e`: satu nilai untuk banyak sasaran membongkar tuple (cuma untuk `=` polos).
         let bongkar = targets.len() > 1 && values.len() == 1 && matches!(op, AssignOp::Eq);
         if !bongkar { self.periksa_jumlah_sasaran(targets.len(), values.len(), awal, "=")?; }
-        Ok(Stmt::Assign(AssignStmt { targets, op, values, span: self.merge_span(awal) }))
+        Ok(Stmt::Assign(AssignStmt { bentuk_f32: Default::default(), targets, op, values, span: self.merge_span(awal) }))
     }
 
     /// Sisi kiri `=` harus sebuah TEMPAT: nama, atau `x[...]`/`x.nama` yang berakar pada nama.
@@ -1219,7 +1219,7 @@ fn turunkan_select(sel: SelectStmt) -> Stmt {
             let st = match names.first().cloned() {
                 None => Stmt::Expr(Box::new(r)),
                 Some(_) if is_decl => Stmt::ShortDecl(ShortDeclStmt { names, values: vec![r], span }),
-                Some(n) => Stmt::Assign(AssignStmt { targets: vec![Expr::Ident(n, span)], op: AssignOp::Eq,
+                Some(n) => Stmt::Assign(AssignStmt { bentuk_f32: Default::default(), targets: vec![Expr::Ident(n, span)], op: AssignOp::Eq,
                                                      values: vec![r], span }),
             };
             (st, body)

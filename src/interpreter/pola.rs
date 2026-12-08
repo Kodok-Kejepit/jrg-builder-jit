@@ -353,7 +353,11 @@ impl Interpreter {
 
             // Pola literal adalah uji `==` (satu definisi): `2` cocok dengan `2.0` seperti rentangnya dan
             // seperti VM/LLVM — dulu cuma jenis yang sama, dan literal teks mentah tidak pernah cocok.
-            Pattern::Literal { lit, .. } => Self::nilai_sama(&self.eval_lit(lit), val).unwrap_or(false),
+            Pattern::Literal { lit, .. } => match (val, crate::interpreter::konversi::lit_f32(lit)) {
+                // Aturan L: literal pecahan lawan nilai `f32` dibulatkan dari teksnya.
+                (Value::F32(x), Some(f)) => *x == f,
+                _ => Self::nilai_sama(&self.eval_lit(lit), val).unwrap_or(false),
+            },
 
             Pattern::Enum { ty, variant, inner, .. } => {
                 if let Value::Enum { type_name, variant: vn, payload } = val {

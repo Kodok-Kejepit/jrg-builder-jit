@@ -53,11 +53,26 @@ impl Compiler {
             self.chunk.emit_arg(OpCode::Const, proto);
             return Ok(());
         }
+        // N5: payload beranotasi `f32` menyempit di sini (literal dari teksnya).
+        let kunci = format!("{}::{}", enum_name, variant);
+        let ty = |i: usize| if crate::interpreter::konversi::ada_varian_f32() {
+            crate::interpreter::konversi::tipe_payload_f32(&kunci, i)
+        } else { None };
+        // Galatnya di pemanggilan konstruktor (span yang sedang berlaku), sama dengan interpreter dan LLVM.
+        let sp = self.chunk.spans.get(self.chunk.span_kini as usize).copied();
+        let f32_sungguhan = crate::interpreter::konversi::f32_sungguhan();
         if payload_exprs.len() == 1 {
-            self.compile_expr(&payload_exprs[0])?;
+            match ty(0) {
+                Some(t) if f32_sungguhan => self.kompil_bentuk(&payload_exprs[0], &t, 0, sp)?,
+                _ => self.compile_expr(&payload_exprs[0])?,
+            }
         } else {
             for (i, e) in payload_exprs.iter().enumerate() {
-                self.dgn_temp(i, |c| c.compile_expr(e))?;
+                let t = ty(i);
+                self.dgn_temp(i, |c| match &t {
+                    Some(t) if f32_sungguhan => c.kompil_bentuk(e, t, 0, sp),
+                    _ => c.compile_expr(e),
+                })?;
             }
             self.chunk.emit_arg(OpCode::BuildTuple, payload_exprs.len() as u32);
         }
@@ -130,7 +145,14 @@ impl Compiler {
             // Nilai field juga penyerahan nilai: `P { isi: a }` tidak boleh membuat
             // struct yang field-nya beralias ke `a`.
             let tumpuk = spread.is_some() as usize + i;
-            self.dgn_temp(tumpuk, |c| c.compile_value_expr(&field.value))?;
+            // N5: field beranotasi `f32` menyempit di sini (literal dari teksnya), tanpa biaya saat jalan.
+            let ty = match varian {
+                Some((sebutan, _)) if crate::interpreter::konversi::ada_varian_f32() =>
+                    crate::interpreter::konversi::tipe_field_varian_f32(sebutan, &field.name),
+                Some(_) => None,
+                None => declared_fields.iter().find(|d| d.name == field.name).map(|d| d.ty.clone()),
+            };
+            self.dgn_temp(tumpuk, |c| c.compile_value_dgn_bentuk(&field.value, ty.as_ref()))?;
         }
         // Default sesudah field yang ditulis, sama dengan dua mesin lain.
         let mut default_count = 0usize;
@@ -142,7 +164,11 @@ impl Compiler {
                 if let Some(default) = &declared.default {
                     kunci.push(declared.name.as_str().into());
                     let tumpuk = fields.len() + default_count;
-                    self.dgn_temp(tumpuk, |c| c.compile_expr(default))?;
+                    let ty = declared.ty.clone();
+                    self.dgn_temp(tumpuk, |c| match crate::interpreter::konversi::memuat_f32(&ty) {
+                        true => c.compile_value_dgn_bentuk(default, Some(&ty)),
+                        false => c.compile_expr(default),
+                    })?;
                     default_count += 1;
                 }
             }
@@ -428,6 +454,7 @@ impl Compiler {
                         for (i, a) in args.iter().enumerate() {
                             self.dgn_temp(1 + i, |c| c.compile_value_expr(a))?;
                         }
+                        self.argumen_f32(args);
                         let pos = self.chunk.emit_arg(OpCode::Call, argc);
                         self.catat_bila_salah_jumlah(func, args.len(), pos);
                     }
@@ -439,6 +466,7 @@ impl Compiler {
                     for (i, a) in args.iter().enumerate() {
                         self.dgn_temp(1 + i, |c| c.compile_value_expr(a))?;
                     }
+                    self.argumen_f32(args);
                     let pos = self.chunk.emit_arg(OpCode::Call, argc);
                     self.catat_bila_salah_jumlah(func, args.len(), pos);
                 }
@@ -544,7 +572,7 @@ impl Compiler {
             }
 
             // Closure { params, body, span, ..
-            Expr::Closure { params, body, is_move, .. } => {
+            Expr::Closure { params, body, is_move, ret, .. } => {
                 let pnames: Vec<String> = params.iter().map(param_name).collect();
                 let ups = self.rencana_tangkapan(&pnames, body);
                 for u in &ups {
@@ -567,7 +595,12 @@ impl Compiler {
                 // (parameter + `let` di dalam, jadi bayangan tetap menang),
                 // baru daftar tangkapan ini, baru global.
                 c.upvals = ups.clone();
-                c.compile_expr(body)?;
+                // N3/N4 closure beranotasi `f32` (`JRG_F32=1`), sama dengan fungsi bernama (`isi_badan_fn`).
+                if crate::interpreter::konversi::f32_sungguhan() {
+                    c.prolog_f32(params);
+                    c.ret_f32 = ret.clone().filter(crate::interpreter::konversi::memuat_f32);
+                }
+                if c.ret_f32.is_some() { c.compile_kembali_bentuk(body)?; } else { c.compile_expr(body)?; }
                 c.chunk.emit(OpCode::Return);
 
                 let srcs: Vec<UpvalSrc> = ups.iter().map(|u| u.src).collect();
@@ -1276,6 +1309,17 @@ impl Compiler {
     }
 
     pub(crate) fn compile_assignment(&mut self, assignment: &crate::parser::AssignStmt) -> CR<()> {
+        // `sempit_tugas` milik penugasan yang sedang dikompilasi saja: penugasan bersarang (di index sasaran) tidak
+        // mewarisinya.
+        let luar = self.sempit_tugas.take();
+        let hasil = self.compile_assignment_isi(assignment);
+        self.sempit_tugas = luar;
+        hasil
+    }
+
+    fn compile_assignment_isi(&mut self, assignment: &crate::parser::AssignStmt) -> CR<()> {
+        // N2 rencana pecahan: sasaran beranotasi `f32` (ditandai pengurai di bawah `JRG_F32=1`).
+        if let Some(t) = assignment.bentuk_f32.get() { return self.compile_tugas_f32(assignment, t); }
         // Jalur ke dalam `var x: T` yang belum diisi: lewat jalur umum, yang memeriksanya sesudah sisi kanan.
         let akar_belum = assignment.targets.iter().any(|t| {
             let mut akar = t;
@@ -1441,7 +1485,7 @@ impl Compiler {
                 }
                 if matches!(op, AssignOp::Eq) {
                     self.chunk.emit_arg(OpCode::LoadLocal, rhs_slot as u32);
-                } else if let (AssignOp::PlusEq, Some((coba, simpan, idx))) = (op, self.sasaran_sel(name)) {
+                } else if let (AssignOp::PlusEq, Some((coba, simpan, idx)), None) = (op, self.sasaran_sel(name), self.sempit_tugas) {
                     // `A += x` atas tangkapan atau `var` modul: sambung di tempat kalau bisa.
                     self.compile_expr(target)?;
                     self.chunk.emit_arg(OpCode::LoadLocal, rhs_slot as u32);
@@ -1561,6 +1605,35 @@ impl Compiler {
             AssignOp::ShrEq => OpCode::Shr,
         };
         self.chunk.emit(opcode);
+        // N2: hasil operator gabungan atas tempat `f32` disempitkan sebelum ditulis; galatnya di pernyataannya (LLVM).
+        if let Some((b, sp)) = self.sempit_tugas {
+            let lama = self.chunk.masuk_span(sp);
+            self.chunk.emit_arg(OpCode::Sempit, b);
+            self.chunk.pulih_span(lama);
+        }
+        Ok(())
+    }
+
+    /// N2 (VM): `x = e` / `x op= e` atas tempat beranotasi `t` — sama dengan `exec_assign_f32` interpreter.
+    fn compile_tugas_f32(&mut self, a: &crate::parser::AssignStmt, t: &crate::parser::TypeExpr) -> CR<()> {
+        use crate::interpreter::konversi as k;
+        let (tgt, e) = (&a.targets[0], &a.values[0]);
+        self.begin_scope();
+        if matches!(a.op, AssignOp::Eq) {
+            self.kompil_bentuk(e, t, 0, Some(a.span))?;
+        } else if let (true, Some(f)) = (k::anotasi_f32(t), k::literal_f32(e)) {
+            let ci = self.chunk.add_constant(VmValue::F32(f));
+            self.chunk.emit_arg(OpCode::Const, ci);
+        } else {
+            self.compile_value_expr(e)?;
+        }
+        let slot = self.slot_berikutnya();
+        self.define_local("__assign_rhs_0__");
+        if !matches!(a.op, AssignOp::Eq) { self.sempit_tugas = Some((self.chunk.add_bentuk_f32(t), a.span)); }
+        let hasil = self.compile_assign_target(tgt, &a.op, slot);
+        self.sempit_tugas = None;
+        hasil?;
+        self.end_scope();
         Ok(())
     }
 

@@ -53,10 +53,12 @@ impl Interpreter {
             Stmt::Var(s)        => self.exec_var(s, env),
             Stmt::Const(cd)     => {
                 let v = self.eval_expr(&cd.value, env)?;
-                let v = if cd.ty.is_some() { crate::interpreter::konversi::sempit_bila(&cd.value, v, cd.ty.as_ref()) } else { v };
+                let v = if cd.ty.is_some() { crate::interpreter::konversi::sempit_bila(&cd.value, v, cd.ty.as_ref()).map_err(|m| { let mut g = RuntimeError::new(m); g.span = Some(cd.value.span()); Signal::RuntimeError(g) })? } else { v };
                 env.define(&cd.name, v);
                 Ok(Value::Unit)
             }
+            // N2 rencana pecahan: penugasan yang ditandai pengurai lewat jalur dingin sendiri.
+            Stmt::Assign(s) if crate::interpreter::konversi::ada_tugas_f32() => self.exec_assign_dgn_f32(s, env),
             Stmt::Assign(s)     => self.exec_assign(s, env),
             Stmt::ShortDecl(s)  => self.exec_short_decl(s, env),
             Stmt::If(s)         => self.exec_if(s, env),
@@ -104,7 +106,7 @@ impl Interpreter {
     pub(crate) fn exec_let(&mut self, s: &LetStmt, env: &mut Env) -> EvalResult {
         let v = self.eval_expr(&s.init, env)?;
         // N1 (rencana pecahan): penjaga murah DI SINI — `let` tanpa anotasi tidak memindah nilainya ke mana pun.
-        let v = if s.ty.is_some() { crate::interpreter::konversi::sempit_bila(&s.init, v, s.ty.as_ref()) } else { v };
+        let v = if s.ty.is_some() { crate::interpreter::konversi::sempit_bila(&s.init, v, s.ty.as_ref()).map_err(|m| { let mut g = RuntimeError::new(m); g.span = Some(s.init.span()); Signal::RuntimeError(g) })? } else { v };
         self.ikat_let(s, v, env)
     }
 
@@ -112,7 +114,7 @@ impl Interpreter {
     pub(crate) fn exec_let_pindah(&mut self, s: &LetStmt, a: &str, env: &mut Env) -> EvalResult {
         match self.pop_milik(a, &s.init, env)? {
             Some(v) => {
-                let v = if s.ty.is_some() { crate::interpreter::konversi::sempit_bila(&s.init, v, s.ty.as_ref()) } else { v };
+                let v = if s.ty.is_some() { crate::interpreter::konversi::sempit_bila(&s.init, v, s.ty.as_ref()).map_err(|m| { let mut g = RuntimeError::new(m); g.span = Some(s.init.span()); Signal::RuntimeError(g) })? } else { v };
                 self.ikat_let(s, v, env)
             }
             None => self.exec_let(s, env),
@@ -165,7 +167,7 @@ impl Interpreter {
                 else if let Some(t) = &s.ty { crate::interpreter::nilai_belum_diisi(&crate::parser::nama_tipe(t)) }
                 else { Value::Nil };
         let v = match (&s.init, &s.ty) {
-            (Some(init), Some(_)) => crate::interpreter::konversi::sempit_bila(init, v, s.ty.as_ref()),
+            (Some(init), Some(_)) => crate::interpreter::konversi::sempit_bila(init, v, s.ty.as_ref()).map_err(|m| { let mut g = RuntimeError::new(m); g.span = Some(init.span()); Signal::RuntimeError(g) })?,
             _ => v,
         };
         env.define(&s.name, v);

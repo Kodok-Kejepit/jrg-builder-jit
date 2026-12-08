@@ -440,6 +440,9 @@ pub struct AssignStmt {
     pub op:      AssignOp,
     pub values:  Vec<Expr>,
     pub span:    Span,
+    /// N2 rencana pecahan: anotasi `f32` tempat sasaran tunggal ini (dari deklarasinya, diisi pemeriksa lingkup
+    /// pengurai di bawah `JRG_F32=1`); kosong = penugasan biasa.
+    pub bentuk_f32: std::sync::OnceLock<TypeExpr>,
 }
 
 #[derive(Debug, Clone)]

@@ -130,8 +130,7 @@ impl Compiler {
                 if rs.values.is_empty() {
                     self.chunk.emit(OpCode::ReturnNil);
                 } else if rs.values.len() == 1 {
-                    let ret = self.ret_f32.clone();
-                    self.compile_value_dgn_bentuk(&rs.values[0], ret.as_ref())?;
+                    self.compile_kembali_bentuk(&rs.values[0])?;
                     self.chunk.emit(OpCode::Return);
                 } else {
                     // Tiap nilai menumpuk di stack sampai `BuildTuple`,

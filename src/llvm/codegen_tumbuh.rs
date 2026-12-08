@@ -57,7 +57,7 @@ impl Codegen {
         let [Expr::Ident(m, _), k, v] = args.as_slice() else { return None };
         if m != n { return None; }
         let sasaran = Expr::Index { obj: Box::new(args[0].clone()), idx: Box::new(k.clone()), span: *span };
-        Some(AssignStmt { targets: vec![sasaran], op: AssignOp::Eq, values: vec![v.clone()], span: a.span })
+        Some(AssignStmt { bentuk_f32: Default::default(), targets: vec![sasaran], op: AssignOp::Eq, values: vec![v.clone()], span: a.span })
     }
 
     /// Kerjakan penugasan ini sebagai pertumbuhan di tempat kalau bentuknya cocok. `false`
@@ -397,7 +397,7 @@ impl Codegen {
         let pertama_milik = std::mem::take(&mut self.hasil_pindah_milik);
         for (i, nama) in sementara {
             self.lit_milik = i == 0 && pertama_milik;
-            let satu = AssignStmt {
+            let satu = AssignStmt { bentuk_f32: Default::default(),
                 targets: vec![a.targets[i].clone()], op: AssignOp::Eq,
                 values: vec![Expr::Ident(nama, nilai.span())], span: a.span,
             };

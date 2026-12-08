@@ -105,6 +105,11 @@ impl Interpreter {
                     return runtime_err!("{}", crate::interpreter::pesan_konstruktor_argumen(
                         &type_name, &variant, arity, args.len()));
                 }
+                // N5: payload beranotasi `f32` menyempit.
+                let args = if crate::interpreter::konversi::ada_varian_f32() {
+                    crate::interpreter::konversi::sempit_payload(&type_name, &variant, args)
+                        .map_err(|m| Signal::RuntimeError(RuntimeError::new(m)))?
+                } else { args };
                 let payload = match args.len() {
                     0 => None,
                     1 => Some(Box::new(args.into_iter().next().unwrap())),
@@ -237,7 +242,11 @@ impl Interpreter {
         }
 
         // N3: parameter beranotasi `f32` menyempit sesudah semuanya terikat — satu cabang per panggilan.
-        if let (Some(b), None) = (bentuk, &bind_err) { crate::interpreter::konversi::sempit_param(b, &func.params, &mut ce); }
+        if let (Some(b), None) = (bentuk, &bind_err) {
+            if let Err(m) = crate::interpreter::konversi::sempit_param(b, &func.params, &mut ce) {
+                bind_err = Some(Signal::RuntimeError(RuntimeError::new(m)));
+            }
+        }
         // Frame `defer` dibuka SETELAH parameter terikat (sebuah default parameter
         // tidak bisa memuat `defer`) dan ditutup di jalur keluar yang sama untuk …
         self.defer_frames.push(Vec::new());
@@ -278,6 +287,39 @@ impl Interpreter {
         ruang: Option<std::sync::Arc<String>>,
         args: Vec<Value>,
     ) -> EvalResult {
+        // Dua salinan seperti `call_jrg`: kode N3/N4 closure `f32` tidak ikut membesarkan salinan biasa.
+        if crate::interpreter::konversi::ada_closure_f32() {
+            self.call_closure_f32(params, body, captures, globals, ruang, args)
+        } else {
+            self.call_closure_isi::<false>(params, body, captures, globals, ruang, args)
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn call_closure_f32(
+        &mut self,
+        params: std::sync::Arc<Vec<String>>,
+        body: std::sync::Arc<Expr>,
+        captures: Vec<(String, std::sync::Arc<std::sync::Mutex<Value>>)>,
+        globals: crate::interpreter::Globals,
+        ruang: Option<std::sync::Arc<String>>,
+        args: Vec<Value>,
+    ) -> EvalResult {
+        self.call_closure_isi::<true>(params, body, captures, globals, ruang, args)
+    }
+
+    #[inline(always)]
+    fn call_closure_isi<const F32: bool>(
+        &mut self,
+        params: std::sync::Arc<Vec<String>>,
+        body: std::sync::Arc<Expr>,
+        captures: Vec<(String, std::sync::Arc<std::sync::Mutex<Value>>)>,
+        globals: crate::interpreter::Globals,
+        ruang: Option<std::sync::Arc<String>>,
+        args: Vec<Value>,
+    ) -> EvalResult {
+        let bentuk = if F32 { crate::interpreter::konversi::bentuk_closure_f32(&body) } else { None };
         if params.len() != args.len() {
             // Diperiksa SEBELUM `enter`, jadi jalur gagal ini tidak pernah
             // meninggalkan frame yang tidak pernah ditutup.
@@ -308,11 +350,22 @@ impl Interpreter {
         // membayangi tangkapannya.
         cap.push_scope();
         for (name, val) in params.iter().zip(args) { cap.define(name, val); }
+        // N3 closure beranotasi `f32`.
+        let sempit = match &bentuk {
+            Some(b) => crate::interpreter::konversi::sempit_param(b, &params, &mut cap)
+                .map_err(|m| Signal::RuntimeError(RuntimeError::new(m))),
+            None => Ok(()),
+        };
         // `defer` di dalam badan closure ikut aturan yang sama dengan
         // fungsi biasa: dijalankan waktu closure-nya selesai.
         self.defer_frames.push(Vec::new());
-        let r = self.eval_expr(&body, &mut cap);
-        let r = self.run_defers(r);
+        let r = match sempit { Ok(()) => self.eval_expr(&body, &mut cap), Err(e) => Err(e) };
+        let mut r = self.run_defers(r);
+        // N4: `return` di badan closure dibuka dulu supaya nilainya ikut disempitkan.
+        if let Some(b) = &bentuk {
+            if let Err(Signal::Return(v)) = r { r = Ok(v); }
+            crate::interpreter::konversi::sempit_kembali(b, &mut r);
+        }
         cap.pop_scope();
         cap.pop_scope();
         // Dipasangkan dengan `enter` di atas, di jalur keluar yang SAMA untuk sukses

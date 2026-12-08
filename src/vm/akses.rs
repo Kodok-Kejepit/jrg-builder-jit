@@ -341,6 +341,14 @@ impl Vm {
                             }
                         }
                     }
+                    // N5: field beranotasi `f32` menyempit saat ditulis.
+                    if crate::interpreter::konversi::ada_struct_f32() {
+                        if let Some(t) = crate::interpreter::konversi::tipe_field_struct_f32(tipe, name) {
+                            let v = crate::vm::value::sempitkan_vm(val, &t).map_err(|g| VmError::at(g, sp))?;
+                            m.sisip(name.to_string(), v);
+                            return Ok(());
+                        }
+                    }
                 }
                 m.sisip(name.to_string(), val);
                 Ok(())

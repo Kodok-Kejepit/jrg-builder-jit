@@ -607,7 +607,7 @@ impl Codegen {
                             let v = self.load_place(&slot, ety);
                             let s = self.alloca_local("__select_terima__", ety.clone());
                             self.emit(format!("store {} {}, ptr {}", ety.llvm_ty(), v.text, s));
-                            let tugas = crate::parser::AssignStmt {
+                            let tugas = crate::parser::AssignStmt { bentuk_f32: Default::default(),
                                 targets: vec![crate::parser::Expr::Ident(n.clone(), *span)],
                                 op: crate::parser::AssignOp::Eq,
                                 values: vec![crate::parser::Expr::Ident("__select_terima__".into(), *span)],

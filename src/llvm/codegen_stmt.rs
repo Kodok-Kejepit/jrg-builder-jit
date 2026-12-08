@@ -483,7 +483,7 @@ impl Codegen {
                 let baca = Expr::Index { obj: obj.clone(), idx: idx.clone(), span: *span };
                 let baru = Expr::biner(super::codegen::compound_to_binop(&a.op), Box::new(baca),
                     Box::new(nilai.clone()), a.span);
-                return self.codegen_assign(&AssignStmt { targets: a.targets.clone(), op: AssignOp::Eq,
+                return self.codegen_assign(&AssignStmt { bentuk_f32: Default::default(), targets: a.targets.clone(), op: AssignOp::Eq,
                     values: vec![baru], span: a.span });
             }
         }

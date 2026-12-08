@@ -206,6 +206,14 @@ pub(crate) struct PilihVm {
 }
 
 impl Vm {
+    /// Span instruksi `Call` di bingkai pemanggil (bingkai kedua dari atas), kalau ada.
+    pub(crate) fn span_situs_panggil(&self) -> Option<crate::lexer::Span> {
+        let n = self.frames.len();
+        let fr = self.frames.get(n.checked_sub(2)?)?;
+        let ix = fr.func.chunk.code.get(fr.ip.checked_sub(1)?)?.span;
+        if ix == 0 { None } else { fr.func.chunk.spans.get(ix as usize).copied() }
+    }
+
     /// Tarik tawaran `select` dari semua kanalnya (lengan berhasil, galat, atau `default`).
     pub(crate) fn pilih_selesai(&mut self) {
         if let Some(p) = self.pilih.take() { for c in &p.kanal { c.tarik_tawaran(&p.t); } }

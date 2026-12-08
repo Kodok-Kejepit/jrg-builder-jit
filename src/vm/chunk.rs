@@ -12,6 +12,10 @@ use super::value::VmValue;
 pub struct Chunk {
     /// Anotasi yang memuat `f32` untuk opcode `Sempit` (titik N rencana pecahan; kosong tanpa `JRG_F32=1`).
     pub bentuk_f32: Vec<crate::parser::TypeExpr>,
+    /// Parameter beranotasi `f32` fungsi ini (N3; kosong tanpa `JRG_F32=1`).
+    pub param_f32: Vec<u8>,
+    /// Tabel `ArgumenF32`: (jumlah argumen, [(posisi, konstanta `f32`)]).
+    pub arg_f32: Vec<(u32, Vec<(u8, u32)>)>,
     /// Nama fungsi (untuk error + disassembly)
     pub name: String,
     /// Jumlah parameter
@@ -63,6 +67,8 @@ impl Chunk {
     pub fn new(name: impl Into<String>, arity: u8) -> Self {
         Chunk {
             bentuk_f32:  Vec::new(),
+            param_f32:   Vec::new(),
+            arg_f32:     Vec::new(),
             tipe_self:   None,
             saran_lokal: Vec::new(),
             nama_panggil: Vec::new(),

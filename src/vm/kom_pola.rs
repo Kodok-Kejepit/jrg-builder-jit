@@ -620,6 +620,11 @@ impl Compiler {
             Pattern::Literal { lit, .. } => {
                 self.emit_pattern_source(source);
                 self.compile_pattern_lit(lit)?;
+                // Aturan L (`JRG_F32=1`): literal pecahan jadi `f32` dari teksnya kalau nilai yang dicocokkan `f32`.
+                if let (true, Some(f)) = (crate::interpreter::konversi::f32_sungguhan(), crate::interpreter::konversi::lit_f32(lit)) {
+                    let ci = self.chunk.add_constant(VmValue::F32(f));
+                    self.chunk.emit_arg(OpCode::LiteralF32, ci);
+                }
                 self.chunk.emit(OpCode::Eq);
                 failures.push(self.chunk.emit_jump(OpCode::JumpFalse));
                 Ok(())

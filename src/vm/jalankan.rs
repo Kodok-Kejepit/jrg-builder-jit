@@ -1447,9 +1447,31 @@ impl Vm {
                 OpCode::Halt => return Ok(()),
                 // Aturan L pecahan (`JRG_F32=1`): literal operand biner jadi `f32` kalau pasangannya `f32` saat jalan.
                 OpCode::Sempit => {
-                    let t = self.frames.last().unwrap().chunk().bentuk_f32[arg as usize].clone();
+                    let t = self.frames.last().unwrap().chunk().bentuk_f32[(arg & 0x7fff_ffff) as usize].clone();
                     let v = self.pop(sp)?;
-                    self.push(crate::vm::value::sempitkan_vm(v, &t));
+                    match crate::vm::value::sempitkan_vm(v, &t) {
+                        Ok(v) => self.push(v),
+                        // Bit 31: parameter/kembalian — dilaporkan di situs panggilan pemanggil, seperti interpreter dan LLVM.
+                        Err(m) => {
+                            let di = if arg & (1 << 31) != 0 { self.span_situs_panggil().or(sp) } else { sp };
+                            return Err(VmError::at(m, di));
+                        }
+                    }
+                }
+                OpCode::ArgumenF32 => {
+                    let (argc, lit) = self.frames.last().unwrap().chunk().arg_f32[arg as usize].clone();
+                    let n = self.stack.len();
+                    let dasar = n - argc as usize;
+                    let param: Option<Vec<u8>> = match &self.stack[dasar - 1] {
+                        VmValue::Function(f) => Some(f.chunk.param_f32.clone()),
+                        VmValue::Closure(c) => Some(c.func.chunk.param_f32.clone()),
+                        _ => None,
+                    };
+                    if let Some(p) = param {
+                        for (i, ci) in lit {
+                            if p.contains(&i) { self.stack[dasar + i as usize] = self.const_at(ci)?; }
+                        }
+                    }
                 }
                 OpCode::LiteralF32 => {
                     let n = self.stack.len();
