@@ -221,6 +221,21 @@ pub fn main() {
     wok(e)
 }
 "#),
+    // Operator gabungan atas pecahan dengan bulat: `c *= 2` berarti `c = c * 2` — bulatnya naik jadi pecahan. Dulu LLVM
+    // menolak ("tidak bisa `*` antara `float` dan `int`"), ditemukan Bayu lewat `f32`.
+    ("operator gabungan pecahan lawan bulat", r#"package main
+pub fn main() {
+    var c: float = 1.5
+    c *= 2
+    var n = 3
+    c += n
+    var x = 0.5
+    x -= 1
+    var i = 7
+    i += 2
+    wok(c, x, i, typeof(c))
+}
+"#),
     // Runtime ringan R2: `reverse`, `upper`/`lower` ASCII dan `replace` satu bita di IR — UTF-8 2–4 bita, emoji, tepi
     // ASCII sekitar huruf, jatuh ke tabel Unicode runtime (`straße`), pengganti kosong dan multi-bita.
     ("teks R2: reverse, upper/lower, replace satu bita", r#"package main

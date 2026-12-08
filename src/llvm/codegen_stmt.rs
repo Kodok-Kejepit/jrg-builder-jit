@@ -600,7 +600,9 @@ impl Codegen {
                 // Operator milik pemakai didahulukan, urutan yang sama dengan `a + b`.
                 let hasil = match self.operator_pengguna_biner(&op, &cur, &rhs, a.span)? {
                     Some(h) => h,
-                    None => self.gabung_nilai(&op, cur, rhs, a.span)?,
+                    // Bulat lawan pecahan naik jadi pecahan seperti `a = a op b` (`c *= 2` atas `float`/`f32`; dulu
+                    // ditolak "tidak bisa `*` antara `float` dan `int`").
+                    None => { let (cur, rhs) = self.naikkan_campuran(cur, rhs); self.gabung_nilai(&op, cur, rhs, a.span)? }
                 };
                 // Dikoersi ke tipe target, sama seperti cabang `=` di atas.
                 self.coerce(&hasil, &ty)
