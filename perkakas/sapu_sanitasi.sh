@@ -75,6 +75,19 @@ done
 for f in "$akar"/stdlib/uji/*.jrg; do periksa "$f" --uji; done
 echo "  selesai, $gagal gagal"
 
+# Arena diracun (`JRG_ARENA_RACUN=1`), alokasi sebaris IR (`@jrg.alok`) hidup lalu mati: dua jalur alokasi tetap disapu.
+for sebaris in hidup mati; do
+  echo "== $mode: arena diracun, alokasi sebaris $sebaris"
+  export JRG_ARENA_RACUN=1
+  if [ $sebaris = mati ]; then export JRGC_TANPA_ALOK_SEBARIS=1; fi
+  for f in "$akar"/tests/conformance/*.jrg "$akar"/examples_llvm/*.jrg; do
+    grep -q 'time::' "$f" && continue
+    periksa "$f"
+  done
+  unset JRG_ARENA_RACUN JRGC_TANPA_ALOK_SEBARIS
+  echo "  selesai, $gagal gagal"
+done
+
 if [ "$suite" = --suite ]; then
   # Biner tes LLVM yang sama dengan suite, tiap program lewat pembungkus. Di bawah ASan dua tes dilewati karena
   # memakai batas ruang alamat (`ulimit -v`, `JRGC_BATAS_MEMORI`), yang bentrok dengan shadow ASan.
