@@ -2114,7 +2114,7 @@ pub fn main() {
         let mut cmd = Command::new(jrgc());
         cmd.arg(&file);
         if vm { cmd.arg("--vm"); }
-        if nyala { cmd.env("JRG_F32", "1"); } else { cmd.env_remove("JRG_F32"); }
+        if nyala { cmd.env("JRG_F32", "1"); } else { cmd.env("JRG_F32", "0"); }
         let out = jalankan_berbatas(cmd);
         let _ = std::fs::remove_dir_all(&dir);
         String::from_utf8_lossy(&out.stdout).trim().to_string()
