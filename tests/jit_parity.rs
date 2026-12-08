@@ -5585,3 +5585,34 @@ fn bulat_lawan_pecahan_tepat_di_kode_native() {
     }
     sama_dengan_interpreter(BANDING_BULAT_PECAHAN);
 }
+
+/// Aturan L dan titik N `f32` di bawah `--jit`: `Sempit`/`LiteralF32` atas skalar native tanpa kerja cuma kalau
+/// tempatnya BUKAN `f32` — parameter, kembalian dan `let` beranotasi `f32` tetap menyempit, sama dengan `--vm`.
+const F32_SEMPIT: &str = r#"
+package main
+fn setengah(x: f32) -> f32 { x / 2.0 }
+fn lebar(x: float) -> float { x * 0.1 }
+pub fn main() {
+    var a = 0.0
+    var b = 0.0
+    for i in 0..400 {
+        a = a + setengah(i as float + 0.1)
+        b = b + lebar(i)
+        let c: f32 = i as float * 0.1
+        if (i == 399) { wok(c, typeof(c), setengah(3), typeof(setengah(1.0))) }
+    }
+    wok(a, b, typeof(a))
+}
+"#;
+
+#[test]
+fn f32_tetap_menyempit_di_jit() {
+    let v = jalankan(F32_SEMPIT, &["--vm"], &[]);
+    assert!(v.sukses && v.stdout.contains("f32"), "{}", v.stdout);
+    for env in [&[STRES][..], &[STRES, ACAK][..], &[][..]] {
+        let j = jalankan(F32_SEMPIT, &["--jit"], env);
+        assert_eq!((v.sukses, &v.stdout, &v.stderr), (j.sukses, &j.stdout, &j.stderr), "{env:?}");
+    }
+    let j = jalankan(F32_SEMPIT, &["--jit"], &[STRES, ("JRG_JIT_STRES", "1"), ("JRG_JIT_LOG", "ringkas")]);
+    assert!(j.stderr.contains("lebar"), "{}", j.stderr);
+}

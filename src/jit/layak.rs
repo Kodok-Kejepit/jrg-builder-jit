@@ -1358,6 +1358,9 @@ fn efek_langkah(f: &VmFunction, ip: usize, s: &[Jenis]) -> Option<(usize, usize,
         OpCode::Call if a < t && (s[t - a - 1].di_vm() || s[t - a - 1].tetap()) => (a + 1, 1, None),
         OpCode::GetMethod if ada_vm(1) => (1, 1, None),
         OpCode::PeriksaArgMetode => { let n = (a >> 24) + 2; (n, n, None) }
+        OpCode::Sempit => (1, 1, None),
+        OpCode::LiteralF32 => (2, 2, None),
+        OpCode::ArgumenF32 => { let n = f.chunk.arg_f32.get(a)?.0 as usize + 1; (n, n, None) }
         OpCode::LoadArgc | OpCode::LokalPolos | OpCode::LoadUpval | OpCode::PinjamUpval | OpCode::PinjamGlobal
         | OpCode::MakeClosure => (0, 1, None),
         // Yang cuma mengintip puncak (`peek`) menggantinya dengan salinan milik VM.
@@ -1456,6 +1459,19 @@ fn langkah_asli(
         OpCode::PeriksaArgMetode => {
             let n = (a >> 24) + 2;
             if s.len() < n || !matches!(s[s.len() - n], Fungsi(_)) { return None; }
+        }
+        // Aturan L `f32`: nilai native tidak pernah `f32`, jadi literalnya tetap pecahan — tanpa kerja.
+        OpCode::LiteralF32 => {
+            let t = s.len();
+            if t < 2 { return None; }
+            let lawan = s[if a & (1 << 31) != 0 { t - 1 } else { t - 2 }];
+            if !(skalar(lawan) || lawan == Rune) { return None; }
+        }
+        // Skalar native di tempat yang bukan `f32` (`float`, `[]float`, …): `sempitkan_vm` tidak mengubahnya — tanpa kerja.
+        OpCode::Sempit => {
+            let j = *s.last()?;
+            let t = f.chunk.bentuk_f32.get(a & 0x7fff_ffff)?;
+            if !(skalar(j) || j == Rune) || crate::interpreter::konversi::anotasi_f32(t) { return None; }
         }
         OpCode::True | OpCode::False => s.push(Bool),
         OpCode::Nil => s.push(Kosong),

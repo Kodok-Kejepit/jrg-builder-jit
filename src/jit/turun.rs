@@ -2300,7 +2300,7 @@ pub fn turunkan(
                 b.def_var(v128[t - 1], x2);
             }
             OpCode::SlideDown => salin_pos(&mut b, &var, &v128, t - 1, t - a - 1),
-            OpCode::Pop | OpCode::LoadGlobal | OpCode::PeriksaArgMetode => {}
+            OpCode::Pop | OpCode::LoadGlobal | OpCode::PeriksaArgMetode | OpCode::LiteralF32 | OpCode::Sempit => {}
             OpCode::StoreLocal | OpCode::SimpanBuang => salin_pos(&mut b, &var, &v128, t - 1, a),
             OpCode::Jump => {
                 let ke = tepi(&mut b, r, &blok, ip, a, &mut tunda);

@@ -32,7 +32,7 @@ fn opcode_dicakup(op: OpCode) -> bool {
         | Shl | Shr | Neg | Not | KeBool | Dup | Swap | SlideDown | Pop | StoreLocal | SimpanBuang
         | Jump | JumpFalse | JumpTrue | JumpFalseKeep | JumpTrueKeep
         | MakeIterRentang | IterAda | IterMaju | IterVar | Return | Call | LoadGlobal | IndeksLokal | GetIndex | TulisIndexLokal
-        | TumbuhIndexLokal | PeriksaArgMetode)
+        | TumbuhIndexLokal | PeriksaArgMetode | LiteralF32 | Sempit)
 }
 
 struct Pembangun<'a> {
@@ -1202,7 +1202,7 @@ impl Pembangun<'_> {
             // `a[i] = a[i] + x` atas angka native (`layak`): indeksnya cuma dibuang, lanjut ke `Add` biasa.
             OpCode::TumbuhIndexLokal => { isi.pop(); }
             // Method pemakai yang sudah diketahui (`Cara::Metode`): tidak ada yang diperiksa.
-            OpCode::PeriksaArgMetode => {}
+            OpCode::PeriksaArgMetode | OpCode::LiteralF32 | OpCode::Sempit => {}
             OpCode::Dup => { let v = *isi.last().ok_or("stack kosong")?; isi.push(v); }
             OpCode::Swap => isi.swap(t - 2, t - 1),
             OpCode::SlideDown => { let v = isi[t - 1]; isi[t - a - 1] = v; isi.truncate(t - a); }
