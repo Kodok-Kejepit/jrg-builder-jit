@@ -71,6 +71,13 @@ impl Codegen {
         self.lookup_local(n).map(|(_, t)| t).or_else(|| self.var_global.get(&self.k(n)).map(|(_, t)| t.clone()))
     }
 
+    /// R-arena: panggilan `jrg_alloc` dari IR lewat jalur cepat `@jrg.alok`? Cuma di sasaran berpenunjuk 8 bita, seperti
+    /// pemulihan putaran (`JRGC_TANPA_ALOK_SEBARIS` mematikannya untuk mengukur).
+    pub(crate) fn alok_sebaris(&self) -> bool {
+        self.declared_externs.contains("jrg_alloc") && !self.options.ptr32 && self.types.lebar_ptr == 8
+            && std::env::var_os("JRGC_TANPA_ALOK_SEBARIS").is_none()
+    }
+
     /// Apakah badan loop ini boleh dipulihkan tiap putaran? Tulisan ke nama luar cuma skalar, panggilan cuma bawaan
     /// murni atau fungsi milik program yang lolos aturan yang sama, tanpa closure/goroutine/channel/`defer`.
     pub(crate) fn badan_bisa_dipulihkan(&mut self, b: &Block) -> bool {
@@ -991,3 +998,42 @@ impl Codegen {
         format!("{} ]\n{}lain:\n  %p = load ptr, ptr %s\n  call void @jrg_evak_cek(ptr %p)\n  ret void\n}}\n", kepala, badan)
     }
 }
+
+/// R-arena: jalur cepat alokasi arena di IR, cerminan `BumpAllocator::alloc` (`runtime/src/lib.rs`) — `jrg_blok_malloc`
+/// nol, `mulai = kursor` dijajarkan, muat sampai `ujung`: kursor maju dan `terakhir = mulai`. Selain itu (ukuran ≤ 0,
+/// chunk penuh, blok `malloc`, arena belum ada) lewat `jrg_alloc`. `jrg_arena` dibaca tiap panggilan (evakuasi menukarnya).
+pub(crate) const DEFINISI_ALOK: &str = "
+define internal ptr @jrg.alok(i64 %n, i64 %a) alwaysinline nounwind {
+masuk:
+  %blok = load i32, ptr @jrg_blok_malloc
+  %pos = icmp sgt i64 %n, 0
+  %apos = icmp sgt i64 %a, 0
+  %bebas = icmp eq i32 %blok, 0
+  %b1 = and i1 %pos, %apos
+  %boleh = and i1 %b1, %bebas
+  br i1 %boleh, label %coba, label %lambat, !prof !1
+coba:
+  %k = load i64, ptr @jrg_arena
+  %pu = getelementptr [4 x i64], ptr @jrg_arena, i64 0, i64 1
+  %u = load i64, ptr %pu
+  %a1 = add i64 %a, -1
+  %ka = add i64 %k, %a1
+  %na = xor i64 %a1, -1
+  %m = and i64 %ka, %na
+  %sisa = sub i64 %u, %m
+  %didalam = icmp ule i64 %m, %u
+  %cukup = icmp ule i64 %n, %sisa
+  %ok = and i1 %didalam, %cukup
+  br i1 %ok, label %cepat, label %lambat, !prof !1
+cepat:
+  %akhir = add i64 %m, %n
+  store i64 %akhir, ptr @jrg_arena
+  %pt = getelementptr [4 x i64], ptr @jrg_arena, i64 0, i64 2
+  store i64 %m, ptr %pt
+  %p = inttoptr i64 %m to ptr
+  ret ptr %p
+lambat:
+  %q = call ptr @jrg_alloc(i64 %n, i64 %a)
+  ret ptr %q
+}
+";

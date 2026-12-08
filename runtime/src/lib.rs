@@ -64,6 +64,11 @@ struct Arena {
     chunk: usize,
 }
 
+// IR membaca `jrg_arena` sebagai `[4 x i64]` (`codegen_arena`: pemulihan putaran, `@jrg.alok`): urutan field dikunci saat build.
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::offset_of!(Arena, kursor) == 0 && core::mem::offset_of!(Arena, ujung) == 8
+    && core::mem::offset_of!(Arena, terakhir) == 16 && core::mem::offset_of!(Arena, chunk) == 24);
+
 #[export_name = "jrg_arena"]
 static mut ARENA: Arena = Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 };
 
@@ -492,7 +497,8 @@ pub unsafe extern "C" fn jrg_arena_perpanjang(ptr: *const u8, len: i64, tambahan
 
 /// "Dua arena" (arena-rancangan E3): selama >0 alokator global memakai `malloc`/`free`, untuk keadaan runtime berumur
 /// panjang (kanvas). Di dalam blok, nilai program cuma dipinjam; yang dilepas atau ditumbuhkan di sana milik `malloc`,
-/// dan hasilnya disalin ke arena sesudah blok selesai (`ke_arena`).
+/// dan hasilnya disalin ke arena sesudah blok selesai (`ke_arena`). Diekspor: jalur cepat `@jrg.alok` di IR membacanya.
+#[export_name = "jrg_blok_malloc"]
 static mut BLOK_MALLOC: u32 = 0;
 
 pub(crate) struct BlokMalloc(());
