@@ -1614,6 +1614,12 @@ impl Codegen {
         // Bulat tunggal di JSON cuma angka desimalnya: lewat `str`, jadi `u64`/`i128` berapa pun tertulis utuh.
         if bulat_lain(&v.ty) { return self.val_to_str(&v); }
         let v = match v.ty.clone() {
+            // `f32` tetap `f32` sampai penyandi (`TAG_F32` per elemen): ditulis digit terpendek `f32`, seperti acuan.
+            JrgType::Dict(nil) if *nil == JrgType::F32 => self.ubah_tiap_nilai(&v, &nil, &JrgType::Any).unwrap_or(v),
+            JrgType::Array(el, _) | JrgType::Slice(el) if *el == JrgType::F32 => {
+                let s = self.coerce_longgar(&v, &JrgType::Slice(el.clone()));
+                self.ubah_tiap_elemen(&s, &el, &JrgType::Any).unwrap_or(v)
+            }
             JrgType::Dict(nil) if bulat_lain(&nil) => self.ubah_tiap_nilai(&v, &nil, &JrgType::int_bawaan()).unwrap_or(v),
             JrgType::Array(el, _) | JrgType::Slice(el) if bulat_lain(&el) => {
                 let s = self.coerce_longgar(&v, &JrgType::Slice(el.clone()));

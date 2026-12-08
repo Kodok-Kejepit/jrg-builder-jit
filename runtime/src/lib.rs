@@ -3399,6 +3399,12 @@ pub(crate) mod json_llvm {
             2 if a.tag >> 8 & 1 == 1 => Json::Int((((a.b as u128) << 64) | a.a as u128) as i128),
             2 => Json::Int(a.a as i64 as i128),
             3 => Json::Float(f64::from_bits(a.a)),
+            // `f32` (TAG_F32, payload `double` tepatnya): digit terpendek `f32` diurai jadi `f64`, yang ditulis
+            // `sandi_pecahan` dengan digit yang sama dengan `sandi_pecahan32` acuan (desimal ≤ 9 digit bolak-balik).
+            13 => {
+                let f = f64::from_bits(a.a) as f32;
+                Json::Float(format!("{}", f).parse::<f64>().unwrap_or(f as f64))
+            }
             4 => Json::Str(char::from_u32(a.a as u32).map(|c| c.to_string()).unwrap_or_default()),
             5 => Json::Str(borrow_str(a.a as *const u8, a.b as i64).to_string()),
             6 => {
