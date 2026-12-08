@@ -263,6 +263,24 @@ pub fn sandi_pecahan(f: f64) -> Option<String> {
     Some(if bulat { format!("{:.1}", f) } else { f.to_string() })
 }
 
+/// `f32` bulat dan hingga? Tanpa `fract()` (tidak ada di `core`): di atas 2^23 tiap `f32` bulat.
+fn f32_bulat(f: f32) -> bool {
+    f - f == 0.0 && (f >= 8388608.0 || f <= -8388608.0 || f == (f as i32) as f32)
+}
+
+/// Tampil `f32` JRG — digit terpendek yang bolak-balik di `f32`, `.0` untuk yang bulat. Satu definisi untuk interpreter,
+/// VM dan runtime LLVM (`format_f32_jrg` memanggil ini).
+pub fn tampil_f32(f: f32) -> String {
+    if f32_bulat(f) { format!("{:.1}", f) } else { format!("{}", f) }
+}
+
+/// `sandi_pecahan` untuk `f32`: digit terpendek `f32`, bukan digit `f64` dari nilai yang sama.
+pub fn sandi_pecahan32(f: f32) -> Option<String> {
+    if f - f != 0.0 { return None; }
+    let bulat = f32_bulat(f) && f < 1e15 && f > -1e15;
+    Some(if bulat { format!("{:.1}", f) } else { format!("{}", f) })
+}
+
 /// Kalimat untuk nilai yang tidak bisa disandikan.
 pub fn pesan_tak_bisa(apa: &str, jalan: &str) -> String {
     format!(

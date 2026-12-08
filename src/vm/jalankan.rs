@@ -1445,6 +1445,19 @@ impl Vm {
                     return Err(VmError::at(format!("{}", v), sp));
                 }
                 OpCode::Halt => return Ok(()),
+                // Aturan L pecahan (`JRG_F32=1`): literal operand biner jadi `f32` kalau pasangannya `f32` saat jalan.
+                OpCode::Sempit => {
+                    let t = self.frames.last().unwrap().chunk().bentuk_f32[arg as usize].clone();
+                    let v = self.pop(sp)?;
+                    self.push(crate::vm::value::sempitkan_vm(v, &t));
+                }
+                OpCode::LiteralF32 => {
+                    let n = self.stack.len();
+                    let (lit, lawan) = if arg & (1 << 31) != 0 { (n - 2, n - 1) } else { (n - 1, n - 2) };
+                    if matches!(self.stack[lawan], VmValue::F32(_)) {
+                        self.stack[lit] = self.const_at(arg & 0x7fff_ffff)?;
+                    }
+                }
             }
         }
     }

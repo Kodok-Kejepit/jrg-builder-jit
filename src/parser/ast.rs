@@ -555,6 +555,19 @@ pub struct Block {
 // ── Expressions ───────────────────────────────────────────────────────────
 
 impl Expr {
+    /// `Expr::Binary` dengan `lit_pecahan` dihitung dari operandnya — satu-satunya cara membangunnya.
+    pub fn biner(op: BinaryOp, lhs: Box<Expr>, rhs: Box<Expr>, span: Span) -> Expr {
+        fn lit(e: &Expr) -> bool {
+            match e {
+                Expr::Literal(LitKind::Float(..), _) => true,
+                Expr::Unary { op: UnaryOp::Neg, expr, .. } => lit(expr),
+                _ => false,
+            }
+        }
+        let lit_pecahan = lit(&lhs) || lit(&rhs);
+        Expr::Binary { op, lhs, rhs, span, lit_pecahan }
+    }
+
     /// Rentang sumber ekspresi ini.
     pub fn span(&self) -> Span {
         match self {
@@ -596,7 +609,9 @@ pub enum Expr {
     Literal(LitKind, Span),
     Ident(String, Span),
     Unary  { op: UnaryOp, expr: Box<Expr>, span: Span },
-    Binary { op: BinaryOp, lhs: Box<Expr>, rhs: Box<Expr>, span: Span },
+    /// `lit_pecahan`: salah satu operand literal pecahan (boleh bertanda) — dihitung pengurai, supaya aturan L rencana
+    /// pecahan cuma dibayar operator yang memang punya literal pecahan (`Expr::biner` mengisinya).
+    Binary { op: BinaryOp, lhs: Box<Expr>, rhs: Box<Expr>, span: Span, lit_pecahan: bool },
     Ternary { cond: Box<Expr>, then: Box<Expr>, else_: Box<Expr>, span: Span },
     Pipe   { lhs: Box<Expr>, rhs: Box<Expr>, span: Span },
     Cast   { expr: Box<Expr>, ty: Box<TypeExpr>, span: Span },

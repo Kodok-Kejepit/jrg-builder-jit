@@ -99,7 +99,7 @@ impl Parser {
         let lo = operand.span();
         self.advance();
         let rhs = Box::new(self.parse_expr_with_bp(87)?);
-        Ok(Expr::Binary { op: BinaryOp::Pow, lhs: Box::new(operand), rhs, span: self.merge_span(lo) })
+        Ok(Expr::biner(BinaryOp::Pow, Box::new(operand), rhs, self.merge_span(lo)))
     }
 
     pub(crate) fn parse_expr_with_bp(&mut self, min_bp: u8) -> Result<Expr, ParseError> {
@@ -198,7 +198,7 @@ impl Parser {
                         continue;
                     }
                     let rhs = Box::new(self.parse_expr_with_bp(r_bp)?);
-                    lhs = Expr::Binary { op, lhs: Box::new(lhs), rhs, span: self.merge_span(lo) };
+                    lhs = Expr::biner(op, Box::new(lhs), rhs, self.merge_span(lo));
                     continue;
                 }
             }

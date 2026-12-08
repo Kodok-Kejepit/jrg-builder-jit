@@ -29,6 +29,20 @@ impl Interpreter {
     pub(crate) fn eval_cast(&self, v: Value, ty: &TypeExpr) -> EvalResult {
         use crate::interpreter::konversi as k;
         let gagal = |e: String| Signal::RuntimeError(RuntimeError::new(e));
+        // `f32` (cuma ada di bawah `JRG_F32=1`): sasaran `f32` menyempit (N6, P1.0); sasaran lain memakai nilai tepatnya.
+        if k::f32_sungguhan() && matches!(ty, TypeExpr::Primitive(PrimTy::F32))
+            || matches!(ty, TypeExpr::Named(n) if k::f32_sungguhan() && n.name == "f32") {
+            return match v {
+                Value::F32(f)   => Ok(Value::F32(f)),
+                Value::Float(f) => Ok(Value::F32(f as f32)),
+                Value::Int(n)   => Ok(Value::F32(k::bulat_ke_f32(n))),
+                Value::Bool(b)  => Ok(Value::F32(b as u8 as f32)),
+                Value::Str(s)   => k::teks_ke_f32(&s).map(Value::F32).map_err(gagal),
+                Value::Nil      => Err(gagal(k::pesan_nil_jadi("f32"))),
+                lain            => Err(gagal(k::pesan_tak_bisa_jadi(&lain.type_name(), "f32"))),
+            };
+        }
+        let v = if let Value::F32(f) = v { Value::Float(f as f64) } else { v };
         match ty {
             TypeExpr::Primitive(prim) => {
                 if let Some((nama, lebar)) = k::sasaran_bulat(prim) {

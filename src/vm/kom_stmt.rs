@@ -18,19 +18,19 @@ impl Compiler {
                 match &ls.pattern {
                     // Bentuk biasa: satu nama.
                     Pattern::Ident { name, .. } if ident_varian_unit(name).is_none() => {
-                        self.compile_value_expr(&ls.init)?;
+                        self.compile_value_dgn_bentuk(&ls.init, ls.ty.as_ref())?;
                         let name = pat_name(&ls.pattern);
                         self.define_local(&name);
                     }
                     Pattern::Wildcard(_) => {
-                        self.compile_value_expr(&ls.init)?;
+                        self.compile_value_dgn_bentuk(&ls.init, ls.ty.as_ref())?;
                         let name = pat_name(&ls.pattern);
                         self.define_local(&name);
                     }
                     // Destructuring: `let (a, b) = ...`, `let [x, ...sisa] = ...`, `let Titik {
                     // x, y } = ...`.
                     pat => {
-                        self.compile_value_expr(&ls.init)?;
+                        self.compile_value_dgn_bentuk(&ls.init, ls.ty.as_ref())?;
                         let slot = self.slot_berikutnya();
                         self.define_local("__destructure__");
 
@@ -60,7 +60,8 @@ impl Compiler {
             // var name = expr?
             Stmt::Var(vs) => {
                 let nol = vs.ty.as_ref().and_then(|t| crate::parser::nilai_nol(t, vs.span));
-                if let Some(init) = vs.init.as_deref().or(nol.as_ref()) { self.compile_value_expr(init)?; }
+                if let Some(init) = vs.init.as_deref() { self.compile_value_dgn_bentuk(init, vs.ty.as_ref())?; }
+                else if let Some(init) = nol.as_ref() { self.compile_value_expr(init)?; }
                 else if let Some(p) = super::compiler::penanda_belum_isi(vs.ty.as_ref(), vs.span) {
                     // Bacaan sebelum diisi ditolak (`PeriksaIsi`), seperti interpreter.
                     super::compiler::catat_belum_isi(&vs.name);
@@ -72,7 +73,7 @@ impl Compiler {
 
             // const (inner scope)
             Stmt::Const(cd) => {
-                self.compile_value_expr(&cd.value)?;
+                self.compile_value_dgn_bentuk(&cd.value, cd.ty.as_ref())?;
                 self.define_local(&cd.name);
             }
 
@@ -129,7 +130,8 @@ impl Compiler {
                 if rs.values.is_empty() {
                     self.chunk.emit(OpCode::ReturnNil);
                 } else if rs.values.len() == 1 {
-                    self.compile_value_expr(&rs.values[0])?;
+                    let ret = self.ret_f32.clone();
+                    self.compile_value_dgn_bentuk(&rs.values[0], ret.as_ref())?;
                     self.chunk.emit(OpCode::Return);
                 } else {
                     // Tiap nilai menumpuk di stack sampai `BuildTuple`,

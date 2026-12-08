@@ -49,6 +49,16 @@ impl Interpreter {
     /// jembatan nilai, jadi jawaban, penolakan, dan kalimatnya tidak bisa …
     pub(crate) fn dispatch_math_lepas(kind: &NativeFnKind, args: &[Value]) -> EvalResult {
         use NativeFnKind::*;
+        // Aturan M pecahan (P1.0): argumen `f32` dihitung lewat `float` tepat lalu hasil pecahannya disempitkan —
+        // kecuali ada argumen `float` (seperti aturan A). Pintu VM sampai di sini lewat jembatan nilai.
+        if args.iter().any(|a| matches!(a, Value::F32(_))) {
+            let sempit = !args.iter().any(|a| matches!(a, Value::Float(_)));
+            let lebar: Vec<Value> = args.iter().map(crate::interpreter::konversi::f32_ke_float).collect();
+            return Ok(match Self::dispatch_math_lepas(kind, &lebar)? {
+                Value::Float(r) if sempit => Value::F32(r as f32),
+                lain => lain,
+            });
+        }
         let (nama, n, bentuk) = bentuk_math(kind);
         if args.len() != n {
             return runtime_err!("{}", pesan_math_argumen(nama, n, bentuk, args.len()));

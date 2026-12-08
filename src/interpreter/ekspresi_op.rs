@@ -45,6 +45,7 @@ impl Interpreter {
                     .ok_or_else(|| Signal::RuntimeError(RuntimeError::new(
                         crate::interpreter::pesan_neg_min()))),
                 Value::Float(f) => Ok(Value::Float(-f)),
+                Value::F32(f) => Ok(Value::F32(-f)),
                 _ => runtime_err!("{}", crate::interpreter::pesan_op_unary("-", &v.type_name())),
             },
             // `!` adalah NEGASI LOGIKA, dan cuma untuk bool.
@@ -100,6 +101,25 @@ impl Interpreter {
         }
     }
 
+    /// Aturan A pecahan (P1.0), dipanggil dari LENGAN CADANGAN operator aritmetika — jalur `int`/`float` tidak membayar
+    /// apa pun: `f32` berpasangan bilangan dihitung lewat `float` tepat, hasil `f32 op f32/int` disempitkan lagi.
+    fn f32_aritmetika(&self, op: BinaryOp, a: Value, b: Value) -> EvalResult {
+        match crate::interpreter::konversi::lebarkan_f32(&a, &b) {
+            Some((x, y, sempit)) => Ok(match self.op_bin_inner(op, x, y)? {
+                Value::Float(r) if sempit => Value::F32(r as f32),
+                lain => lain,
+            }),
+            // Pasangan bukan bilangan: kalimat operator biasa, menyebut tipe ASLINYA (`f32`), bukan `float`.
+            None => {
+                let simbol = match op {
+                    BinaryOp::Add => "+", BinaryOp::Sub => "-", BinaryOp::Mul => "*", BinaryOp::Div => "/",
+                    BinaryOp::Rem => "%", _ => "**",
+                };
+                runtime_err!("{}", crate::interpreter::pesan_op_biner(simbol, &a.type_name(), &b.type_name()))
+            }
+        }
+    }
+
     /// Pesan seragam untuk integer yang kelewat besar — kalimatnya milik bersama.
     pub(crate) fn overflow_err(op: &str, x: i128, y: i128) -> Signal {
         Signal::RuntimeError(RuntimeError::new(crate::interpreter::pesan_luber(op, x, y)))
@@ -123,6 +143,7 @@ impl Interpreter {
             // Gabung dua array jadi array baru — semantik yang SAMA dengan method
             // `.concat()` yang sudah ada, cuma lewat operator.
             (Value::Array(mut x), Value::Array(y)) => { x.extend(y); Ok(Value::Array(x)) }
+            (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Add, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "+", &l.type_name(), &r.type_name())),
         }
@@ -134,6 +155,7 @@ impl Interpreter {
             (Value::Float(x), Value::Float(y)) => Ok(Value::Float(x - y)),
             (Value::Int(x),   Value::Float(y)) => Ok(Value::Float(x as f64 - y)),
             (Value::Float(x), Value::Int(y))   => Ok(Value::Float(x - y as f64)),
+            (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Sub, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "-", &l.type_name(), &r.type_name())),
         }
@@ -150,6 +172,7 @@ impl Interpreter {
             // dibedakan dari pengulangan nol kali yang memang disengaja.
             (Value::Str(s),   Value::Int(n))   => Self::v_repeat_str(&s, n),
             (Value::Int(n),   Value::Str(s))   => Self::v_repeat_str(&s, n),
+            (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Mul, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "*", &l.type_name(), &r.type_name())),
         }
@@ -175,6 +198,7 @@ impl Interpreter {
             (Value::Float(x), Value::Float(y)) => Ok(Value::Float(x / y)),
             (Value::Int(x),   Value::Float(y)) => Ok(Value::Float(x as f64 / y)),
             (Value::Float(x), Value::Int(y))   => Ok(Value::Float(x / y as f64)),
+            (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Div, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "/", &l.type_name(), &r.type_name())),
         }
@@ -193,6 +217,7 @@ impl Interpreter {
             // `7.5 % 2` ditolak.
             (Value::Int(x),   Value::Float(y)) => Ok(Value::Float(x as f64 % y)),
             (Value::Float(x), Value::Int(y))   => Ok(Value::Float(x % y as f64)),
+            (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Rem, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "%", &l.type_name(), &r.type_name())),
         }
@@ -207,6 +232,7 @@ impl Interpreter {
             (Value::Float(x), Value::Float(y)) => Ok(Value::Float(x.powf(y))),
             (Value::Int(x),   Value::Float(y)) => Ok(Value::Float((x as f64).powf(y))),
             (Value::Float(x), Value::Int(y))   => Ok(Value::Float(Self::pangkat_bulat(x, y))),
+            (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Pow, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "**", &l.type_name(), &r.type_name())),
         }
@@ -323,6 +349,11 @@ impl Interpreter {
                     }
                 }
                 Some(x.len().cmp(&y.len()))
+            }
+            // `f32` lewat nilai tepatnya (P1.0 M) — lengan cadangan, jalur lain tidak membayar.
+            (Value::F32(_), _) | (_, Value::F32(_)) => {
+                use crate::interpreter::konversi::f32_ke_float as ke;
+                Self::cmp_values(&ke(a), &ke(b))
             }
             _ => None,
         }
@@ -554,6 +585,10 @@ impl Interpreter {
                     },
                     _ => Some((va == "Some").cmp(&(vb == "Some"))),
                 },
+            (Value::F32(_), _) | (_, Value::F32(_)) => {
+                use crate::interpreter::konversi::f32_ke_float as ke;
+                return Self::banding_lepas(ke(&a), ke(&b), ord, or_eq);
+            }
             _ => return runtime_err!("{}", crate::interpreter::pesan_banding(
                 &a.type_name(), &b.type_name())),
         };
@@ -664,6 +699,11 @@ impl Interpreter {
             // dan bukan sekadar kalau kebetulan berbagi penyimpanan.
             (Value::Nd(a),      Value::Nd(b))      => a == b,
 
+            // `f32` lewat nilai tepatnya — lengan cadangan, jalur lain tidak membayar.
+            (Value::F32(_), _) | (_, Value::F32(_)) => {
+                use crate::interpreter::konversi::f32_ke_float as ke;
+                Self::nilai_sama(&ke(a), &ke(b))?
+            }
             _ => false,
         })
     }

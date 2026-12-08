@@ -349,7 +349,7 @@ impl Interpreter {
                 self.eval_unary(op, v)
             }
 
-            Expr::Binary { op, lhs, rhs, .. } => {
+            Expr::Binary { op, lhs, rhs, lit_pecahan, .. } => {
                 // Short-circuit for && and ||
                 match op {
                     BinaryOp::And => {
@@ -366,8 +366,11 @@ impl Interpreter {
                     }
                     _ => {}
                 }
-                let lv = self.eval_expr(lhs, env)?;
-                let rv = self.eval_expr(rhs, env)?;
+                let mut lv = self.eval_expr(lhs, env)?;
+                let mut rv = self.eval_expr(rhs, env)?;
+                // Aturan L pecahan: literal yang berpasangan dengan nilai `f32` dibulatkan dari teksnya ke `f32`.
+                // `lit_pecahan` dari pengurai: operator tanpa literal pecahan tidak membayar apa pun.
+                if *lit_pecahan { crate::interpreter::konversi::aturan_l(lhs, rhs, &mut lv, &mut rv); }
                 // Operator yang didefinisikan pengguna didahulukan atas aturan bawaan, dan
                 // diterapkan DI SINI karena `op_bin` bersifat `&self` sementara memanggil …
                 if let Some(h) = self.operator_biner_pengguna(op, &lv, &rv)? {
@@ -641,6 +644,7 @@ impl Interpreter {
             Value::Bool(b)  => *b,
             Value::Int(n)   => *n != 0,
             Value::Float(f) => crate::interpreter::float_truthy(*f),
+            Value::F32(f) => crate::interpreter::float_truthy(*f as f64),
             Value::Str(s)   => !s.is_empty(),
             Value::Nil      => false,
             Value::Unit     => false,
@@ -767,6 +771,9 @@ pub fn nilai_ke_i128(v: &Value) -> Result<i128, Signal> {
             "butuh bilangan bulat, dapat pecahan `{}` — kalau memang mau \
              dipotong, tulis eksplisit: `{} as int`",
             Value::Float(*f), Value::Float(*f)),
+        Value::F32(_) => runtime_err!(
+            "butuh bilangan bulat, dapat pecahan `{}` — kalau memang mau \
+             dipotong, tulis eksplisit: `{} as int`", v, v),
         // `bool` juga bukan angka (`true + 1` ditolak dua mesin); `true as int`
         // tetap sah, karena itu konversi yang DITULIS. Yang disebut TIPE-nya,
         // bukan isinya — satu definisi ini melayani `range`, `time::`, dan `arr::`.
@@ -778,6 +785,7 @@ pub fn nilai_ke_f64(v: &Value) -> Result<f64, Signal> {
     match v {
         Value::Float(f) => Ok(*f),
         Value::Int(n)   => Ok(*n as f64),
+        Value::F32(f)   => Ok(*f as f64),
         // Sama: dua puluh fungsi `math::` dulu menjawab `math::sqrt(true)`
         // dengan `1.0` di acuan dan ditolak `--vm`.
         _ => runtime_err!("butuh angka, dapat `{}`", v.type_name()),

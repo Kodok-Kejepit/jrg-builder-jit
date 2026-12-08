@@ -78,7 +78,7 @@ impl Codegen {
             for b in bagian {
                 pesan = Some(match pesan.take() {
                     None => b,
-                    Some(a) => Expr::Binary { op: BinaryOp::Add, lhs: Box::new(a), rhs: Box::new(b), span },
+                    Some(a) => Expr::Binary { op: BinaryOp::Add, lhs: Box::new(a), rhs: Box::new(b), span, lit_pecahan: false },
                 });
             }
         }
@@ -104,7 +104,7 @@ impl Codegen {
             segments: std::iter::once(String::new()).chain(n.iter().map(|x| x.to_string())).collect(), span }), args: a, span };
         let lit = |v: u128| Expr::Literal(LitKind::bulat(v), span);
         let min = Expr::Binary { op: BinaryOp::Sub, lhs: Box::new(Expr::Unary { op: UnaryOp::Neg,
-            expr: Box::new(lit(9223372036854775807)), span }), rhs: Box::new(lit(1)), span };
+            expr: Box::new(lit(9223372036854775807)), span }), rhs: Box::new(lit(1)), span, lit_pecahan: false };
         let stmts: Vec<Stmt> = semua.iter().enumerate().map(|(i, e)| Stmt::Let(LetStmt {
             is_mut: false, ownership: None,
             pattern: Pattern::Ident { name: format!("$jenuh{}_{}", nomor, i), is_mut: false, span },
@@ -120,7 +120,7 @@ impl Codegen {
         if nama == "arr::rotate" {
             if putar {
                 let panjang = bawaan(&["math", "max"], vec![bawaan(&["len"], vec![id(0)]), lit(1)]);
-                args[1] = bawaan(&["int"], vec![Expr::Binary { op: BinaryOp::Rem, lhs: Box::new(id(1)), rhs: Box::new(panjang), span }]);
+                args[1] = bawaan(&["int"], vec![Expr::Binary { op: BinaryOp::Rem, lhs: Box::new(id(1)), rhs: Box::new(panjang), span, lit_pecahan: false }]);
             }
         }
         let jalur: Vec<&str> = nama.split("::").collect();

@@ -481,8 +481,8 @@ impl Codegen {
             if !matches!(a.op, AssignOp::Eq) && murni && matches!(**obj, Expr::Ident(..))
                 && self.peek_expr_type(obj) == Some(JrgType::Any) {
                 let baca = Expr::Index { obj: obj.clone(), idx: idx.clone(), span: *span };
-                let baru = Expr::Binary { op: super::codegen::compound_to_binop(&a.op), lhs: Box::new(baca),
-                    rhs: Box::new(nilai.clone()), span: a.span };
+                let baru = Expr::biner(super::codegen::compound_to_binop(&a.op), Box::new(baca),
+                    Box::new(nilai.clone()), a.span);
                 return self.codegen_assign(&AssignStmt { targets: a.targets.clone(), op: AssignOp::Eq,
                     values: vec![baru], span: a.span });
             }

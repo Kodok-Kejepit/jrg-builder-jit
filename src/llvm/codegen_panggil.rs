@@ -573,7 +573,7 @@ impl Codegen {
         let (awal, akhir) = kalimat.split_once(&PENANDA.to_string()).unwrap_or((&kalimat, ""));
         let n_nama = format!("$sebar{}", self.penerima_lapis);
         let n_expr = Expr::Ident(n_nama.clone(), span);
-        let gabung = |a: Expr, b: Expr| Expr::Binary { op: BinaryOp::Add, lhs: Box::new(a), rhs: Box::new(b), span };
+        let gabung = |a: Expr, b: Expr| Expr::Binary { op: BinaryOp::Add, lhs: Box::new(a), rhs: Box::new(b), span, lit_pecahan: false };
         let pesan = gabung(gabung(teks(awal.to_string()), bawaan("str", vec![n_expr])), teks(akhir.to_string()));
         arms.push(lengan(Pattern::Ident { name: n_nama, is_mut: false, span }, bawaan("panik", vec![pesan])));
         let m = Expr::Match { scrutinee: Box::new(bawaan("len", vec![isi])), arms, span };

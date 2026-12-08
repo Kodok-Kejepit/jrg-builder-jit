@@ -51,6 +51,10 @@ pub enum VmValue {
     /// Konstruktor varian enum ber-payload sebagai NILAI (`Some`, `E::A`) —
     /// padanan `Value::EnumCtor`, jadi `arr::map(xs, Some)` jalan di dua mesin.
     Ktor(Arc<Ktor>),
+
+    /// Pecahan 32 bit (`f32` tertulis, rencana pecahan P2, hanya di bawah `JRG_F32=1`). Di ujung enum: tata letak
+    /// varian lain yang dibaca JIT tidak bergeser.
+    F32(f32),
 }
 
 /// Penyimpanan larik dan tuple: isinya plus penanda jenis isi untuk JIT (`JENIS_*`). Pinjaman tulis lewat `DerefMut`
@@ -629,6 +633,55 @@ impl VmValue {
 
 // ─── Truthiness / type_name ───────────────────────────────────────────────
 
+/// `f32` sebagai `float` bernilai tepat; nilai lain apa adanya (padanan `konversi::f32_ke_float`).
+pub fn f32_ke_float(v: &VmValue) -> VmValue {
+    match v { VmValue::F32(f) => VmValue::Float(*f as f64), lain => lain.clone() }
+}
+
+/// Aturan A pecahan (padanan `konversi::lebarkan_f32`, tabel yang sama): pasangan bilangan berisi `f32` sebagai `float`
+/// tepat, dan apakah hasil aritmetikanya disempitkan lagi.
+pub fn lebarkan_f32(a: &VmValue, b: &VmValue) -> Option<(VmValue, VmValue, bool)> {
+    use VmValue::{F32, Float, Int};
+    use crate::interpreter::konversi::bulat_ke_f32;
+    Some(match (a, b) {
+        (F32(x), F32(y)) => (Float(*x as f64), Float(*y as f64), true),
+        (F32(x), Int(n)) => (Float(*x as f64), Float(bulat_ke_f32(*n) as f64), true),
+        (Int(n), F32(y)) => (Float(bulat_ke_f32(*n) as f64), Float(*y as f64), true),
+        (F32(x), Float(y)) => (Float(*x as f64), Float(*y), false),
+        (Float(x), F32(y)) => (Float(*x), Float(*y as f64), false),
+        _ => return None,
+    })
+}
+
+/// Padanan `konversi::sempitkan` atas nilai VM (titik N, rencana pecahan): per elemen, jenis lain tidak disentuh.
+/// Larik/tuple selalu penyimpanan BARU — penyimpanan lama bisa dipegang nama lain.
+pub fn sempitkan_vm(v: VmValue, ty: &crate::parser::TypeExpr) -> VmValue {
+    use crate::interpreter::konversi as k;
+    use crate::parser::TypeExpr;
+    if k::anotasi_f32(ty) {
+        return match v { VmValue::Float(f) => VmValue::F32(f as f32), VmValue::Int(n) => VmValue::F32(k::bulat_ke_f32(n)), lain => lain };
+    }
+    let baru = |isi: &Arc<Mutex<Larik>>, ts: &[&TypeExpr]| -> Arc<Mutex<Larik>> {
+        let g = isi.lock().unwrap_or_else(|p| p.into_inner());
+        let isi: Vec<VmValue> = g.iter().enumerate()
+            .map(|(i, x)| match ts.get(i).or(ts.last().filter(|_| ts.len() == 1)) {
+                Some(t) => sempitkan_vm(x.clone(), t), None => x.clone() })
+            .collect();
+        Arc::new(Mutex::new(Larik::from(isi)))
+    };
+    match (&v, ty) {
+        (VmValue::Array(isi), _) if k::elemen_anotasi(ty).is_some_and(k::memuat_f32) =>
+            VmValue::Array(baru(isi, &[k::elemen_anotasi(ty).unwrap()])),
+        (VmValue::Tuple(isi), TypeExpr::Tuple(ts)) =>
+            VmValue::Tuple(baru(isi, &ts.iter().collect::<Vec<_>>())),
+        (_, TypeExpr::Named(n)) if n.name == "Option" && n.args.len() == 1 => match v.bagian_enum() {
+            Some(("Option", "Some", Some(p))) => VmValue::some(sempitkan_vm(p.clone(), &n.args[0])),
+            _ => v,
+        },
+        _ => v,
+    }
+}
+
 impl VmValue {
     #[inline]
     pub fn is_truthy(&self) -> bool {
@@ -643,6 +696,7 @@ impl VmValue {
             VmValue::ExternFn(_) => true,
             // NaN itu FALSY.
             VmValue::Float(f)    => crate::interpreter::float_truthy(*f),
+            VmValue::F32(f)      => crate::interpreter::float_truthy(*f as f64),
             VmValue::Str(s)      => !s.is_empty(),
             VmValue::Array(a)    => !a.lock().unwrap().is_empty(),
             // Array numerik kosong itu falsy, sama seperti array biasa
@@ -705,6 +759,7 @@ impl VmValue {
             VmValue::Ptr(_)      => "ptr",
             VmValue::ExternFn(_) => "extern_fn",
             VmValue::Float(_)    => "float",
+            VmValue::F32(_)      => "f32",
             VmValue::Str(_)      => "string",
             // Tiga konstanta, bukan `format!`: fungsi ini menjawab `&'static str`.
             VmValue::Canvas(_) => "canvas",
@@ -863,6 +918,7 @@ impl VmValue {
             VmValue::Int(n)   => n.checked_neg().map(VmValue::Int)
                 .ok_or_else(crate::interpreter::pesan_neg_min),
             VmValue::Float(f) => Ok(VmValue::Float(-f)),
+            VmValue::F32(f) => Ok(VmValue::F32(-f)),
             _ => Err(crate::interpreter::pesan_op_unary("-", &self.type_name_penuh())),
         }
     }
@@ -921,6 +977,9 @@ impl VmValue {
         if self.bisa_dipanggil() && rhs.bisa_dipanggil() {
             return Err(crate::interpreter::pesan_banding(
                 &self.type_name_penuh(), &rhs.type_name_penuh()));
+        }
+        if matches!(self, VmValue::F32(_)) || matches!(rhs, VmValue::F32(_)) {
+            return f32_ke_float(self).vm_eq(&f32_ke_float(rhs));
         }
         Ok(match (self, rhs) {
             (VmValue::Nil,      VmValue::Nil)       => true,
@@ -1113,6 +1172,7 @@ impl fmt::Display for VmValue {
                 if n.fract() == 0.0 && n.is_finite() { write!(f, "{:.1}", n) }
                 else { write!(f, "{}", n) }
             }
+            VmValue::F32(n)       => f.write_str(&crate::json_inti::tampil_f32(*n)),
             VmValue::Str(s)       => write!(f, "{}", s),
             VmValue::Nd(a)        => write!(f, "{}", a),
             VmValue::Canvas(c)    => {

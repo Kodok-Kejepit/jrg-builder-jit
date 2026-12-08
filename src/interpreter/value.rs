@@ -139,6 +139,8 @@ pub type Field = Bersama<HashMap<String, Value>>;
 pub enum Value {
     Int(i128),
     Float(f64),
+    /// Pecahan 32 bit (`f32` tertulis, rencana pecahan P2, hanya di bawah `JRG_F32=1`).
+    F32(f32),
     Bool(bool),
     Rune(char),
     Str(std::sync::Arc<String>),
@@ -255,6 +257,7 @@ impl Value {
         match self {
             Value::Int(_)                 => "int".to_string(),
             Value::Float(_)               => "float".to_string(),
+            Value::F32(_)                 => "f32".to_string(),
             Value::Bool(_)                => "bool".to_string(),
             Value::Rune(_)                => "rune".to_string(),
             Value::Str(_)                 => "string".to_string(),
@@ -301,6 +304,7 @@ impl fmt::Display for Value {
                 if n.fract() == 0.0 && n.is_finite() { write!(f, "{:.1}", n) }
                 else { write!(f, "{}", n) }
             }
+            Value::F32(n)    => f.write_str(&crate::json_inti::tampil_f32(*n)),
             Value::Bool(b)   => write!(f, "{}", b),
             Value::Nd(a)     => write!(f, "{}", a),
             Value::Rune(c)   => write!(f, "{}", c),
@@ -1765,6 +1769,9 @@ pub struct JrgFunction {
     /// Tipe yang "di dalamnya" badan ini berjalan, untuk aturan field privat — LEKSIKAL,
     /// sama dengan `Chunk::tipe_self` di VM. `None` untuk fungsi biasa.
     pub ruang: Option<std::sync::Arc<String>>,
+    /// Anotasi parameter dan kembalian yang memuat `f32` (titik N3/N4, rencana pecahan) — `None` untuk hampir semua
+    /// fungsi: diisi cuma di bawah `JRG_F32=1` kalau ada anotasi `f32`, jadi pemanggilan lain cuma memeriksa `None`.
+    pub bentuk_f32: Option<std::sync::Arc<(Vec<Option<crate::parser::TypeExpr>>, Option<crate::parser::TypeExpr>)>>,
 }
 
 

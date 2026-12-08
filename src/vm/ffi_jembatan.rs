@@ -33,6 +33,7 @@ pub(crate) fn vm_ke_nilai_dgn(
         VmValue::Bool(b) => Value::Bool(*b),
         VmValue::Int(n) => Value::Int(*n),
         VmValue::Float(f) => Value::Float(*f),
+        VmValue::F32(f) => Value::F32(*f),
         VmValue::Rune(c) => Value::Rune(*c),
         VmValue::Str(s) => Value::Str(Arc::clone(s)),
         VmValue::Ptr(a) => Value::Ptr(*a),
@@ -113,6 +114,7 @@ pub(crate) fn nilai_ke_vm_dgn(
         Value::Bool(b) => VmValue::Bool(*b),
         Value::Int(n) => VmValue::Int(*n),
         Value::Float(f) => VmValue::Float(*f),
+        Value::F32(f) => VmValue::F32(*f),
         Value::Rune(c) => VmValue::Rune(*c),
         Value::Str(s) => VmValue::Str(Arc::clone(s)),
         Value::Ptr(a) => VmValue::Ptr(*a),
@@ -210,6 +212,7 @@ pub(crate) fn penanda(f: &VmValue, no: usize) -> Value {
     let params = vec![PENANDA.to_string(), no.to_string()];
     match f {
             VmValue::Function(g) if !g.is_closure => Value::Function(crate::interpreter::JrgFunction {
+                bentuk_f32: None,
                 name: g.name.clone(),
                 params: params.into(),
                 defaults: Default::default(),

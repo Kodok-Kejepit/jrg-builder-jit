@@ -2088,6 +2088,77 @@ pub fn main() { wok(dok::cookie_set(dok::text("a"), "s", "x", {"same_site": "Lax
 
 ];
 
+/// Rencana pecahan P2b-1: `f32` sungguhan di interpreter dan VM di bawah `JRG_F32=1` — `as f32` (N6), aritmetika (A),
+/// `math::` (M), banding, tampil terpendek, JSON. Tanpa sakelar perilaku lama tetap. Dua mesin, jawaban dipatok.
+#[test]
+fn f32_sungguhan_di_interpreter_dan_vm() {
+    const SRC: &str = r#"package main
+pub fn main() {
+    let a = 0.1 as f32
+    let b = 16777216 as f32
+    wok(a, typeof(a), b + (1 as f32), b + 1, a + (0.2 as f32), typeof(a + (0.2 as f32)))
+    wok(a * 3, typeof(a * 3), a == (0.1 as f32), a < 0.2, -a, a as int, a as float)
+    wok(math::sqrt(2 as f32), typeof(math::sqrt(2 as f32)), math::sqrt(2.0))
+    wok([a, 1.5, 0], [3 as f32, 1 as f32, 2 as f32].sort(), "x" + str(a))
+    wok(json::stringify([a, 2 as f32]), a > 0.0, (0 as f32) == 0, typeof(0.0 as f32))
+    wok("1e40" as f32, (16777217 as f32) as int, 2.5 as f32 % 2)
+}
+"#;
+    const NYALA: &str = "0.1 f32 16777216.0 16777216.0 0.3 f32\n0.3 f32 true true -0.1 0 0.10000000149011612\n1.4142135 f32 1.4142135623730951\n[0.1, 1.5, 0] [1.0, 2.0, 3.0] x0.1\n[0.1,2.0] true true f32\ninf 16777216 0.5";
+    const MATI: &str = "0.1 float 16777217.0 16777217.0 0.30000000000000004 float\n0.30000000000000004 float true true -0.1 0 0.1\n1.4142135623730951 float 1.4142135623730951\n[0.1, 1.5, 0] [1.0, 2.0, 3.0] x0.1\n[0.1,2.0] true true float\n10000000000000000303786028427003666890752.0 16777217 0.5";
+    let jalan = |vm: bool, src: &str, nyala: bool| {
+        let dir = crate::bersama::dir_unik("jrg-f32");
+        std::fs::create_dir_all(&dir).expect("bikin dir sementara");
+        let file = dir.join("uji.jrg");
+        std::fs::write(&file, src).expect("tulis sumber");
+        let mut cmd = Command::new(jrgc());
+        cmd.arg(&file);
+        if vm { cmd.arg("--vm"); }
+        if nyala { cmd.env("JRG_F32", "1"); } else { cmd.env_remove("JRG_F32"); }
+        let out = jalankan_berbatas(cmd);
+        let _ = std::fs::remove_dir_all(&dir);
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    for vm in [false, true] {
+        assert_eq!(jalan(vm, SRC, true), NYALA, "JRG_F32=1, vm={}", vm);
+        assert_eq!(jalan(vm, SRC, false), MATI, "tanpa sakelar, vm={}", vm);
+        // Aturan L: literal berpasangan `f32` dibulatkan dari teksnya, juga di kiri, bertanda, dan di bandingan
+        // (VM: opcode `LiteralF32`, cuma dipancarkan di bawah sakelar). Sama dengan LLVM P2a.
+        assert_eq!(jalan(vm, LITERAL, true), "0.3 f32 0.3 true true -0.15 0.30000000000000004 float\n1.1000000014901161 float 16777216.0 f32",
+            "aturan L, vm={}", vm);
+        // N1 (`let`/`var`/`const`, larik/tuple/`Option`), N3 (parameter), N4 (kembalian: `return`, ekor, `= ekspr`);
+        // identik dengan LLVM P2a selama yang masuk titik N pecahan.
+        assert_eq!(jalan(vm, TITIK_N, true), "0.1 f32 16777216.0 f32 300000000549775575777803994281145270272.0 [0.1, 1.0, 2.5] f32 (0.7, 3) f32 Option::Some(1.1)\n0.3 f32 1.5 0.2 f32 [0.1, 0.2, 7.0] f32\n0.1 float",
+            "titik N, vm={}", vm);
+    }
+}
+const TITIK_N: &str = r#"package main
+fn tambah(a: f32, b: f32) -> f32 { return a + b }
+fn separuh(x: f32) -> f32 { x / 2 }
+fn dua(x: float) -> f32 = x * 2.0
+fn daftar(n: int) -> []f32 { return [0.1, 0.2, n as float] }
+pub fn main() {
+    let a: f32 = 0.1
+    var b: f32 = 16777217.0
+    const C: f32 = 3.0e38
+    let xs: []f32 = [0.1, 1.0, 2.5]
+    let t: (f32, int) = (0.7, 3)
+    let o: Option<f32> = Some(1.1)
+    wok(a, typeof(a), b, typeof(b), C, xs, typeof(xs[0]), t, typeof(t.0), o)
+    wok(tambah(0.1, 0.2), typeof(tambah(1.0, 2.0)), separuh(3.0), dua(0.1), typeof(dua(1.0)), daftar(7), typeof(daftar(1)[2]))
+    let biasa = 0.1
+    wok(biasa, typeof(biasa))
+}
+"#;
+const LITERAL: &str = r#"package main
+pub fn main() {
+    let a = 0.1 as f32
+    wok(a + 0.2, typeof(a + 0.2), 0.2 + a, a == 0.1, -0.1 < a, a * -1.5, 0.1 + 0.2, typeof(0.5 * 2))
+    let x = 1.0
+    wok(a + x, typeof(a + x), 16777216.5 + (1 as f32), typeof(1 + a))
+}
+"#;
+
 #[test]
 fn program_tak_sah_ditolak_dua_backend() {
     let mut gagal = Vec::new();

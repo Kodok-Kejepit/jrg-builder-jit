@@ -138,14 +138,14 @@ impl Codegen {
             Expr::Literal(lit, span) => self.codegen_literal(lit, expected, *span),
             Expr::Ident(name, span) => self.codegen_ident(name, expected, *span),
             Expr::Unary { op, expr, span } => self.codegen_unary(op, expr, expected, *span),
-            Expr::Binary { op, lhs, rhs, span } if expected.is_some_and(|t| t.is_int() && *t != JrgType::int_bawaan()) && pohon_literal_lebar(expr) => {
+            Expr::Binary { op, lhs, rhs, span, .. } if expected.is_some_and(|t| t.is_int() && *t != JrgType::int_bawaan()) && pohon_literal_lebar(expr) => {
                 // Pohon literal bulat yang memuat literal di luar 64 bit (`f(18446744073709551616 / 2)` ke `i128`):
                 // dihitung di tipe petunjuknya — dulu literalnya ditolak sebagai `int` walau tempatnya lebih lebar.
                 let lv = self.codegen_expr(lhs, expected)?;
                 let rv = self.codegen_expr(rhs, expected)?;
                 self.gabung_biner_nilai(op, lv, Some(lhs), rv, Some(rhs), true, *span)
             }
-            Expr::Binary { op, lhs, rhs, span } => self.codegen_binary(op, lhs, rhs, *span),
+            Expr::Binary { op, lhs, rhs, span, .. } => self.codegen_binary(op, lhs, rhs, *span),
             Expr::Ternary { cond, then, else_, span } => self.codegen_ternary(cond, then, else_, expected, *span),
             Expr::Pipe { lhs, rhs, span } => self.codegen_pipe(lhs, rhs, expected, *span),
             Expr::Cast { expr, ty, span } => self.codegen_cast(expr, ty, *span),
@@ -2423,7 +2423,8 @@ salin:\n  %awal = phi i64 [%k, %tanda], [%k2, %minus]\n  %n = sub i64 20, %awal\
         let teks = |t: String| Expr::Literal(LitKind::Str(t), span);
         let pesan = Expr::Binary { op: BinaryOp::Add, span, rhs: Box::new(teks("`".into())),
             lhs: Box::new(Expr::Binary { op: BinaryOp::Add, span, rhs: Box::new(isi),
-                lhs: Box::new(teks(format!("str::format: spec `{{:.{}}}` cuma untuk angka, dapat `", n))) }) };
+                lhs: Box::new(teks(format!("str::format: spec `{{:.{}}}` cuma untuk angka, dapat `", n))), lit_pecahan: false }),
+            lit_pecahan: false };
         let p = self.codegen_expr(&pesan, None)?;
         self.ensure_extern("declare void @jrg_panic(ptr, i64) cold nounwind noreturn", "jrg_panic");
         let (mp, ml) = self.split_str(&p);

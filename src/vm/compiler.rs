@@ -206,6 +206,8 @@ pub(crate) struct LoopCtx {
 // ─── Compiler ────────────────────────────────────────────────────────────
 
 pub struct Compiler {
+    /// Anotasi kembalian fungsi ini kalau memuat `f32` dan `JRG_F32=1` (titik N4, rencana pecahan).
+    pub(crate) ret_f32:     Option<TypeExpr>,
     pub(crate) chunk:       Chunk,
     pub(crate) locals:      Vec<Local>,
     pub(crate) scope_depth: usize,
@@ -639,7 +641,7 @@ pub(crate) fn is_hof_method(name: &str) -> bool {
 
 impl Compiler {
     pub(crate) fn new(name: impl Into<String>, arity: u8) -> Self {
-        Compiler { chunk: Chunk::new(name, arity), locals: Vec::new(), konsumsi_penerima: None, slot_tertangkap: Default::default(),
+        Compiler { ret_f32: None, chunk: Chunk::new(name, arity), locals: Vec::new(), konsumsi_penerima: None, slot_tertangkap: Default::default(),
                    scope_depth: 0, loops: Vec::new(), upvals: Vec::new(),
                    saudara: Vec::new(), temps: 0 }
     }
@@ -1146,6 +1148,19 @@ impl Compiler {
             c.chunk.patch_jump(lewati);
         }
 
+        // N3/N4 rencana pecahan (`JRG_F32=1`): parameter beranotasi `f32` menyempit sesudah default terisi, dan tiap
+        // kembalian menyempit ke anotasinya. Tanpa sakelar atau tanpa `f32`: tidak ada instruksi tambahan.
+        if crate::interpreter::konversi::f32_sungguhan() {
+            use crate::interpreter::konversi::memuat_f32;
+            for (i, p) in fd.params.iter().enumerate() {
+                if !memuat_f32(&p.ty) { continue; }
+                let b = c.chunk.add_bentuk_f32(&p.ty);
+                c.chunk.emit_arg(OpCode::LoadLocal, i as u32);
+                c.chunk.emit_arg(OpCode::Sempit, b);
+                c.chunk.emit_arg(OpCode::SimpanBuang, i as u32);
+            }
+            c.ret_f32 = fd.ret_type.clone().filter(memuat_f32);
+        }
         // Tail expression sebuah fungsi (baris terakhir tanpa `return`)
         // adalah NILAI BALIKNYA — bukan statement yang nilainya dibuang.
         match &*fd.body {
@@ -1154,7 +1169,10 @@ impl Compiler {
                 c.hoist_fn_bersarang(&blk.stmts)?;
                 c.compile_stmts(&blk.stmts)?;
                 if let Some(tail) = &blk.tail {
-                    c.compile_expr(tail)?;
+                    match c.ret_f32.clone() {
+                        Some(t) => c.compile_value_dgn_bentuk(tail, Some(&t))?,
+                        None => c.compile_expr(tail)?,
+                    }
                     c.chunk.emit(OpCode::Return);
                 } else {
                     c.chunk.emit(OpCode::ReturnNil);
@@ -1162,7 +1180,10 @@ impl Compiler {
                 c.saudara.truncate(saudara_lama);
             }
             FnBody::Expr(e) => {
-                c.compile_expr(e)?;
+                match c.ret_f32.clone() {
+                    Some(t) => c.compile_value_dgn_bentuk(e, Some(&t))?,
+                    None => c.compile_expr(e)?,
+                }
                 c.chunk.emit(OpCode::Return);
             }
             // Tidak ada badan untuk dikompilasi.
@@ -1416,6 +1437,47 @@ impl Compiler {
     }
 
     /// Kompilasi ekspresi sebagai NILAI yang diserahkan ke tempat lain.
+    /// Titik N rencana pecahan di VM: nilai `e` untuk tempat beranotasi `ty`. Tanpa `JRG_F32=1` atau tanpa `f32` di
+    /// anotasinya: `compile_value_expr` biasa, bytecode tidak berubah.
+    pub(crate) fn compile_value_dgn_bentuk(&mut self, e: &Expr, ty: Option<&TypeExpr>) -> CR<()> {
+        use crate::interpreter::konversi as k;
+        match ty {
+            Some(t) if k::f32_sungguhan() && k::memuat_f32(t) => self.kompil_bentuk(e, t),
+            _ => self.compile_value_expr(e),
+        }
+    }
+
+    /// Literal pecahan di tempat `f32` jadi konstanta `f32` dari TEKSNYA (aturan L), juga elemen literal larik/tuple;
+    /// sisanya dihitung biasa lalu `Sempit`. Sama dengan `konversi::sempitkan_ekspr` di interpreter.
+    fn kompil_bentuk(&mut self, e: &Expr, t: &TypeExpr) -> CR<()> {
+        use crate::interpreter::konversi as k;
+        if k::anotasi_f32(t) {
+            if let Some(f) = k::literal_f32(e) {
+                let ci = self.chunk.add_constant(VmValue::F32(f));
+                self.chunk.emit_arg(OpCode::Const, ci);
+                return Ok(());
+            }
+        }
+        if let (Expr::Array { elems, .. }, Some(el)) = (e, k::elemen_anotasi(t)) {
+            for (i, x) in elems.iter().enumerate() { self.dgn_temp(i, |c| c.kompil_bentuk(x, el))?; }
+            self.chunk.emit_arg(OpCode::BuildArray, elems.len() as u32);
+            return Ok(());
+        }
+        if let (Expr::Tuple { elems, .. }, TypeExpr::Tuple(ts)) = (e, t) {
+            if !elems.is_empty() && elems.len() == ts.len() {
+                for (i, (x, tt)) in elems.iter().zip(ts).enumerate() { self.dgn_temp(i, |c| c.kompil_bentuk(x, tt))?; }
+                self.chunk.emit_arg(OpCode::BuildTuple, elems.len() as u32);
+                return Ok(());
+            }
+        }
+        self.compile_value_expr(e)?;
+        if k::memuat_f32(t) {
+            let b = self.chunk.add_bentuk_f32(t);
+            self.chunk.emit_arg(OpCode::Sempit, b);
+        }
+        Ok(())
+    }
+
     pub(crate) fn compile_value_expr(&mut self, e: &Expr) -> CR<()> {
         // Sejak fase copy-on-write, penyerahan nilai TIDAK lagi menyalin.
         self.compile_expr(e)
@@ -1622,6 +1684,7 @@ pub(crate) fn sasaran_cast(ty: &TypeExpr) -> Option<SasaranCast> {
                 });
             }
             Some(SasaranCast::Builtin(match p {
+                PrimTy::F32 if k::f32_sungguhan() => "__jadi_f32",
                 PrimTy::F32 | PrimTy::F64 | PrimTy::F128 => "float",
                 PrimTy::Bool => "bool",
                 PrimTy::Str | PrimTy::String_ => "str",

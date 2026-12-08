@@ -140,6 +140,8 @@ unsafe fn turun(a: &KotakAny, k: &Kait, tumpuk: &mut Vec<Rakit>, simpan: &mut Ve
         1 => VmValue::Bool(a.a & 255 != 0),
         2 => VmValue::Int(a.a as i64 as i128),
         3 => VmValue::Float(f64::from_bits(a.a)),
+        // `TAG_F32` (aturan T rencana pecahan): payload bit `f64` dari nilai tepatnya.
+        13 => VmValue::F32(f64::from_bits(a.a) as f32),
         4 => char::from_u32(a.a as u32).map(VmValue::Rune).unwrap_or(VmValue::Nil),
         5 => VmValue::str(teks(a.a, a.b)),
         6 => {
@@ -370,6 +372,7 @@ unsafe fn ke_any(akar: &VmValue, k: &Kait) -> KotakAny {
                 Err(_) => titip(v, k),
             },
             VmValue::Float(f) => kotak(3, f.to_bits(), 0),
+            VmValue::F32(f) => kotak(13, (*f as f64).to_bits(), 0),
             VmValue::Rune(c) => kotak(4, *c as u64, 0),
             VmValue::Str(s) => { let (p, n) = bocorkan(s); kotak(5, p, n) }
             VmValue::Array(a) => {

@@ -906,8 +906,8 @@ impl Codegen {
                 let isi = self.lokal_sementara(tempat, v.ty.clone(), span);
                 let tampil = Expr::Call { func: Box::new(Expr::PathExpr {
                     segments: vec![String::new(), "str".into()], span }), args: vec![isi], span };
-                let tengah = Expr::Binary { op: BinaryOp::Add, lhs: Box::new(teks(awal)), rhs: Box::new(tampil), span };
-                Expr::Binary { op: BinaryOp::Add, lhs: Box::new(tengah), rhs: Box::new(teks(akhir)), span }
+                let tengah = Expr::Binary { op: BinaryOp::Add, lhs: Box::new(teks(awal)), rhs: Box::new(tampil), span, lit_pecahan: false };
+                Expr::Binary { op: BinaryOp::Add, lhs: Box::new(tengah), rhs: Box::new(teks(akhir)), span, lit_pecahan: false }
             }
             None => teks(awal),
         };
@@ -1215,7 +1215,7 @@ impl Codegen {
         let id = |n: &str| Expr::Ident(n.to_string(), span);
         let bawaan = |seg: &[&str], a: Vec<Expr>| Expr::Call { func: Box::new(Expr::PathExpr {
             segments: std::iter::once(String::new()).chain(seg.iter().map(|s| s.to_string())).collect(), span }), args: a, span };
-        let biner = |op: BinaryOp, a: Expr, b: Expr| Expr::Binary { op, lhs: Box::new(a), rhs: Box::new(b), span };
+        let biner = |op: BinaryOp, a: Expr, b: Expr| Expr::biner(op, Box::new(a), Box::new(b), span);
         // Kunci liar.
         let k = "$sebar_k";
         let sah = layout.fields.iter().map(|(f, _)| biner(BinaryOp::Eq, id(k), teks(f)))

@@ -548,6 +548,7 @@ fn galat_item(s: Signal) -> RuntimeError {
                     for impl_item in &impl_decl.items {
                         if let ImplItem::Method(fn_decl) = impl_item {
                             let func = JrgFunction {
+                                bentuk_f32: crate::interpreter::konversi::bentuk_f32(fn_decl),
                                 // Nama BERKUALIFIKASI (`Point::dist`), bukan `dist` telanjang.
                                 name: format!("{}::{}", type_name, fn_decl.name),
                                 params: fn_decl.params.iter().map(|p| match &p.pattern {
@@ -611,6 +612,7 @@ fn galat_item(s: Signal) -> RuntimeError {
                     for item in &td.items {
                         if let TraitItem::DefaultMethod(fn_decl) = item {
                             let func = JrgFunction {
+                                bentuk_f32: crate::interpreter::konversi::bentuk_f32(fn_decl),
                                 name: fn_decl.name.clone(),
                                 params: fn_decl.params.iter().map(|p| match &p.pattern {
                                     Pattern::Ident { name, .. } => name.clone(),
@@ -737,6 +739,7 @@ fn galat_item(s: Signal) -> RuntimeError {
         group: Option<std::sync::Arc<Vec<crate::parser::FnDecl>>>,
     ) -> Value {
         Value::Function(JrgFunction {
+            bentuk_f32: crate::interpreter::konversi::bentuk_f32(fd),
             name: fd.name.clone(),
             params: fd.params.iter().map(|p| match &p.pattern {
                 Pattern::Ident { name, .. } => name.clone(),

@@ -752,11 +752,7 @@ fn format_f64_jrg(v: f64) -> String {
 }
 
 fn format_f32_jrg(v: f32) -> String {
-    if v.fract() == 0.0 && v.is_finite() {
-        format!("{:.1}", v)
-    } else {
-        format!("{}", v)
-    }
+    json_inti::tampil_f32(v)
 }
 
 // `f64::fract`/`is_finite` are `std` inherent methods; in `no_std` the

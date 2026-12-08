@@ -257,6 +257,10 @@ fn tulis_json(v: &VmValue, out: &mut String) -> Result<(), String> {
             Some(t) => out.push_str(&t),
             None => return tolak(&format!("{}", f), crate::json_inti::JALAN_PECAHAN),
         },
+        VmValue::F32(f)       => match crate::json_inti::sandi_pecahan32(*f) {
+            Some(t) => out.push_str(&t),
+            None => return tolak(&crate::json_inti::tampil_f32(*f), crate::json_inti::JALAN_PECAHAN),
+        },
         VmValue::Str(s)       => out.push_str(&json_escape(s)),
         // Rune di-serialisasi sebagai string 1-karakter, sama seperti JSON
         // tidak punya tipe karakter tersendiri.

@@ -951,10 +951,10 @@ impl Codegen {
             let teks = |s: &str| Expr::Literal(LitKind::Str(s.to_string()), span);
             let f = |n: &str| Expr::Field { obj: Box::new(g.clone()), field: n.to_string(), span };
             let s = |e: Expr| Expr::Call { func: Box::new(Expr::PathExpr { segments: vec![String::new(), "str".to_string()], span }), args: vec![e], span };
-            let tambah = |a: Expr, b: Expr| Expr::Binary { op: BinaryOp::Add, lhs: Box::new(a), rhs: Box::new(b), span };
+            let tambah = |a: Expr, b: Expr| Expr::Binary { op: BinaryOp::Add, lhs: Box::new(a), rhs: Box::new(b), span, lit_pecahan: false };
             let catatan = [teks(CATATAN_AWAL), f("berkas"), teks(":"), s(f("baris")), teks(":"), s(f("kolom")), teks(CATATAN_AKHIR)]
                 .into_iter().fold(f("pesan"), tambah);
-            let ada = Expr::Binary { op: BinaryOp::Gt, lhs: Box::new(f("baris")), rhs: Box::new(Expr::Literal(LitKind::bulat(0), span)), span };
+            let ada = Expr::Binary { op: BinaryOp::Gt, lhs: Box::new(f("baris")), rhs: Box::new(Expr::Literal(LitKind::bulat(0), span)), span, lit_pecahan: false };
             let pesan = Expr::Ternary { cond: Box::new(ada), then: Box::new(catatan), else_: Box::new(f("pesan")), span };
             return self.builtin_panik(&[pesan], span);
         }

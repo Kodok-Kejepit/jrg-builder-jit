@@ -339,6 +339,15 @@ impl Compiler {
                         }
                         BinaryOp::And | BinaryOp::Or => unreachable!("short-circuit handled above"),
                     };
+                    // Aturan L pecahan (cuma di bawah `JRG_F32=1`, bytecode lain tidak berubah): pasangannya baru
+                    // diketahui saat jalan, jadi versi `f32` literalnya ikut sebagai konstanta.
+                    if crate::interpreter::konversi::f32_sungguhan() {
+                        use crate::interpreter::konversi::literal_f32;
+                        if let Some((f, kiri)) = literal_f32(rhs).map(|f| (f, 0u32)).or_else(|| literal_f32(lhs).map(|f| (f, 1u32 << 31))) {
+                            let k = self.chunk.add_constant(VmValue::F32(f));
+                            self.chunk.emit_arg(OpCode::LiteralF32, k | kiri);
+                        }
+                    }
                     self.chunk.emit(oc);
                 }
             }

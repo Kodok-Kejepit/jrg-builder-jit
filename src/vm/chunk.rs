@@ -10,6 +10,8 @@ use super::value::VmValue;
 /// Unit kompilasi satu fungsi JRG.
 #[derive(Debug, Clone)]
 pub struct Chunk {
+    /// Anotasi yang memuat `f32` untuk opcode `Sempit` (titik N rencana pecahan; kosong tanpa `JRG_F32=1`).
+    pub bentuk_f32: Vec<crate::parser::TypeExpr>,
     /// Nama fungsi (untuk error + disassembly)
     pub name: String,
     /// Jumlah parameter
@@ -60,6 +62,7 @@ pub struct Chunk {
 impl Chunk {
     pub fn new(name: impl Into<String>, arity: u8) -> Self {
         Chunk {
+            bentuk_f32:  Vec::new(),
             tipe_self:   None,
             saran_lokal: Vec::new(),
             nama_panggil: Vec::new(),
@@ -146,6 +149,12 @@ impl Chunk {
     // ── Constant pool ─────────────────────────────────────────────────────
 
     /// Tambah constant, return index. Yang punya kunci (`kunci_konstanta`) dipakai bersama.
+    /// Anotasi `f32` untuk `Sempit`: indeksnya.
+    pub fn add_bentuk_f32(&mut self, t: &crate::parser::TypeExpr) -> u32 {
+        self.bentuk_f32.push(t.clone());
+        (self.bentuk_f32.len() - 1) as u32
+    }
+
     pub fn add_constant(&mut self, val: VmValue) -> u32 {
         let kunci = kunci_konstanta(&val);
         if let Some(i) = kunci.as_ref().and_then(|k| self.indeks_konstanta.get(k)) {

@@ -151,6 +151,16 @@ impl Vm {
         if let (OpCode::Add, VmValue::Str(_), VmValue::Str(_)) = (op, &a, &b) {
             return a.tambah_milik(&b).map_err(|e| VmError::at(e, sp));
         }
+        // Aturan A pecahan (P1.0), padanan `op_bin_inner`: `f32` berpasangan bilangan dihitung lewat `float` tepat.
+        if matches!(a, VmValue::F32(_)) || matches!(b, VmValue::F32(_)) {
+            if let Some((x, y, sempit)) = crate::vm::value::lebarkan_f32(&a, &b) {
+                let aritmetika = matches!(op, OpCode::Add | OpCode::Sub | OpCode::Mul | OpCode::Div | OpCode::Mod | OpCode::Pow);
+                return Ok(match self.op_biner(op, x, y, sp)? {
+                    VmValue::Float(r) if aritmetika && sempit => VmValue::F32(r as f32),
+                    lain => lain,
+                });
+            }
+        }
         match self.operator_biner_pengguna(&bop, &a, &b) {
             Err(e) => return Err(if e.span.is_none() { VmError::at(e.msg, sp) } else { e }),
             Ok(Some(h)) => return Ok(h),

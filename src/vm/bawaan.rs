@@ -326,11 +326,26 @@ impl Vm {
             match a.get(0) {
                 Some(Int(n))   => Ok(Float(*n as f64)),
                 Some(Float(f)) => Ok(Float(*f)),
+                Some(F32(f))   => Ok(Float(*f as f64)),
                 Some(Bool(b))  => Ok(Float(*b as u8 as f64)),
                 Some(Str(s))   => Ok(Float(k::teks_ke_float(s)?)),
                 Some(Nil)      => Err(k::pesan_nil_jadi("float")),
                 Some(lain)     => Err(k::pesan_tak_bisa_jadi(&lain.type_name_penuh(), "float")),
                 None           => Err(crate::interpreter::pesan_butuh_nilai("float()")),
+            }
+        });
+        // `x as f32` di bawah `JRG_F32=1` (N6, P1.0) — padanan `eval_cast` interpreter, kalimat yang sama.
+        self.def("__jadi_f32", |a| {
+            use crate::interpreter::konversi as k;
+            match a.get(0) {
+                Some(F32(f))   => Ok(F32(*f)),
+                Some(Float(f)) => Ok(F32(*f as f32)),
+                Some(Int(n))   => Ok(F32(k::bulat_ke_f32(*n))),
+                Some(Bool(b))  => Ok(F32(*b as u8 as f32)),
+                Some(Str(s))   => Ok(F32(k::teks_ke_f32(s)?)),
+                Some(Nil)      => Err(k::pesan_nil_jadi("f32")),
+                Some(lain)     => Err(k::pesan_tak_bisa_jadi(&lain.type_name_penuh(), "f32")),
+                None           => Err(crate::interpreter::pesan_butuh_nilai("f32()")),
             }
         });
         // Tanpa argumen DITOLAK, seperti `int()` — dulu `""` di sini, "nil" di acuan.
