@@ -5,7 +5,7 @@ extern crate alloc;
 // Satu salinan tiap modul: biner ini memakai crate lib, jadi `static` (terminal, antrean
 // masukan, hitungan ulangan diag) tidak terbelah dua dan kompilatornya dibangun sekali.
 /// `eprintln!` dalam bahasa pesan yang berlaku.
-macro_rules! epesan { ($($a:tt)*) => { eprintln!("{}", jrgc::terjemah::t(&format!($($a)*))) } }
+macro_rules! epesan { ($($a:tt)*) => { { jrgc::host::siram(); eprintln!("{}", jrgc::terjemah::t(&format!($($a)*))) } } }
 
 use jrgc::lexer;
 use jrgc::diag;
@@ -684,6 +684,7 @@ fn kode_anak_native(s: process::ExitStatus, batas_mib: Option<u64>) -> i32 {
 }
 
 fn keluar(kode: i32) -> ! {
+    jrgc::host::siram();
     crate::term::pulihkan();
     process::exit(kode)
 }
@@ -871,6 +872,8 @@ fn utama() {
         }
     }
 
+    // Akhir program: penampung stdout dikuras sebelum laporan dan kode keluar.
+    jrgc::host::siram();
     // ── Tampilkan laporan profiler ──────────────────────────────────────────
     if cli.profile {
         profiler::report();

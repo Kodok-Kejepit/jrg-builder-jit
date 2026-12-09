@@ -2,7 +2,6 @@
 // Penyuntingan satu baris: panah, riwayat, Home/End, hapus kata. Dipakai REPL.
 
 use crate::term::{baca_tombol_terminal, ukuran, Raw, Tombol};
-use std::io::Write;
 
 pub struct Penyunting {
     riwayat: Vec<String>,
@@ -164,8 +163,8 @@ impl Penyunting {
     }
 
     fn baca_polos(&mut self, prompt: &str) -> Hasil {
-        print!("{}", prompt);
-        let _ = std::io::stdout().flush();
+        crate::host::tulis(prompt);
+        crate::host::siram();
         let mut b = String::new();
         match crate::host::baca_baris(&mut b) {
             Ok(0) | Err(_) => Hasil::Selesai,

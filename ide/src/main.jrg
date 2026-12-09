@@ -209,8 +209,9 @@ fn rencana(nama, masukan, mesin, akar, mode, args) {
 
 fn mulai(nama, masukan, mesin, akar, mode, args) {
     let r = rencana(nama, masukan, mesin, akar, mode, args)?
-    // `kelompok`: Hentikan mematikan juga proses yang dimulai program itu sendiri.
-    let opsi = {"batas_ms": BATAS_MS, "masukan": r["masukan"], "dir": r["dir"], "kelompok": true}
+    // `kelompok`: Hentikan mematikan juga proses yang dimulai program itu sendiri. Keluarannya dibaca SELAGI jalan
+    // lewat pipa, jadi stdout JRG per baris (`JRG_STDOUT=baris`; bawaannya menampung penuh di pipa).
+    let opsi = {"batas_ms": BATAS_MS, "masukan": r["masukan"], "dir": r["dir"], "kelompok": true, "env": {"JRG_STDOUT": "baris"}}
     let id = proses::mulai(r["program"], r["argumen"], opsi)?
     if r["stdin"] { let _ = proses::tutup_masukan(id) }
     return Ok(id)
@@ -273,7 +274,7 @@ fn mulai_konsol(dir) {
         }
     }
     let d = dir == "" $ akar_data() : fs::join(akar_data(), dir)
-    let opsi = {"masukan": awal, "dir": d, "kelompok": true, "env": {"TERM": "dumb", "PYTHONUNBUFFERED": "1"}}
+    let opsi = {"masukan": awal, "dir": d, "kelompok": true, "env": {"TERM": "dumb", "PYTHONUNBUFFERED": "1", "JRG_STDOUT": "baris"}}
     let id = proses::mulai(sh, [], opsi)?
     // Akar menurut shell itu sendiri: di Android direktori data punya dua nama (`/data/user/0`, `/data/data`).
     let akar = str::trim(proses::keluaran(sh, ["-c", "pwd -P"], {"dir": akar_data(), "batas_ms": 5000})?.keluaran)

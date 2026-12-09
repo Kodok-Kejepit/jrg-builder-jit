@@ -57,7 +57,7 @@ pub mod terjemah;
 macro_rules! cetak_t { ($($a:tt)*) => { println!("{}", $crate::terjemah::t(&format!($($a)*))) } }
 /// `eprintln!` dalam bahasa pesan yang berlaku.
 #[macro_export]
-macro_rules! ecetak_t { ($($a:tt)*) => { eprintln!("{}", $crate::terjemah::t(&format!($($a)*))) } }
+macro_rules! ecetak_t { ($($a:tt)*) => { { $crate::host::siram(); eprintln!("{}", $crate::terjemah::t(&format!($($a)*))) } } }
 
 pub mod fmt;
 pub mod uji;

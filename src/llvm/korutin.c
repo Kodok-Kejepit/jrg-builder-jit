@@ -46,6 +46,9 @@ typedef ucontext_t JrgKonteks;
 #endif
 
 void jrg_flush(int32_t);
+// Stack lega (#1396): penjelajah nilai berulang di IR pindah ke segmen baru kalau penunjuk bingkainya di bawah ini.
+extern uintptr_t jrg_stack_tipis;
+#define JRG_LEGA_SISA_KO ((uintptr_t)192 << 10)
 
 #define JRG_KO_STACK ((size_t)1 << 20)
 #define JRG_KO_SELAMAT ((size_t)8 << 20)
@@ -73,6 +76,7 @@ typedef struct JrgKo {
     int tunggu;              // badan `tangkap` yang sedang menunggu channel/kunci/hasil (ada di `jrg_ko_penunggu`)
     int buntu;               // kebuntuan ditemukan selagi ia menunggu: tunggunya jadi galat
     struct JrgKo *tunggu_next;
+    uintptr_t tipis;         // `jrg_stack_tipis` miliknya: di bawah alamat ini stack-nya dianggap menipis
     const void *asan_bawah;  // wilayah stack-nya untuk ASan (cuma dipakai biner ber-`-fsanitize=address`)
     size_t asan_ukuran;
     struct JrgKo *next;
@@ -136,6 +140,8 @@ static void jrg_ko_pindah(JrgKo *ke) {
     jrg_situs = ke->situs;
     dari->rekursi = jrg_rekursi;
     jrg_rekursi = ke->rekursi;
+    dari->tipis = jrg_stack_tipis;
+    jrg_stack_tipis = ke->tipis;
     jrg_ko_kini = ke;
 #if JRG_ASAN
     void *palsu = 0;
@@ -315,6 +321,9 @@ void jrg_ko_spawn(void (*fn)(void *), void *arg) {
         static const char pesan[] = "spawn: tidak bisa memesan stack untuk goroutine baru (memori habis)";
         jrg_panic((const unsigned char *)pesan, (int64_t)(sizeof pesan - 1));
     }
+#if !defined(__wasi__)
+    k->tipis = (uintptr_t)k->stack + JRG_LEGA_SISA_KO;
+#endif
 #if defined(__wasi__)
 #elif defined(__ANDROID__) || defined(JRG_BEBAS)
     mprotect(k->stack, 4096, PROT_NONE);
@@ -360,6 +369,7 @@ void jrg_ko_serah(void) {
 
 // Tidur `mikro` mikrodetik; goroutine lain jalan selama itu.
 void jrg_ko_tidur(int64_t mikro) {
+    jrg_flush(0);  // pengaman stdout: `sleep` menguras penampung, seperti acuan
     if (mikro <= 0) return;
     if (jrg_ko_hidup == 0 && jrg_ko_kini == &jrg_ko_utama) {
         struct timespec ts = { (time_t)(mikro / 1000000), (long)(mikro % 1000000) * 1000 };
@@ -398,6 +408,121 @@ int jrg_ko_di_stack(uintptr_t alamat) {
     if (k->selamat && alamat >= (uintptr_t)k->selamat && alamat < (uintptr_t)k->selamat + JRG_KO_SELAMAT) return 1;
     return k->stack != 0 && alamat >= (uintptr_t)k->stack && alamat < (uintptr_t)k->stack + JRG_KO_STACK;
 }
+
+// ── Stack lega (#1396) — padanan `interpreter::di_stack_lega`: penjelajah nilai berulang (`@tampil.tipe.T`,
+// `@sama.tipe.T`) yang stack-nya menipis melanjutkan panggilan itu di SEGMEN baru, lalu kembali. Segmen dipakai ulang;
+// yang tidak bisa dipesan = "memori habis". Kodenya tetap rekursif, jadi urutan dan hook pemakai sama dengan acuan.
+#define JRG_LEGA_SEGMEN ((size_t)64 << 20)
+#define JRG_LEGA_SISA ((uintptr_t)256 << 10)
+#define JRG_LEGA_CADANGAN 8
+static char *jrg_lega_cadangan[JRG_LEGA_CADANGAN];
+static int jrg_lega_n;
+static char *jrg_lega_aktif[256];                // segmen yang sedang dipakai, untuk penangan SIGSEGV
+static int jrg_lega_dalam;
+static void (*jrg_lega_fn)(void *);
+static void *jrg_lega_arg;
+
+// Penangan SIGSEGV: alamat di halaman penjaga sebuah segmen aktif = stack habis.
+int jrg_lega_di_segmen(uintptr_t alamat) {
+    for (int i = 0; i < jrg_lega_dalam && i < 256; i++) {
+        uintptr_t b = (uintptr_t)jrg_lega_aktif[i];
+        if (alamat >= b && alamat < b + JRG_LEGA_SEGMEN) return 1;
+    }
+    return 0;
+}
+
+#if defined(__wasi__)
+void jrg_stack_lega(void (*f)(void *), void *arg) { f(arg); }
+#else
+static char *jrg_lega_ambil(void) {
+    if (jrg_lega_n > 0) return jrg_lega_cadangan[--jrg_lega_n];
+    char *s = mmap(0, JRG_LEGA_SEGMEN, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (s == MAP_FAILED) {
+        static const char pesan[] = "memori habis: stack tambahan untuk nilai bersarang dalam tidak bisa dipesan";
+        jrg_panic((const unsigned char *)pesan, (int64_t)(sizeof pesan - 1));
+    }
+    mprotect(s, 4096, PROT_NONE);
+    return s;
+}
+static void jrg_lega_kembalikan(char *s) {
+    if (jrg_lega_n < JRG_LEGA_CADANGAN) jrg_lega_cadangan[jrg_lega_n++] = s;
+    else munmap(s, JRG_LEGA_SEGMEN);
+}
+#if JRG_ASAN
+// ASan diberi tahu dua arah: masuk segmen dan kembali ke stack asal (pola `jrg_ko_pindah`).
+static const void *jrg_lega_asal_bawah;
+static size_t jrg_lega_asal_ukuran;
+static void *jrg_lega_palsu;
+#define JRG_LEGA_TIBA() __sanitizer_finish_switch_fiber(jrg_lega_palsu, &jrg_lega_asal_bawah, &jrg_lega_asal_ukuran)
+#define JRG_LEGA_PULANG() __sanitizer_start_switch_fiber(&jrg_lega_palsu, jrg_lega_asal_bawah, jrg_lega_asal_ukuran)
+#else
+#define JRG_LEGA_TIBA() ((void)0)
+#define JRG_LEGA_PULANG() ((void)0)
+#endif
+#if defined(__ANDROID__) || defined(JRG_BEBAS)
+static void **jrg_lega_balik;
+static void jrg_lega_masuk(void) {
+    JRG_LEGA_TIBA();
+    void (*f)(void *) = jrg_lega_fn;
+    void *arg = jrg_lega_arg;
+    void **balik = jrg_lega_balik;
+    f(arg);
+    JRG_LEGA_PULANG();
+    void *buang;
+    jrg_ko_tukar(&buang, *balik);
+}
+#else
+static void jrg_lega_masuk(void) {
+    JRG_LEGA_TIBA();
+    jrg_lega_fn(jrg_lega_arg);
+    JRG_LEGA_PULANG();
+}
+#endif
+
+void jrg_stack_lega(void (*f)(void *), void *arg) {
+    char *seg = jrg_lega_ambil();
+    uintptr_t lama = jrg_stack_tipis;
+    if (jrg_lega_dalam < 256) jrg_lega_aktif[jrg_lega_dalam] = seg;
+    jrg_lega_dalam++;
+    jrg_stack_tipis = (uintptr_t)seg + 4096 + JRG_LEGA_SISA;
+    jrg_lega_fn = f;
+    jrg_lega_arg = arg;
+#if JRG_ASAN
+    void *palsu_lama = jrg_lega_palsu;
+    const void *bawah_lama = jrg_lega_asal_bawah;
+    size_t ukuran_lama = jrg_lega_asal_ukuran;
+    __sanitizer_start_switch_fiber(&jrg_lega_palsu, seg, JRG_LEGA_SEGMEN);
+#endif
+#if defined(__ANDROID__) || defined(JRG_BEBAS)
+    uintptr_t puncak = ((uintptr_t)seg + JRG_LEGA_SEGMEN) & ~(uintptr_t)15;
+    void **bingkai = (void **)(puncak - JRG_KO_BINGKAI);
+    memset(bingkai, 0, JRG_KO_BINGKAI);
+    bingkai[JRG_KO_KEMBALI] = (void *)jrg_lega_masuk;
+    void *simpan = 0;
+    void **balik_lama = jrg_lega_balik;
+    jrg_lega_balik = &simpan;
+    jrg_ko_tukar(&simpan, bingkai);
+    jrg_lega_balik = balik_lama;
+#else
+    ucontext_t balik, baru;
+    getcontext(&baru);
+    baru.uc_stack.ss_sp = seg;
+    baru.uc_stack.ss_size = JRG_LEGA_SEGMEN;
+    baru.uc_link = &balik;
+    makecontext(&baru, jrg_lega_masuk, 0);
+    swapcontext(&balik, &baru);
+#endif
+#if JRG_ASAN
+    __sanitizer_finish_switch_fiber(jrg_lega_palsu, 0, 0);
+    jrg_lega_palsu = palsu_lama;
+    jrg_lega_asal_bawah = bawah_lama;
+    jrg_lega_asal_ukuran = ukuran_lama;
+#endif
+    jrg_lega_dalam--;
+    jrg_stack_tipis = lama;
+    jrg_lega_kembalikan(seg);
+}
+#endif
 
 // Dari penangan sinyal stack habis: lanjutkan `fn` di stack baru milik korutin ini, supaya
 // `defer`-nya bisa jalan. Jawab 0 kalau stack penyelamatnya sendiri yang habis.

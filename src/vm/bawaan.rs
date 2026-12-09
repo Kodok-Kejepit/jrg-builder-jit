@@ -147,11 +147,11 @@ impl Vm {
 
         // I/O
         self.def("wok",    |a| { let mut s = gabung_tampil(a); s.push('\n'); crate::host::tulis(&s); Ok(VmValue::Unit) });
-        self.def("wok_",   |a| { crate::host::tulis(&gabung_tampil(a)); crate::host::siram(); Ok(VmValue::Unit) });
+        self.def("wok_",   |a| { crate::host::tulis(&gabung_tampil(a)); crate::host::siram_cetak(); Ok(VmValue::Unit) });
         self.def("tok",    |a| {
             if !a.is_empty() {
                 crate::host::tulis(&gabung_tampil(a));
-                crate::host::siram();
+                crate::host::siram_cetak();
             }
             let mut sp = String::new();
             match crate::host::baca_baris(&mut sp) {

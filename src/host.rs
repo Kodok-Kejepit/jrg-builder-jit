@@ -45,6 +45,7 @@ mod imp {
     pub fn isi_antrean_uji(b: &[u8]) { antre().extend(b); }
 
     pub fn baca_masukan(buf: &mut [u8]) -> io::Result<usize> {
+        siram();
         let mut kunci = io::stdin().lock();
         if antre().is_empty() { tarik(&mut kunci)?; }
         let mut q = antre();
@@ -53,12 +54,80 @@ mod imp {
         Ok(n)
     }
 
-    pub fn tulis(s: &str) { tulis_ke(&mut io::stdout().lock(), "stdout", &[s.as_bytes()]); }
-    pub fn tulis_baris(s: &str) { tulis_ke(&mut io::stdout().lock(), "stdout", &[s.as_bytes(), b"\n"]); }
-    pub fn galat(s: &str) { tulis_ke(&mut io::stderr().lock(), "stderr", &[s.as_bytes()]); }
-    pub fn galat_baris(s: &str) { tulis_ke(&mut io::stderr().lock(), "stderr", &[s.as_bytes(), b"\n"]); }
+    // Penampung stdout (keputusan pemilik 2026-12-08): stdout yang BUKAN terminal ditampung penuh (16 KiB) dan
+    // dikuras di tiap titik sinkron — stderr, stdin, tidur, program lain, keluar, akhir program — jadi urutan di
+    // dalam satu program pada `2>&1` tetap. Terminal tetap per baris. Aturannya sama dengan runtime LLVM.
+    use std::sync::atomic::{AtomicU8, Ordering};
+    const KAPASITAS: usize = 16 * 1024;
+    /// 0 belum diputuskan, 1 langsung (terminal, jembatan LLVM, `JRG_STDOUT=baris`), 2 tampung.
+    static MODE: AtomicU8 = AtomicU8::new(0);
+    static TAMPUNG: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+    fn menampung() -> bool {
+        match MODE.load(Ordering::Relaxed) {
+            1 => false,
+            2 => true,
+            _ => {
+                use std::io::IsTerminal;
+                let baris = std::env::var("JRG_STDOUT").is_ok_and(|v| v == "baris");
+                let m = if baris || io::stdout().is_terminal() { 1 } else { 2 };
+                if m == 2 && MODE.compare_exchange(0, 2, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+                    // Jalur keluar mana pun (`process::exit` di `jrgm`, akhir `main`, penyunting) menguras penampung:
+                    // `atexit` libc, bukan daftar situs yang harus diingat satu per satu.
+                    extern "C" { fn atexit(cb: extern "C" fn()) -> i32; }
+                    extern "C" fn kuras_di_akhir() { siram_panik() }
+                    unsafe { atexit(kuras_di_akhir); }
+                    return true;
+                }
+                MODE.store(m, Ordering::Relaxed);
+                m == 2
+            }
+        }
+    }
+    pub fn stdout_langsung() { kuras(); MODE.store(1, Ordering::Relaxed); }
+
+    fn tampung(potong: &[&[u8]]) {
+        let mut b = TAMPUNG.lock().unwrap_or_else(|p| p.into_inner());
+        for p in potong { b.extend_from_slice(p); }
+        if b.len() >= KAPASITAS { tulis_isi(&mut b); }
+    }
+    fn tulis_isi(b: &mut Vec<u8>) {
+        if b.is_empty() { return; }
+        let mut o = io::stdout().lock();
+        tulis_ke(&mut o, "stdout", &[b.as_slice()]);
+        b.clear();
+        if let Err(e) = o.flush() { if e.kind() == io::ErrorKind::BrokenPipe { super::pipa_putus() } }
+    }
+    fn kuras() {
+        if MODE.load(Ordering::Relaxed) != 2 { return; }
+        let mut b = TAMPUNG.lock().unwrap_or_else(|p| p.into_inner());
+        tulis_isi(&mut b);
+    }
+    /// Jalur panik: `try_lock` saja — kuncinya bisa sedang dipegang thread yang panik itu sendiri.
+    pub fn siram_panik() {
+        if MODE.load(Ordering::Relaxed) != 2 { return; }
+        if let Ok(mut b) = TAMPUNG.try_lock() {
+            if !b.is_empty() { let _ = io::stdout().lock().write_all(&b); b.clear(); let _ = io::stdout().flush(); }
+        }
+    }
+
+    pub fn tulis(s: &str) {
+        if menampung() { tampung(&[s.as_bytes()]) } else { tulis_ke(&mut io::stdout().lock(), "stdout", &[s.as_bytes()]) }
+    }
+    pub fn tulis_baris(s: &str) {
+        if menampung() { tampung(&[s.as_bytes(), b"\n"]) }
+        else { tulis_ke(&mut io::stdout().lock(), "stdout", &[s.as_bytes(), b"\n"]) }
+    }
+    pub fn galat(s: &str) { kuras(); tulis_ke(&mut io::stderr().lock(), "stderr", &[s.as_bytes()]); }
+    pub fn galat_baris(s: &str) { kuras(); tulis_ke(&mut io::stderr().lock(), "stderr", &[s.as_bytes(), b"\n"]); }
+    /// Titik sinkron: penampung dikuras dan stdout std disiram.
     pub fn siram() {
+        kuras();
         if let Err(e) = io::stdout().flush() { if e.kind() == io::ErrorKind::BrokenPipe { super::pipa_putus() } }
+    }
+    /// Sesudah mencetak (`wok`, `wok_`): terlihat SEKARANG cuma di terminal; penampung dibiarkan penuh dulu.
+    pub fn siram_cetak() {
+        if MODE.load(Ordering::Relaxed) != 2 { siram() }
     }
 
     /// Seperti `print!`, kecuali pipa yang ditutup pembacanya: itu bukan galat program
@@ -72,6 +141,7 @@ mod imp {
         }
     }
     pub fn baca_baris(buf: &mut String) -> io::Result<usize> {
+        siram();
         let mut kunci = io::stdin().lock();
         let mut baris: Vec<u8> = Vec::new();
         loop {
@@ -121,8 +191,9 @@ mod imp {
         let mut buf = vec![0u8; n];
         (unsafe { random_get(buf.as_mut_ptr(), n) } == 0).then_some(buf)
     }
-    pub fn tidur(d: Duration) { std::thread::sleep(d) }
+    pub fn tidur(d: Duration) { siram(); std::thread::sleep(d) }
     pub fn keluar(kode: i32) -> ! {
+        siram();
         // `process::exit` tidak menjalankan `Drop` milik `static`, jadi terminal yang
         // dibuat raw oleh programnya harus dipulihkan DI SINI, bukan diandaikan.
         crate::term::pulihkan();
@@ -168,6 +239,9 @@ mod imp {
     pub fn galat(s: &str) { kirim(2, s); }
     pub fn galat_baris(s: &str) { kirim(2, &dengan_baris(s)); }
     pub fn siram() {}
+    pub fn siram_cetak() {}
+    pub fn stdout_langsung() {}
+    pub fn siram_panik() {}
     pub fn baca_baris(_: &mut String) -> io::Result<usize> {
         Err(io::Error::new(io::ErrorKind::Unsupported,
             "di peramban tidak ada masukan dari keyboard — jalankan dengan `jrgc` di mesinmu"))
@@ -342,6 +416,12 @@ pub fn galat(s: &str) { imp::galat(s) }
 pub fn galat_baris(s: &str) { imp::galat_baris(s) }
 /// Dorong stdout keluar sekarang.
 pub fn siram() { imp::siram() }
+/// Sesudah mencetak: kuras cuma kalau stdout langsung (terminal), lihat penampung di `imp`.
+pub fn siram_cetak() { imp::siram_cetak() }
+/// Kuras dari hook panik (tidak menunggu kunci).
+pub fn siram_panik() { imp::siram_panik() }
+/// Jembatan builtin di biner LLVM: runtime C yang menampung, `host` menulis langsung (satu penampung per proses).
+pub fn stdout_langsung() { imp::stdout_langsung() }
 /// Satu baris dari stdin, seperti `BufRead::read_line`.
 pub fn baca_baris(buf: &mut String) -> io::Result<usize> { imp::baca_baris(buf) }
 /// Byte mentah dari stdin (untuk tombol), lewat antrean yang SAMA dengan [`baca_baris`].

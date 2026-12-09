@@ -364,6 +364,7 @@ pub fn pasang_pengait_panik() { pasang_pengait_panik_dengan(|| {}) }
 pub fn pasang_pengait_panik_dengan(juga: fn()) {
     let lama = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        crate::host::siram_panik();
         pulihkan();
         juga();
         if crate::host::panik_pipa_putus(info.payload()) { crate::host::akhiri_pipa_putus() }
@@ -733,6 +734,7 @@ fn baca_csi(masuk: &mut impl Read) -> Tombol {
 /// Tulis lalu paksa keluar. Tanpa flush, keluaran editor tertahan di buffer
 /// dan layar terlihat membeku.
 pub fn tulis(s: &str) {
+    crate::host::siram();
     let mut o = std::io::stdout();
     let _ = o.write_all(s.as_bytes());
     let _ = o.flush();

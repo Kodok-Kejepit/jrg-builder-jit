@@ -113,20 +113,20 @@ impl Interpreter {
                     let s = self.tampil_gabung(&args)?;
                     crate::host::tulis_baris(&s);
                 }
-                crate::host::siram();
+                crate::host::siram_cetak();
                 Ok(Value::Unit)
             }
             FmtWokNoNl => {
                 let s = self.tampil_gabung(&args)?;
                 crate::host::tulis(&s);
-                crate::host::siram();
+                crate::host::siram_cetak();
                 Ok(Value::Unit)
             }
             FmtTok => {
                 if !args.is_empty() {
                     let s = self.tampil_gabung(&args)?;
                     crate::host::tulis(&s);
-                    crate::host::siram();
+                    crate::host::siram_cetak();
                 }
                 let mut line = String::new();
                 match crate::host::baca_baris(&mut line) {

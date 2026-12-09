@@ -2655,3 +2655,97 @@ fn bulat_lawan_pecahan_dibandingkan_tepat_di_llvm() {
     let h = jalankan_llvm(BANDING_BULAT_PECAHAN);
     assert!(h.sukses && h.keluaran == BANDING_BULAT_PECAHAN_HARAP, "{}\n{}", h.keluaran, h.galat);
 }
+
+/// Pengaman stdout (keputusan pemilik 2026-12-08): stdout yang dipipa ditampung penuh di tiga mesin, tapi dikuras
+/// sebelum stderr, stdin (`tok`), `sleep`, program lain, galat dan akhir program — jadi keluaran GABUNGAN `2>&1` sama
+/// persis dengan urutan tulis program, di tiga mesin. Kasus kedua melewati batas penampung 16 KiB.
+const URUT_GABUNG: &str = r#"package main
+pub fn main() {
+    wok("satu")
+    eprint("dua")
+    wok("tiga")
+    let n = tok("nama? ")
+    wok("halo", n)
+    sleep(0.01)
+    wok("empat")
+    let r = proses::status("echo", ["lima"])
+    wok("enam", r)
+    for i in 0..1500 { wok("baris", i) }
+    eprint("tujuh")
+    wok("delapan")
+    let x = [1, 2]
+    wok(x[5])
+}
+"#;
+
+#[test]
+fn urutan_stdout_stderr_sama_di_tiga_mesin() {
+    if !ada_clang() { return; }
+    let dir = dir_uji("urut");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, URUT_GABUNG).expect("tulis sumber");
+    let bin = dir.join("uji.bin");
+    let k = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg("--no-run").arg("-o").arg(&bin)
+        .env("JRG_SOPAN", "1").output().expect("kompilasi");
+    assert!(k.status.success(), "kompilasi LLVM:\n{}", String::from_utf8_lossy(&k.stderr));
+    // Stdout dan stderr SATU pipa (`2>&1`), stdin dari pipa juga.
+    let gabung = |perintah: &str| {
+        let o = Command::new("sh").arg("-c").arg(format!("printf 'Budi\\n' | {} 2>&1", perintah))
+            .env("JRG_SOPAN", "1").env_remove("JRG_STDOUT").output().expect("jalankan");
+        String::from_utf8_lossy(&o.stdout).to_string()
+    };
+    let f = file.display();
+    let interp = gabung(&format!("'{}' '{}'", jrgc(), f));
+    let vm = gabung(&format!("'{}' '{}' --vm", jrgc(), f));
+    let llvm = gabung(&format!("'{}'", bin.display()));
+    let _ = std::fs::remove_dir_all(&dir);
+    // Bagian sebelum galat dipatok; galatnya sendiri dibandingkan antarmesin (kalimatnya milik `GAGAL_SAAT_JALAN`).
+    let mut awal = String::from("satu\ndua\ntiga\nnama? halo Budi\nempat\nlima\nenam Result::Ok(0)\n");
+    for i in 0..1500 { awal.push_str(&format!("baris {}\n", i)); }
+    awal.push_str("tujuh\ndelapan\n");
+    for (nama, h) in [("interpreter", &interp), ("--vm", &vm), ("LLVM", &llvm)] {
+        assert!(h.starts_with(&awal), "{}: urutan `2>&1` salah:\n{}", nama, &h[..h.len().min(400)]);
+        assert!(h[awal.len()..].contains("error"), "{}: galatnya hilang:\n{}", nama, &h[awal.len()..]);
+    }
+    assert_eq!(interp, vm, "galat interpreter dan --vm beda");
+}
+
+/// Stack lega dan tampil linear (#1396): `==`, tampil (`str`, kunci dict, `wok`), `contains` atas rantai 200 ribu simpul
+/// — juga di goroutine (stack 1 MiB) — dijawab SAMA dengan acuan. Dulu LLVM berhenti "rekursi terlalu dalam", dan tampil
+/// yang lolos stack kuadratik (50 ribu simpul dibunuh karena memori habis).
+const RANTAI_DALAM: &str = r#"package main
+enum L { Kosong, Isi(int, L) }
+enum Pohon { Daun(int), Cabang(Pohon, Pohon) }
+fn bangun(n: int) -> L {
+    var d = L::Kosong
+    for i in 0..n { d = L::Isi(i, d) }
+    return d
+}
+fn condong(n: int) -> Pohon {
+    var p = Pohon::Daun(0)
+    for i in 0..n { p = Pohon::Cabang(p, Pohon::Daun(i)) }
+    return p
+}
+pub fn main() {
+    let a = bangun(200000)
+    let b = bangun(200000)
+    let s = str(a)
+    wok(a == b, a != bangun(199999), len(s), s[0:20], [a].contains(b))
+    var d = dict {}
+    d[str(bangun(1000))] = 1
+    wok(len(d), len(str(condong(100000))), condong(100000) == condong(100000))
+    let c = Chan::new(1)
+    spawn { let x = bangun(200000); c <- str(x == bangun(200000)) + " " + str(len(str(x))) }
+    wok(<-c)
+}
+"#;
+
+#[test]
+fn rantai_dalam_ditampilkan_dan_dibandingkan_di_llvm() {
+    if !ada_clang() { return; }
+    let acuan = jalankan_vm(RANTAI_DALAM);
+    let llvm = jalankan_llvm(RANTAI_DALAM);
+    assert!(acuan.sukses, "acuan gagal:\n{}", acuan.galat);
+    assert!(llvm.sukses, "LLVM gagal:\n{}", llvm.galat);
+    assert_eq!(llvm.keluaran, acuan.keluaran);
+}

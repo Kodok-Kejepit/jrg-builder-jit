@@ -586,6 +586,7 @@ fn marshal_arg(
         // di-narrow ke presisi f32 pada tahap ini.
         FfiType::F32 | FfiType::F64 => match val {
             Value::Float(f) => Ok(CArg::F(*f)),
+            Value::F32(f) => Ok(CArg::F(*f as f64)),
             Value::Int(n)   => Ok(CArg::F(*n as f64)),
             other => Err(format!("butuh float, dapat `{}`", crate::ruang_tipe::bersih(&other.type_name()))),
         },
@@ -646,6 +647,7 @@ fn elemen_ke_byte(v: &Value, bits: u8, signed: bool, float: bool) -> Result<[u8;
     if float {
         let f = match v {
             Value::Float(f) => *f,
+            Value::F32(f) => *f as f64,
             Value::Int(n) => *n as f64,
             other => return Err(format!("butuh angka, dapat `{}`", crate::ruang_tipe::bersih(&other.type_name()))),
         };
@@ -740,6 +742,11 @@ fn raw_to_value(raw: CRawRet, kind: FfiType) -> Value {
         },
         // f32 dan f64 kembali sebagai Value::Float yang sama (Value hanya punya satu
         // varian float, f64) — widening f32 -> f64 di dispatch_call sebelum sampai …
+        // Kembalian beranotasi `f32` adalah titik N4: `f32` sungguhan (sakelar rencana pecahan), selain itu `float`.
+        FfiType::F32 if crate::interpreter::konversi::f32_sungguhan() => match raw {
+            CRawRet::F(f) => Value::F32(f as f32),
+            _ => Value::Unit,
+        },
         FfiType::F32 | FfiType::F64 => match raw {
             CRawRet::F(f) => Value::Float(f),
             _ => Value::Unit,

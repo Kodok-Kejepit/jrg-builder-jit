@@ -45,6 +45,8 @@ fn args(v: Option<&Value>, nama: &str) -> Result<Vec<String>, String> {
 fn siapkan(a: &[Value], nama: &str) -> Result<Command, String> {
     let prog = teks(a.first().ok_or_else(|| format!("{}(program, args?)", nama))?, nama, 0)?;
     let arg = args(a.get(1), nama)?;
+    // Program lain menulis ke stdout/stderr yang sama: penampung stdout dikuras sebelum ia jalan.
+    crate::host::siram();
     let mut c = Command::new(&prog);
     c.args(&arg);
     Ok(c)

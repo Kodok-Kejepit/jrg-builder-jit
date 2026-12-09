@@ -32,13 +32,28 @@ impl Codegen {
         super::mangle::llvm_quoted_ident(&nama)
     }
 
-    /// Tampilan `v` lewat `@tampil.tipe.T(ptr)`.
+    /// Tampilan `v` lewat `@tampil.tipe.T(ptr)`. Di badan fungsi bantu tampil, anak bertipe berulang TIDAK ditampilkan
+    /// di tempat: nilainya disalin ke heap dan dicatat (`jrg_tampil_tunda`, penanda di teksnya); di luar badan itu
+    /// `jrg_tampil_rangkai` merangkai semuanya — linear, tanpa rekursi (#1396).
     pub(crate) fn tampil_lewat_bantu(&mut self, v: &Val) -> Val {
         let f = self.simbol_bantu(BantuTipe::Tampil, &v.ty);
-        let p = self.spill_to_place(v);
         let r = self.fresh("tbt.");
+        if self.tampil_di_bantu {
+            self.ensure_extern("declare ptr @jrg_alloc(i64, i64)", "jrg_alloc");
+            self.ensure_extern("declare %JrgStr @jrg_tampil_tunda(ptr, ptr)", "jrg_tampil_tunda");
+            let (n, a) = (self.types.sizeof(&v.ty).max(1), self.types.alignof(&v.ty).max(1));
+            let h = self.fresh("tbh.");
+            self.emit(format!("{} = call ptr @jrg_alloc(i64 {}, i64 {})", h, n, a));
+            self.emit(format!("store {} {}, ptr {}", v.ty.llvm_ty(), v.text, h));
+            self.emit(format!("{} = call %JrgStr @jrg_tampil_tunda(ptr @{}, ptr {})", r, f, h));
+            return Val { text: r, ty: JrgType::Str };
+        }
+        let p = self.spill_to_place(v);
         self.emit(format!("{} = call %JrgStr @{}(ptr {})", r, f, p));
-        Val { text: r, ty: JrgType::Str }
+        self.ensure_extern("declare %JrgStr @jrg_tampil_rangkai(%JrgStr)", "jrg_tampil_rangkai");
+        let g = self.fresh("tbg.");
+        self.emit(format!("{} = call %JrgStr @jrg_tampil_rangkai(%JrgStr {})", g, r));
+        Val { text: g, ty: JrgType::Str }
     }
 
     /// `l == r` lewat `@sama.tipe.T(ptr, ptr) -> i8`, di-AND-kan ke `slot`.
@@ -90,6 +105,56 @@ impl Codegen {
         self.simpan_slot_mentah(fp, t, &baru);
     }
 
+    /// Stack lega (#1396), padanan `interpreter::di_stack_lega`: di awal `@tampil/sama.tipe.T`, kalau penunjuk bingkai
+    /// di bawah `jrg_stack_tipis`, panggilan ini dilanjutkan di segmen stack baru lewat trampolin `@lega.*` — satu
+    /// `load` dan satu bandingan untuk rantai pendek. Rantai sejuta simpul tidak lagi menghabiskan stack.
+    fn prolog_lega(&mut self, jenis: BantuTipe, ty: &JrgType) {
+        let (pak_ty, kembali) = match jenis {
+            BantuTipe::Tampil => ("{ ptr, %JrgStr }", "%JrgStr"),
+            BantuTipe::Sama => ("{ ptr, ptr, i8 }", "i8"),
+            BantuTipe::Salin => return,
+        };
+        let bantu = super::mangle::llvm_quoted_ident(&Self::nama_bantu(jenis, ty));
+        let lega = super::mangle::llvm_quoted_ident(&format!("lega.{}", Self::nama_bantu(jenis, ty)));
+        // Trampolin: argumen dan hasil lewat satu paket di stack asal.
+        let tubuh = match jenis {
+            BantuTipe::Tampil => format!("  %p = load ptr, ptr %k\n  %r = call %JrgStr @{bantu}(ptr %p)\n\
+                  %q = getelementptr inbounds {pak_ty}, ptr %k, i32 0, i32 1\n  store %JrgStr %r, ptr %q\n  ret void\n"),
+            _ => format!("  %a = load ptr, ptr %k\n  %bq = getelementptr inbounds {pak_ty}, ptr %k, i32 0, i32 1\n\
+                  %b = load ptr, ptr %bq\n  %r = call i8 @{bantu}(ptr %a, ptr %b)\n\
+                  %q = getelementptr inbounds {pak_ty}, ptr %k, i32 0, i32 2\n  store i8 %r, ptr %q\n  ret void\n"),
+        };
+        self.tambah_definisi(format!("define internal void @{lega}(ptr %k) {{\n{tubuh}}}\n"));
+        self.ensure_extern("declare ptr @llvm.frameaddress.p0(i32) nounwind readnone", "llvm.frameaddress.p0");
+        self.ensure_extern("@jrg_stack_tipis = external global i64", "jrg_stack_tipis");
+        self.ensure_extern("declare void @jrg_stack_lega(ptr, ptr)", "jrg_stack_lega");
+        let pak = self.alloca_raw("lega.", pak_ty, Some(8));
+        let (fa, fi, tp, ti) = (self.fresh("lega.fa."), self.fresh("lega.fi."), self.fresh("lega.tp."), self.fresh("lega.ti."));
+        self.emit(format!("{fa} = call ptr @llvm.frameaddress.p0(i32 0)"));
+        self.emit(format!("{fi} = ptrtoint ptr {fa} to i64"));
+        self.emit(format!("{tp} = load i64, ptr @jrg_stack_tipis"));
+        self.emit(format!("{ti} = icmp ult i64 {fi}, {tp}"));
+        let (pindah, lanjut) = (self.fresh_label("lega.pindah"), self.fresh_label("lega.lanjut"));
+        self.terminate_unlikely_true(&ti, &pindah, &lanjut);
+        self.start_block(pindah);
+        match jenis {
+            BantuTipe::Tampil => self.emit(format!("store ptr %p, ptr {pak}")),
+            _ => {
+                let bq = self.fresh("lega.bq.");
+                self.emit(format!("store ptr %a, ptr {pak}"));
+                self.emit(format!("{bq} = getelementptr inbounds {pak_ty}, ptr {pak}, i32 0, i32 1"));
+                self.emit(format!("store ptr %b, ptr {bq}"));
+            }
+        }
+        self.emit(format!("call void @jrg_stack_lega(ptr @{lega}, ptr {pak})"));
+        let (q, r) = (self.fresh("lega.q."), self.fresh("lega.r."));
+        let i = if matches!(jenis, BantuTipe::Tampil) { 1 } else { 2 };
+        self.emit(format!("{q} = getelementptr inbounds {pak_ty}, ptr {pak}, i32 0, i32 {i}"));
+        self.emit(format!("{r} = load {kembali}, ptr {q}"));
+        self.terminate(format!("ret {kembali} {r}"));
+        self.start_block(lanjut);
+    }
+
     pub(crate) fn pancarkan_bantu_tipe(&mut self, jenis: BantuTipe, ty: &JrgType) -> Result<(), String> {
         let (JrgType::Struct(n) | JrgType::Enum(n)) = ty else { return Ok(()) };
         let nama = super::mangle::llvm_quoted_ident(&Self::nama_bantu(jenis, ty));
@@ -98,13 +163,18 @@ impl Codegen {
         let def = match jenis {
             BantuTipe::Tampil => {
                 self.mulai_fungsi_kosong(JrgType::Str);
+                self.prolog_lega(jenis, ty);
+                let di_bantu = std::mem::replace(&mut self.tampil_di_bantu, true);
                 let v = self.load_place("%p", ty);
-                let s = self.build_display_str(&v)?;
+                let s = self.build_display_str(&v);
+                self.tampil_di_bantu = di_bantu;
+                let s = s?;
                 self.emit_return(&s, &JrgType::Str);
                 format!("define internal %JrgStr @{}(ptr %p) {{\n{}}}\n", nama, self.take_function_body())
             }
             BantuTipe::Sama => {
                 self.mulai_fungsi_kosong(JrgType::I8);
+                self.prolog_lega(jenis, ty);
                 let a = self.load_place("%a", ty);
                 let b = self.load_place("%b", ty);
                 let slot = self.alloca_raw("sbt.", "i8", Some(1));

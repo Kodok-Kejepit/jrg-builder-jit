@@ -2153,8 +2153,24 @@ pub fn main() {
         assert_eq!(jalan(vm, DICT_F32, true), "dict {a: 0.1, b: 2.5} f32\nf32 false", "dict, vm={}", vm);
         // N5 payload: varian tuple, varian ber-field, konstruktor sebagai nilai.
         assert_eq!(jalan(vm, ENUM_F32, true), "0.1 f32 0.1 f32 3 f32\n0.1 f32", "enum, vm={}", vm);
+        // FFI: `f32` menyeberang ke `extern "C"` (dilebarkan tepat) dan kembalian beranotasi `f32` adalah titik N4 —
+        // sama dengan LLVM (`examples/ffi_f32_demo.jrg`). Dulu acuan menolak argumen `f32` dan mengembalikan `float`.
+        if std::path::Path::new("/lib/x86_64-linux-gnu/libm.so.6").exists() || std::path::Path::new("/usr/lib/libm.so.6").exists() {
+            assert_eq!(jalan(vm, FFI_F32, true), "1.4142135 f32 0.3162277683729184 float", "ffi, vm={}", vm);
+        }
     }
 }
+const FFI_F32: &str = r#"package main
+extern "C" "libm.so.6" {
+    fn sqrtf(x: f32) -> f32
+    fn sqrt(x: f64) -> f64
+}
+pub fn main() {
+    let x: f32 = 2.0
+    let y = 0.1 as f32
+    wok(sqrtf(x)?, typeof(sqrtf(x)?), sqrt(y)?, typeof(sqrt(y)?))
+}
+"#;
 const ENUM_F32: &str = r#"package main
 enum E { A(f32), B { x: f32 }, C(int, f32) }
 fn nilai(e: E) -> string {

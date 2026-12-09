@@ -208,6 +208,8 @@ impl HotReloader {
         println!("{} #{}", bold_cyan("[jrg:watch] ↺ Reload"), self.reloads);
 
         let mut cmd = std::process::Command::new(biner_jrgc());
+        // Anaknya dimatikan tiap muat ulang: keluarannya per baris, supaya yang belum dikuras tidak hilang bersamanya.
+        cmd.env("JRG_STDOUT", "baris");
         cmd.arg(&self.cfg.entry);
         if self.cfg.use_jit   { cmd.arg("--jit"); } else if self.cfg.use_vm { cmd.arg("--vm"); }
         if self.cfg.profiling { cmd.arg("--profile"); }

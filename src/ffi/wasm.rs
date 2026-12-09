@@ -1140,6 +1140,8 @@ fn nilai_ke_wasm(v: &Value, t: Tipe, ke: usize) -> Result<Nilai, String> {
         (Tipe::I64, Value::Int(i)) => Nilai::I64(i64::try_from(*i).map_err(|_| format!(
             "argumen ke-{} ({}) tidak muat di `i64`", ke + 1, i))?),
         (Tipe::F32, Value::Float(f)) => Nilai::F32(*f as f32),
+        (Tipe::F32, Value::F32(f)) => Nilai::F32(*f),
+        (Tipe::F64, Value::F32(f)) => Nilai::F64(*f as f64),
         (Tipe::F32, Value::Int(i)) => Nilai::F32(*i as f32),
         (Tipe::F64, Value::Float(f)) => Nilai::F64(*f),
         (Tipe::F64, Value::Int(i)) => Nilai::F64(*i as f64),
@@ -1151,6 +1153,8 @@ fn wasm_ke_nilai(v: Nilai) -> Value {
     match v {
         Nilai::I32(i) => Value::Int(i as i128),
         Nilai::I64(i) => Value::Int(i as i128),
+        // Kembalian `f32` WASM: `f32` sungguhan (titik N4 rencana pecahan), `float` kalau sakelarnya mati.
+        Nilai::F32(f) if crate::interpreter::konversi::f32_sungguhan() => Value::F32(f),
         Nilai::F32(f) => Value::Float(f as f64),
         Nilai::F64(f) => Value::Float(f),
     }

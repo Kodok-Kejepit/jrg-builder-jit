@@ -11,6 +11,8 @@ void jrg_panic_stack_habis(void);
 void jrg_tunda_buang(void);
 int jrg_ko_di_stack(uintptr_t alamat);
 int jrg_ko_selamatkan(void (*fn)(void));
+int jrg_lega_di_segmen(uintptr_t alamat);
+extern uintptr_t jrg_stack_tipis;
 
 static char jrg_stack_cadangan[64 * 1024];
 static uintptr_t jrg_stack_atas, jrg_stack_bawah;
@@ -27,7 +29,7 @@ static void jrg_tangani_stack(int sinyal, siginfo_t *info, void *konteks) {
     (void)konteks;
     uintptr_t alamat = (uintptr_t)info->si_addr;
     // Cuma galat di wilayah stack (plus halaman penjaganya) yang berarti stack habis.
-    if ((alamat < jrg_stack_atas && alamat >= jrg_stack_bawah) || jrg_ko_di_stack(alamat)) {
+    if ((alamat < jrg_stack_atas && alamat >= jrg_stack_bawah) || jrg_ko_di_stack(alamat) || jrg_lega_di_segmen(alamat)) {
         // Di stack baru `defer` jalan dan goroutine bisa berhenti sendirian; kalau stack
         // penyelamatnya pun habis, laporkan dari sini tanpa menjalankan sisanya.
         jrg_ko_selamatkan(jrg_lapor_stack);
@@ -52,6 +54,8 @@ __attribute__((constructor)) static void jrg_pasang_jaga_stack(void) {
     jrg_stack_atas = (uintptr_t)&penanda + ((uintptr_t)1 << 20);
     uintptr_t turun = besar + ((uintptr_t)1 << 20);
     jrg_stack_bawah = (uintptr_t)&penanda > turun ? (uintptr_t)&penanda - turun : 0;
+    // Stack lega: sisakan 256 KiB di atas batas rlimit sebelum penjelajah nilai pindah ke segmen baru.
+    if ((uintptr_t)&penanda > besar + ((uintptr_t)512 << 10)) jrg_stack_tipis = (uintptr_t)&penanda - besar + ((uintptr_t)256 << 10);
 
     stack_t cadangan;
     memset(&cadangan, 0, sizeof cadangan);

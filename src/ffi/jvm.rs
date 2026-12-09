@@ -565,9 +565,16 @@ fn bil(v: &Value) -> Option<i64> {
     match v { Value::Int(i) => i64::try_from(*i).ok(), _ => None }
 }
 
+/// Java `float` (32 bit) masuk sebagai `f32` sungguhan, satu aturan dengan `extern "C"` dan WASM (keputusan Agus
+/// 2026-12-10); `float` kalau sakelar rencana pecahan mati.
+fn pecahan32(f: f32) -> Value {
+    if crate::interpreter::konversi::f32_sungguhan() { Value::F32(f) } else { Value::Float(f as f64) }
+}
+
 fn pecahan(v: &Value) -> Option<f64> {
     match v {
         Value::Float(f) => Some(*f),
+        Value::F32(f) => Some(*f as f64),
         Value::Int(i) => Some(*i as f64),
         _ => None,
     }
@@ -664,7 +671,7 @@ unsafe fn panggil_menurut_return(
         "C" => Value::Int(panggil!(idx::CALL_STATIC_CHAR_A, u16) as i128),
         "Z" => Value::Bool(panggil!(idx::CALL_STATIC_BOOLEAN_A, u8) != 0),
         "D" => Value::Float(panggil!(idx::CALL_STATIC_DOUBLE_A, f64)),
-        "F" => Value::Float(panggil!(idx::CALL_STATIC_FLOAT_A, f32) as f64),
+        "F" => pecahan32(panggil!(idx::CALL_STATIC_FLOAT_A, f32)),
         "Ljava/lang/String;" => {
             let o = panggil!(idx::CALL_STATIC_OBJECT_A, *mut c_void);
             // `null` Java bukan string kosong, jadi ia jadi `nil` — bukan
@@ -824,7 +831,7 @@ unsafe fn panggil_instance(
         "C" => Value::Int(panggil!(idx::CALL_CHAR_A, u16) as i128),
         "Z" => Value::Bool(panggil!(idx::CALL_BOOLEAN_A, u8) != 0),
         "D" => Value::Float(panggil!(idx::CALL_DOUBLE_A, f64)),
-        "F" => Value::Float(panggil!(idx::CALL_FLOAT_A, f32) as f64),
+        "F" => pecahan32(panggil!(idx::CALL_FLOAT_A, f32)),
         "Ljava/lang/String;" => {
             let o = panggil!(idx::CALL_OBJECT_METHOD_A, *mut c_void);
             let s = ambil_string(env, o);
@@ -920,7 +927,7 @@ unsafe fn baca_field(
         "C" => Value::Int(baca!(idx::GET_STATIC_CHAR_FIELD, idx::GET_CHAR_FIELD, u16) as i128),
         "Z" => Value::Bool(baca!(idx::GET_STATIC_BOOLEAN_FIELD, idx::GET_BOOLEAN_FIELD, u8) != 0),
         "D" => Value::Float(baca!(idx::GET_STATIC_DOUBLE_FIELD, idx::GET_DOUBLE_FIELD, f64)),
-        "F" => Value::Float(baca!(idx::GET_STATIC_FLOAT_FIELD, idx::GET_FLOAT_FIELD, f32) as f64),
+        "F" => pecahan32(baca!(idx::GET_STATIC_FLOAT_FIELD, idx::GET_FLOAT_FIELD, f32)),
         "Ljava/lang/String;" => {
             let o = baca!(idx::GET_STATIC_OBJECT_FIELD, idx::GET_OBJECT_FIELD, *mut c_void);
             let s = ambil_string(env, o);

@@ -1237,7 +1237,7 @@ pub fn serve_dgn(
         Ok(l) => l,
         Err(e) => return Ok(err_value(format!("dok::serve: gagal bind '{}': {}", addr, crate::host::galat_io(&e)))),
     };
-    eprintln!("[dok] listening on http://{}", addr);
+    crate::host::galat_baris(&format!("[dok] listening on http://{}", addr));
 
     let hidup = std::sync::Arc::new(AtomicUsize::new(0));
     for incoming in listener.incoming() {
@@ -1257,7 +1257,7 @@ pub fn serve_dgn(
             .stack_size(crate::interpreter::Interpreter::INTERPRETER_STACK_SIZE)
             .spawn(move || { crate::interpreter::catat_puncak_stack(); let _jaga = jaga; handle_connection(&mut pemanggil, router_id, stream) });
         if let Err(e) = utas {
-            eprintln!("[dok] tidak bisa membuat utas untuk koneksi baru: {}", crate::host::galat_io(&e));
+            crate::host::galat_baris(&format!("[dok] tidak bisa membuat utas untuk koneksi baru: {}", crate::host::galat_io(&e)));
         }
     }
 

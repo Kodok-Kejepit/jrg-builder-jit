@@ -1165,6 +1165,90 @@ int32_t jrg_buram_ke_bertanda(const JrgAny *a, JrgAny *out) {
 }
 
 __attribute__((weak)) int32_t jrg_jembatan_panggil(const char *, int64_t, const JrgAny *, int64_t, JrgAny *, const JrgKait *);
+void jrg_flush(int32_t);
+// Tampil nilai berulang secara linear (#1396). Di badan `@tampil.tipe.T`, tampilan anak bertipe berulang diganti
+// PENANDA (bita 0xFF — tidak pernah ada di UTF-8 sah — lalu 8 bita nomor) dan anaknya dicatat; di luar badan itu
+// `jrg_tampil_rangkai` mengurai penanda dengan tumpukan eksplisit ke satu penyangga. Dulu tiap tingkat menyalin seluruh
+// tampilan anaknya (kuadratik waktu dan memori) dan memanggil dirinya per simpul (stack habis di rantai dalam).
+typedef JrgStr (*JrgTampilFn)(void *);
+typedef struct { JrgTampilFn fn; void *p; } JrgTampilTunda;
+static JrgTampilTunda *jrg_tampil_daftar;
+static int64_t jrg_tampil_n, jrg_tampil_kap, jrg_tampil_aktif;
+
+JrgStr jrg_tampil_tunda(JrgTampilFn fn, void *p) {
+    if (jrg_tampil_n == jrg_tampil_kap) {
+        int64_t kap = jrg_tampil_kap ? jrg_tampil_kap * 2 : 256;
+        JrgTampilTunda *baru = realloc(jrg_tampil_daftar, (size_t)kap * sizeof *baru);
+        if (!baru) jrg_panic((const unsigned char *)"memori habis", 12);
+        jrg_tampil_daftar = baru;
+        jrg_tampil_kap = kap;
+    }
+    int64_t k = jrg_tampil_n++;
+    jrg_tampil_daftar[k] = (JrgTampilTunda){ fn, p };
+    char *m = jrg_alloc(9, 1);
+    m[0] = (char)0xFF;
+    memcpy(m + 1, &k, 8);
+    return (JrgStr){ m, 9 };
+}
+
+JrgStr jrg_tampil_rangkai(JrgStr s) {
+    if (memchr(s.ptr, 0xFF, (size_t)s.len) == 0) return s;
+    jrg_tampil_aktif++;
+    size_t kap = (size_t)s.len * 2 + 64, n = 0;
+    char *buf = malloc(kap);
+    typedef struct { JrgStr s; int64_t pos; } Kerja;
+    size_t tk = 64, nt = 0;
+    Kerja *tumpuk = malloc(tk * sizeof *tumpuk);
+    if (!buf || !tumpuk) jrg_panic((const unsigned char *)"memori habis", 12);
+    tumpuk[nt++] = (Kerja){ s, 0 };
+    while (nt > 0) {
+        Kerja *t = &tumpuk[nt - 1];
+        const char *awal = t->s.ptr + t->pos;
+        int64_t sisa = t->s.len - t->pos;
+        const char *m = memchr(awal, 0xFF, (size_t)sisa);
+        int64_t potong = m ? (int64_t)(m - awal) : sisa;
+        if (n + (size_t)potong > kap) {
+            while (n + (size_t)potong > kap) kap *= 2;
+            char *b = realloc(buf, kap);
+            if (!b) jrg_panic((const unsigned char *)"memori habis", 12);
+            buf = b;
+        }
+        memcpy(buf + n, awal, (size_t)potong);
+        n += (size_t)potong;
+        if (!m) { nt--; continue; }
+        int64_t k = -1;
+        if (sisa - potong >= 9) memcpy(&k, m + 1, 8);
+        // Penanda sah cuma nomor yang dicatat `jrg_tampil_tunda` dan belum dipakai; `0xFF` lain (teks bukan UTF-8 dari
+        // luar) disalin apa adanya.
+        if (k < 0 || k >= jrg_tampil_n || jrg_tampil_daftar[k].fn == 0) {
+            if (n + 1 > kap) { kap *= 2; char *b = realloc(buf, kap); if (!b) jrg_panic((const unsigned char *)"memori habis", 12); buf = b; }
+            buf[n++] = (char)0xFF;
+            t->pos += potong + 1;
+            continue;
+        }
+        t->pos += potong + 9;
+        JrgTampilTunda d = jrg_tampil_daftar[k];
+        jrg_tampil_daftar[k].fn = 0;
+        JrgStr anak = d.fn(d.p);
+        if (nt == tk) {
+            tk *= 2;
+            Kerja *b = realloc(tumpuk, tk * sizeof *tumpuk);
+            if (!b) jrg_panic((const unsigned char *)"memori habis", 12);
+            tumpuk = b;
+        }
+        tumpuk[nt++] = (Kerja){ anak, 0 };
+    }
+    free(tumpuk);
+    char *hasil = jrg_alloc((int64_t)n > 0 ? (int64_t)n : 1, 1);
+    memcpy(hasil, buf, n);
+    free(buf);
+    if (--jrg_tampil_aktif == 0) jrg_tampil_n = 0;
+    return (JrgStr){ hasil, (int64_t)n };
+}
+
+// Stack lega (#1396): di bawah alamat ini stack yang sedang dipakai dianggap menipis (0 = tidak diketahui, tidak pernah
+// pindah — WebAssembly). Diisi `jaga_stack.c` untuk utas utama, disimpan per korutin, diganti di tiap segmen.
+uintptr_t jrg_stack_tipis;
 
 __attribute__((weak)) void jrg_jembatan_lepas_titipan(const JrgAny *);
 
@@ -1286,6 +1370,7 @@ int32_t jrg_jembatan(const char *nama, int64_t nl, const JrgAny *args, int64_t n
         memcpy(pesan + n, akhir, sizeof akhir - 1); n += sizeof akhir - 1;
         jrg_panic((const unsigned char *)pesan, n);
     }
+    jrg_flush(0);  // builtin jembatan menulis lewat `host` milik `jrgc` (langsung): penampung runtime dikuras dulu
     int32_t r = jrg_jembatan_panggil(nama, nl, args, n, out, &kait);
     if (r < 0) jrg_panic((const unsigned char *)out->isi.s.ptr, out->isi.s.len);
     return r;

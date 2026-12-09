@@ -243,6 +243,8 @@ pub fn permintaan_callback(rt: &'static Runtime, baris: &str)
 /// Kirim satu permintaan, layani panggilan balik selama menunggu, kembalikan
 /// jawabannya sebagai `Result` JRG.
 pub fn kirim(rt: &'static Runtime, req_json: &str, mut panggil: Option<Panggil<'_>>) -> Value {
+    // Worker mewarisi stderr dan bisa menulisinya di tengah panggilan: penampung stdout dikuras dulu.
+    crate::host::siram();
     if (rt.dalam_cb_get)() {
         return err_value(format!(
             "panggilan `{}::` dari dalam callback {} tidak bisa dilayani — worker {} \
@@ -399,6 +401,8 @@ pub fn value_to_json(rt: &'static Runtime, v: &Value, out: &mut String) -> Resul
 
     match v {
         Value::Int(n) => out.push_str(&n.to_string()),
+        // `f32` menyeberang dengan nilai TEPATNYA (pelebaran ke `float`, Prinsip 4), bukan digit terpendeknya.
+        Value::F32(f) => return value_to_json(rt, &Value::Float(*f as f64), out),
         // `{:?}`, BUKAN `to_string()`.
         Value::Float(f) => {
             if f.is_finite() {

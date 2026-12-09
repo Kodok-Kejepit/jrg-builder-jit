@@ -439,6 +439,8 @@ static char *ling_nama[64], *ling_nilai[64];
 static int ling_n;
 /* Lingkungan = baris perintah multiboot (`NAMA=nilai` dipisah spasi), disalin saat mulai. */
 static char baris_perintah[1024];
+/* Konsol kernel = terminal: stdout per baris (pengaman stdout runtime). */
+int isatty(int fd) { return fd == 1 || fd == 2; }
 char *getenv(const char *n) {
     size_t k = strlen(n);
     for (int i = 0; i < ling_n; i++) if (ling_nama[i][0] && strcmp(ling_nama[i], n) == 0) return ling_nilai[i];

@@ -25,6 +25,7 @@ extern "C" {
     fn read(fd: i32, buf: *mut u8, count: usize) -> isize;
     fn exit(code: i32) -> !;
     fn getenv(nama: *const u8) -> *const u8;
+    fn isatty(fd: i32) -> i32;
     fn atexit(cb: extern "C" fn()) -> i32;
     fn malloc(size: usize) -> *mut u8;
     fn realloc(ptr: *mut u8, size: usize) -> *mut u8;
@@ -738,6 +739,9 @@ unsafe fn emit_string(s: String, out_ptr: *mut *const u8, out_len: *mut i64) {
 /// `write(2)` returns short on signals/pipes; loop until the whole slice
 /// is out or the fd stops accepting bytes.
 fn write_all(fd: i32, mut bytes: &[u8]) {
+    // Pengaman stdout (keputusan pemilik 2026-12-08): apa pun yang ke stderr menguras penampung stdout dulu, jadi
+    // urutan di dalam satu program pada `2>&1` sama dengan acuan.
+    if fd == FD_STDERR { flush_stdout(); }
     while !bytes.is_empty() {
         let written = unsafe { write(fd, bytes.as_ptr(), bytes.len()) };
         if written <= 0 {
@@ -803,12 +807,25 @@ fn trunc_f64(v: f64) -> f64 {
 const STDOUT_BUFFER_CAPACITY: usize = 16 * 1024;
 const STDOUT_BUFFERING_LINE: u8 = 0;
 const STDOUT_BUFFERING_FULL: u8 = 1;
+/// Belum diputuskan: terminal per baris, selain itu penuh (`JRG_STDOUT=baris` memaksa per baris) — satu aturan dengan
+/// `host` milik `jrgc`.
+const STDOUT_BUFFERING_BELUM: u8 = 2;
 
-static STDOUT_BUFFERING: AtomicU8 = AtomicU8::new(STDOUT_BUFFERING_LINE);
+static STDOUT_BUFFERING: AtomicU8 = AtomicU8::new(STDOUT_BUFFERING_BELUM);
 static ATEXIT_REGISTERED: AtomicBool = AtomicBool::new(false);
 
 fn stdout_is_line_buffered() -> bool {
-    STDOUT_BUFFERING.load(Ordering::Relaxed) == STDOUT_BUFFERING_LINE
+    match STDOUT_BUFFERING.load(Ordering::Relaxed) {
+        STDOUT_BUFFERING_LINE => true,
+        STDOUT_BUFFERING_FULL => false,
+        _ => {
+            let paksa = unsafe { getenv(b"JRG_STDOUT\0".as_ptr()) };
+            let baris = !paksa.is_null() && unsafe { core::ffi::CStr::from_ptr(paksa as *const core::ffi::c_char) }.to_bytes() == b"baris";
+            let mode = if baris || unsafe { isatty(FD_STDOUT) } != 0 { STDOUT_BUFFERING_LINE } else { STDOUT_BUFFERING_FULL };
+            STDOUT_BUFFERING.store(mode, Ordering::Relaxed);
+            mode == STDOUT_BUFFERING_LINE
+        }
+    }
 }
 
 /// Penyangga stdout STATIS, bukan `Vec` di arena: `jrg_arena_pulih` tidak boleh bisa melepasnya.
@@ -2215,6 +2232,7 @@ fn read_byte() -> Option<u8> {
 /// 2 = bukan UTF-8, 3 = lebih dari 256 MiB tanpa baris baru; kalimat 2 dan 3 disisipkan codegen (Fase AMAN-68).
 #[no_mangle]
 pub extern "C" fn jrg_read_line(out_ptr: *mut *const u8, out_len: *mut i64) -> i32 {
+    flush_stdout();
     let mut bytes: Vec<u8> = Vec::new();
     let mut saw_any = false;
     while let Some(b) = read_byte() {
@@ -2244,6 +2262,7 @@ pub extern "C" fn jrg_read_line(out_ptr: *mut *const u8, out_len: *mut i64) -> i
 /// builtin); exposed now since it's a one-liner over the same plumbing.
 #[no_mangle]
 pub extern "C" fn jrg_read_all(out_ptr: *mut *const u8, out_len: *mut i64) -> i32 {
+    flush_stdout();
     let mut bytes: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {

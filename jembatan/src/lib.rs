@@ -444,6 +444,8 @@ pub unsafe extern "C" fn jrg_jembatan_panggil(
     nama: *const u8, nl: i64, args: *const KotakAny, n: i64, out: *mut KotakAny, kait: *const Kait,
 ) -> i32 {
     let k = &*kait;
+    // Satu penampung stdout per proses: milik runtime biner, `host` di sini menulis langsung.
+    jrgc::host::stdout_langsung();
     #[cfg(target_os = "wasi")]
     let _jaga = JagaWasi::masuk();
     let nama = teks(nama as u64, nl as u64);
