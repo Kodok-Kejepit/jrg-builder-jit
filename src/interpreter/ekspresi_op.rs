@@ -108,9 +108,13 @@ impl Interpreter {
     #[cold]
     #[inline(never)]
     fn simd_biner(&self, op: BinaryOp, a: Value, b: Value) -> EvalResult {
-        let simbol = match op { BinaryOp::Add => "+", BinaryOp::Sub => "-", BinaryOp::Mul => "*", _ => "/" };
-        let o = match op { BinaryOp::Add => crate::simd::Op::Tambah, BinaryOp::Sub => crate::simd::Op::Kurang,
-                           BinaryOp::Mul => crate::simd::Op::Kali, _ => crate::simd::Op::Bagi };
+        use crate::simd::OpBulat as O;
+        let (o, simbol) = match op {
+            BinaryOp::Add => (O::Tambah, "+"), BinaryOp::Sub => (O::Kurang, "-"), BinaryOp::Mul => (O::Kali, "*"),
+            BinaryOp::Div => (O::Bagi, "/"), BinaryOp::Rem => (O::Sisa, "%"), BinaryOp::BitAnd => (O::Dan, "&"),
+            BinaryOp::BitOr => (O::Atau, "|"), BinaryOp::BitXor => (O::Xor, "^"), BinaryOp::Shl => (O::GeserKiri, "<<"),
+            _ => (O::GeserKanan, ">>"),
+        };
         fn sisi(v: &Value) -> Option<crate::simd::Operand<'_>> {
             Some(match v {
                 Value::Vektor(x) => crate::simd::Operand::Vek(x),
@@ -121,7 +125,7 @@ impl Interpreter {
             })
         }
         match (sisi(&a), sisi(&b)) {
-            (Some(x), Some(y)) => crate::simd::biner(o, x, y).map(|h| Value::Vektor(std::sync::Arc::new(h)))
+            (Some(x), Some(y)) => crate::simd::biner_bulat(o, x, y).map(|h| Value::Vektor(std::sync::Arc::new(h)))
                 .map_err(|m| Signal::RuntimeError(RuntimeError::new(m))),
             _ => runtime_err!("{}", crate::interpreter::pesan_op_biner(simbol, &a.type_name(), &b.type_name())),
         }
@@ -247,6 +251,7 @@ impl Interpreter {
             // `7.5 % 2` ditolak.
             (Value::Int(x),   Value::Float(y)) => Ok(Value::Float(x as f64 % y)),
             (Value::Float(x), Value::Int(y))   => Ok(Value::Float(x % y as f64)),
+            (l, r) if matches!(l, Value::Vektor(_)) || matches!(r, Value::Vektor(_)) => self.simd_biner(BinaryOp::Rem, l, r),
             (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Rem, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "%", &l.type_name(), &r.type_name())),
@@ -271,6 +276,9 @@ impl Interpreter {
     pub(crate) fn v_shift(&self, a: Value, b: Value, ke_kiri: bool) -> EvalResult {
         let op = if ke_kiri { "<<" } else { ">>" };
         let (Value::Int(x), Value::Int(y)) = (&a, &b) else {
+            if matches!(a, Value::Vektor(_)) || matches!(b, Value::Vektor(_)) {
+                return self.simd_biner(if ke_kiri { BinaryOp::Shl } else { BinaryOp::Shr }, a, b);
+            }
             return runtime_err!("{}", crate::interpreter::pesan_op_bit(
                 op, &a.type_name(), &b.type_name()));
         };
@@ -327,6 +335,10 @@ impl Interpreter {
     pub(crate) fn v_ibin<F: Fn(i128, i128) -> i128>(&self, a: Value, b: Value, f: F, op: &str) -> EvalResult {
         match (a, b) {
             (Value::Int(x), Value::Int(y)) => Ok(Value::Int(f(x, y))),
+            (l, r) if (matches!(l, Value::Vektor(_)) || matches!(r, Value::Vektor(_))) && op != "&^" => {
+                let b = match op { "&" => BinaryOp::BitAnd, "|" => BinaryOp::BitOr, _ => BinaryOp::BitXor };
+                self.simd_biner(b, l, r)
+            }
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_bit(
                 op, &l.type_name(), &r.type_name())),
         }

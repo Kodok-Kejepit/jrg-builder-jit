@@ -678,10 +678,12 @@ fn operand_simd(v: &VmValue) -> Option<Result<crate::simd::Lajur, crate::simd::S
 /// `a op b` dengan vektor di salah satu sisi (P3b); `None` = bukan operator lajur (jatuh ke kalimat operator biasa).
 pub fn simd_biner(op: crate::vm::opcode::OpCode, a: &VmValue, b: &VmValue) -> Option<Result<VmValue, String>> {
     use crate::vm::opcode::OpCode as O;
-    let op = match op { O::Add => crate::simd::Op::Tambah, O::Sub => crate::simd::Op::Kurang,
-                        O::Mul => crate::simd::Op::Kali, O::Div => crate::simd::Op::Bagi, _ => return None };
+    use crate::simd::OpBulat as B;
+    let op = match op { O::Add => B::Tambah, O::Sub => B::Kurang, O::Mul => B::Kali, O::Div => B::Bagi, O::Mod => B::Sisa,
+                        O::BitAnd => B::Dan, O::BitOr => B::Atau, O::BitXor => B::Xor, O::Shl => B::GeserKiri,
+                        O::Shr => B::GeserKanan, _ => return None };
     let (x, y) = (operand_simd(a)?, operand_simd(b)?);
-    Some(crate::simd::biner(op, sisi_simd(&x), sisi_simd(&y)).map(vektor_vm))
+    Some(crate::simd::biner_bulat(op, sisi_simd(&x), sisi_simd(&y)).map(vektor_vm))
 }
 
 fn sisi_simd(o: &Result<crate::simd::Lajur, crate::simd::Skalar>) -> crate::simd::Operand<'_> {

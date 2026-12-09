@@ -2413,9 +2413,10 @@ pub fn main() {
     let v = a
     wok(v + v, v == a)
     wok(i32x4(1, 2, 3, 4) + i32x4(1, 1, 1, 1))
+    wok(f32x4(1.0, 2.0, 3.0, 4.0) << 1)
 }
 "#;
-    const P3B_HARAP: &str = "f32x4(1.5, 2.25, 3.1, 12.0) f32x4(0.5, 1.75, 2.9, -4.0) f32x4(0.5, 0.5, 0.3, 32.0) f32x4(2.0, 8.0, 30.0, 0.5) f32x4(-1.0, -2.0, -3.0, -4.0)\nf32x4(2.0, 4.0, 6.0, 8.0) f32x4(2.0, 4.0, 6.0, 8.0) f32x4(1.1, 2.1, 3.1, 4.1) f32x4(0.0, -1.0, -2.0, -3.0) f32x4(inf, inf, inf, inf)\n10.0 f32 1.0 0.30000000000000004\n0.0 3.0 0.5\nf64x4(0.0, 1.0, 0.0, -0.0) f64x4(3.0, 1.0, 1.0, 1.0) f32x4(1.0, 2.0, 3.0, 4.0) f32x4(1.4142135, 3.0, 0.70710677, 100000.0)\nf32x4(3.1, 4.1, 6.1, 0.3) f64x2(1.3, 10.0)\nf32x4(2.0, 4.0, 6.0, 8.0) true";
+    const P3B_HARAP: &str = "f32x4(1.5, 2.25, 3.1, 12.0) f32x4(0.5, 1.75, 2.9, -4.0) f32x4(0.5, 0.5, 0.3, 32.0) f32x4(2.0, 8.0, 30.0, 0.5) f32x4(-1.0, -2.0, -3.0, -4.0)\nf32x4(2.0, 4.0, 6.0, 8.0) f32x4(2.0, 4.0, 6.0, 8.0) f32x4(1.1, 2.1, 3.1, 4.1) f32x4(0.0, -1.0, -2.0, -3.0) f32x4(inf, inf, inf, inf)\n10.0 f32 1.0 0.30000000000000004\n0.0 3.0 0.5\nf64x4(0.0, 1.0, 0.0, -0.0) f64x4(3.0, 1.0, 1.0, 1.0) f32x4(1.0, 2.0, 3.0, 4.0) f32x4(1.4142135, 3.0, 0.70710677, 100000.0)\nf32x4(3.1, 4.1, 6.1, 0.3) f64x2(1.3, 10.0)\nf32x4(2.0, 4.0, 6.0, 8.0) true\ni32x4(2, 3, 4, 5)";
     std::fs::write(&file, P3B).expect("tulis");
     for vm in [false, true] {
         let mut cmd = Command::new(jrgc());
@@ -2423,7 +2424,50 @@ pub fn main() {
         if vm { cmd.arg("--vm"); }
         let out = jalankan_berbatas(cmd);
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), P3B_HARAP, "P3b, vm={}", vm);
-        assert!(String::from_utf8_lossy(&out.stderr).contains("aritmetika lajur bulat"), "vm={}", vm);
+        assert!(String::from_utf8_lossy(&out.stderr).contains("cuma untuk lajur bulat"), "vm={}", vm);
+    }
+    // P3c: lajur bulat berperiksa (`/` ke arah nol, `%` ikut pembilang), `& | ^ << >>`, `wrap_*` membungkus modulo
+    // 2^lebar, bandingan per lajur `lanes_*` → penanda, `all`/`any`/`select` atas penanda; luapan menyebut lajurnya.
+    const P3C: &str = r#"package main
+pub fn main() {
+    let a = i32x4(10, -7, 3, 2147483600)
+    let b = i32x4(3, 2, -2, 40)
+    wok(a + b, a - b, a * i32x4(1, 2, 3, 0), a / b, a % b)
+    wok(a & 6, a | 1, a ^ b, i32x4(1, 2, 3, 4) << 2, a >> 1, u8x16(255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1) >> 1)
+    wok(a.wrap_add(i32x4(0, 0, 0, 100)), u8x16(250,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0).wrap_add(10))
+    let m = a.lanes_gt(b)
+    wok(m, typeof(m), m.all(), m.any(), m.select(a, b), (m ^ m).any())
+    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)
+    wok(f.lanes_lt(2.0), f.lanes_ne(f), f.lanes_eq(f).select(f, 0.0))
+    wok(a + i32x4(0, 0, 0, 100))
+}
+"#;
+    const P3C_HARAP: &str = "i32x4(13, -5, 1, 2147483640) i32x4(7, -9, 5, 2147483560) i32x4(10, -14, 9, 0) i32x4(3, -3, -1, 53687090) i32x4(1, -1, 1, 0)\ni32x4(2, 0, 2, 0) i32x4(11, -7, 3, 2147483601) i32x4(9, -5, -3, 2147483640) i32x4(4, 8, 12, 16) i32x4(5, -4, 1, 1073741800) u8x16(127, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)\ni32x4(10, -7, 3, -2147483596) u8x16(4, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10)\nm32x4(true, false, true, true) m32x4 false true i32x4(10, 2, 3, 2147483600) false\nm32x4(true, false, false, true) m32x4(false, true, false, false) f32x4(1.0, 0.0, 3.0, -1.0)";
+    std::fs::write(&file, P3C).expect("tulis");
+    for vm in [false, true] {
+        let mut cmd = Command::new(jrgc());
+        cmd.arg(&file).env("JRG_SIMD", "1").env("JRG_SOPAN", "1");
+        if vm { cmd.arg("--vm"); }
+        let out = jalankan_berbatas(cmd);
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), P3C_HARAP, "P3c, vm={}", vm);
+        assert!(String::from_utf8_lossy(&out.stderr).contains("lajur ke-3 `i32x4`: hasil `2147483600 + 100`"), "vm={}", vm);
+    }
+    // Vektor lain jenis sebagai argumen method DITOLAK (dulu lajurnya dibaca dengan tata letak yang salah — temuan
+    // Yoga), dan indeks salah jenis memakai kalimat `tipe_index_salah` yang sama dengan LLVM.
+    for (src, harap) in [
+        ("package main\npub fn main() {\n    wok(f32x4(1, 2, 3, 4).min(f64x2(0.5, 9)))\n}\n", "vektor `f32x4` dan `f64x2` harus sejenis"),
+        ("package main\npub fn main() {\n    wok(i32x4(1, 2, 3, 4)[1.0])\n}\n", "tidak bisa index `i32x4` dengan `float`"),
+        ("package main\npub fn main() {\n    var a = i32x4(1, 2, 3, 4)\n    a[\"x\"] = 1\n}\n", "tidak bisa index `i32x4` dengan `string`"),
+    ] {
+        std::fs::write(&file, src).expect("tulis");
+        for vm in [false, true] {
+            let mut cmd = Command::new(jrgc());
+            cmd.arg(&file).env("JRG_SIMD", "1").env("JRG_SOPAN", "1");
+            if vm { cmd.arg("--vm"); }
+            let out = jalankan_berbatas(cmd);
+            assert!(!out.status_sukses && String::from_utf8_lossy(&out.stderr).contains(harap),
+                "vm={}: {}", vm, String::from_utf8_lossy(&out.stderr));
+        }
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

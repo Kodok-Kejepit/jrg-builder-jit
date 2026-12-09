@@ -1063,7 +1063,7 @@ impl Codegen {
         }
         // Vektor SIMD (P3b): `v.sum()`, `v.min(w)`, … — `simd::metode`, satu definisi dengan dua mesin acuan.
         if let JrgType::Vektor(n) = &oty {
-            if crate::simd::METODE.contains(&method) {
+            if crate::simd::METODE.contains(&method) || crate::simd::METODE_P3C.contains(&method) {
                 let penerima = self.load_place(&optr, &oty);
                 return self.metode_vektor(&penerima, n, method, args, span);
             }

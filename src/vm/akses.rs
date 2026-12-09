@@ -104,7 +104,8 @@ impl Vm {
             VmValue::Float(_) if MATEMATIKA.contains(&name) => Some(format!("math::{}", name)),
             // Int cuma `abs` di acuan — `5.sqrt()` ditolak di sana.
             VmValue::Int(_) if name == "abs" => Some("math::abs".to_string()),
-            VmValue::Vektor(_) if crate::simd::METODE.contains(&name) => Some(format!("simd::{}", name)),
+            VmValue::Vektor(_) if crate::simd::METODE.contains(&name) || crate::simd::METODE_P3C.contains(&name) =>
+                Some(format!("simd::{}", name)),
             _ => None,
         }
     }
@@ -374,6 +375,8 @@ fn pesan_map_hilang(label: &Label, g: &crate::vm::value::IsiPeta, k: &str) -> St
                 let v = v.lock().unwrap_or_else(|p| p.into_inner());
                 crate::simd::indeks(v.jenis, *i).map(|k| crate::vm::value::skalar_vm(v.baca(k))).map_err(|m| VmError::at(m, sp))
             }
+            (VmValue::Vektor(v), lain) => Err(VmError::at(crate::interpreter::galat_index::tipe_index_salah(
+                v.lock().unwrap_or_else(|p| p.into_inner()).jenis.nama(), &lain.type_name_penuh()), sp)),
             (VmValue::Array(a), VmValue::Int(i)) => {
                 let v = a.lock().unwrap();
                 let i = norm_idx(*i, v.len(), "array", "elemen", sp)?;
@@ -515,6 +518,8 @@ fn pesan_map_hilang(label: &Label, g: &crate::vm::value::IsiPeta, k: &str) -> St
                 let s = crate::stdlib::simd::skalar(&val).map_err(|m| VmError::at(m, sp))?;
                 v.tulis(k, s).map_err(|m| VmError::at(m, sp))
             }
+            (VmValue::Vektor(v), lain) => Err(VmError::at(crate::interpreter::galat_index::tipe_index_salah(
+                v.lock().unwrap_or_else(|p| p.into_inner()).jenis.nama(), &lain.type_name_penuh()), sp)),
             (VmValue::Array(a), VmValue::Int(i)) => {
                 let mut v = a.lock().unwrap();
                 let i = norm_idx(*i, v.len(), "array", "elemen", sp)?;

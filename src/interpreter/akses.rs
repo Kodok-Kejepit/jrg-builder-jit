@@ -285,6 +285,9 @@ impl Interpreter {
                 }),
                 Err(m) => runtime_err!("{}", m),
             },
+            // Vektor memang bisa di-index; yang salah jenis indeksnya — kalimat yang sama dengan LLVM.
+            (Value::Vektor(v), lain) => runtime_err!("{}",
+                crate::interpreter::galat_index::tipe_index_salah(v.jenis.nama(), &lain.type_name())),
             (Value::Array(a), Value::Int(i)) => {
                 match Self::resolve_index(*i, a.len()) {
                     Some(ix) => Ok(a[ix].clone()),

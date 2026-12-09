@@ -67,7 +67,7 @@ impl Lajur {
     }
 
     /// Tulis lajur `i`; nilai harus sudah lolos `ke_lajur`.
-    fn tulis_bits(&mut self, i: usize, u: u64) {
+    pub(crate) fn tulis_bits(&mut self, i: usize, u: u64) {
         let b = self.jenis.bita();
         self.bita[i * b..i * b + b].copy_from_slice(&u.to_le_bytes()[..b]);
     }
@@ -193,6 +193,9 @@ fn wajib_pecahan(jenis: Jenis, apa: &str) -> Result<(), String> {
 /// Operand sebagai vektor berjenis `jenis` (skalar di-splat dengan aturan lajur).
 fn sebagai_vektor(o: &Operand, jenis: Jenis) -> Result<Lajur, String> {
     match o {
+        // Vektor lain jenis DITOLAK: membaca lajurnya dengan tata letak `jenis` adalah jawaban tanpa suara (temuan Yoga).
+        Operand::Vek(l) if l.jenis != jenis => Err(format!(
+            "vektor `{}` dan `{}` harus sejenis", jenis.nama(), l.jenis.nama())),
         Operand::Vek(l) => Ok((*l).clone()),
         Operand::Skalar(s) => { let mut l = Lajur::nol(jenis); for i in 0..jenis.n as usize { l.tulis(i, *s)?; } Ok(l) }
     }
@@ -294,3 +297,197 @@ pub enum MetodeHasil { Vektor(Lajur), Skalar(Skalar) }
 
 /// Nama method vektor yang ada (untuk pintu method dan pemeriksa `x.m` tanpa kurung).
 pub const METODE: &[&str] = &["sum", "min_lane", "max_lane", "abs", "sqrt", "min", "max", "fma"];
+
+// ── P3c: lajur bulat berperiksa, operator bit, bandingan per lajur dan penanda ────────────────────────────
+
+/// Operator lajur bulat (pecahan lewat `biner`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpBulat { Tambah, Kurang, Kali, Bagi, Sisa, Dan, Atau, Xor, GeserKiri, GeserKanan }
+
+impl OpBulat {
+    pub fn simbol(self) -> &'static str {
+        match self {
+            OpBulat::Tambah => "+", OpBulat::Kurang => "-", OpBulat::Kali => "*", OpBulat::Bagi => "/",
+            OpBulat::Sisa => "%", OpBulat::Dan => "&", OpBulat::Atau => "|", OpBulat::Xor => "^",
+            OpBulat::GeserKiri => "<<", OpBulat::GeserKanan => ">>",
+        }
+    }
+}
+
+/// Batas nilai lajur bulat bertanda/tak bertanda.
+fn batas(j: Jenis) -> (i128, i128) {
+    match j.isi {
+        Isi::TakBertanda => (0, if j.lebar == 64 { u64::MAX as i128 } else { (1i128 << j.lebar) - 1 }),
+        _ => (-(1i128 << (j.lebar - 1)), (1i128 << (j.lebar - 1)) - 1),
+    }
+}
+
+fn bulat(s: Skalar) -> i128 { match s { Skalar::Bulat(n) => n, Skalar::Bool(b) => b as i128, Skalar::F32(f) => f as i128, Skalar::F64(f) => f as i128 } }
+
+/// Kalimat luapan per lajur — satu tempat untuk dua mesin (pola `pesan_luber`).
+pub fn pesan_luber_lajur(j: Jenis, i: impl fmt::Display, op: &str, x: impl fmt::Display, y: impl fmt::Display) -> String {
+    let (lo, hi) = batas(j);
+    format!("lajur ke-{} `{}`: hasil `{} {} {}` di luar {}..{} — pakai `wrap_add`/`wrap_sub`/`wrap_mul` kalau memang \
+             mau membungkus", i, j.nama(), x, op, y, lo, hi)
+}
+
+/// Bagi/sisa dengan nol di lajur `i`.
+pub fn pesan_nol_lajur(j: Jenis, i: impl fmt::Display, p: impl fmt::Display, op: OpBulat) -> String {
+    format!("lajur ke-{} `{}`: `{} {} 0` — tidak bisa {} dengan nol", i, j.nama(), p, op.simbol(),
+        if op == OpBulat::Bagi { "bagi" } else { "cari sisa bagi" })
+}
+
+/// Geseran di luar `0..lebar` di lajur `i`.
+pub fn pesan_geser_lajur(j: Jenis, i: impl fmt::Display, q: impl fmt::Display) -> String {
+    format!("lajur ke-{} `{}`: geser `{}` di luar 0..{}", i, j.nama(), q, j.lebar - 1)
+}
+
+/// `<<` yang membuang bit di lajur `i`.
+pub fn pesan_buang_lajur(j: Jenis, i: impl fmt::Display, p: impl fmt::Display, q: impl fmt::Display) -> String {
+    format!("lajur ke-{} `{}`: `{} << {}` membuang bit — tulis `wrap_mul` atau perkecil geserannya", i, j.nama(), p, q)
+}
+
+/// Operator bulat atas dua operand (vektor sejenis, atau vektor dan skalar di-splat). Luapan, bagi nol, geser di luar
+/// lebar, dan `<<` yang membuang bit GAGAL keras menyebut lajurnya — tidak pernah membungkus diam-diam.
+pub fn biner_bulat(op: OpBulat, a: Operand, b: Operand) -> Result<Lajur, String> {
+    let jenis = match (&a, &b) {
+        (Operand::Vek(x), Operand::Vek(y)) if x.jenis != y.jenis => return Err(format!(
+            "tidak bisa `{}` antara `{}` dan `{}` — dua vektor harus sejenis", op.simbol(), x.jenis.nama(), y.jenis.nama())),
+        (Operand::Vek(x), _) | (_, Operand::Vek(x)) => x.jenis,
+        _ => unreachable!("salah satu operand vektor"),
+    };
+    if jenis.isi == Isi::Pecahan {
+        return match op {
+            OpBulat::Tambah => biner(Op::Tambah, a, b), OpBulat::Kurang => biner(Op::Kurang, a, b),
+            OpBulat::Kali => biner(Op::Kali, a, b), OpBulat::Bagi => biner(Op::Bagi, a, b),
+            _ => Err(format!("`{}` atas `{}`: cuma untuk lajur bulat", op.simbol(), jenis.nama())),
+        };
+    }
+    let bit = matches!(op, OpBulat::Dan | OpBulat::Atau | OpBulat::Xor);
+    if jenis.isi == Isi::Penanda && !bit {
+        return Err(format!("`{}` atas `{}`: penanda cuma untuk `& | ^`, `select`, `all`, `any`", op.simbol(), jenis.nama()));
+    }
+    let (x, y) = (sebagai_vektor(&a, jenis)?, sebagai_vektor(&b, jenis)?);
+    let (lo, hi) = batas(jenis);
+    let mut h = Lajur::nol(jenis);
+    for i in 0..jenis.n as usize {
+        if jenis.isi == Isi::Penanda {
+            let (p, q) = (x.baca(i) == Skalar::Bool(true), y.baca(i) == Skalar::Bool(true));
+            let r = match op { OpBulat::Dan => p & q, OpBulat::Atau => p | q, _ => p ^ q };
+            h.tulis(i, Skalar::Bool(r))?;
+            continue;
+        }
+        let (p, q) = (bulat(x.baca(i)), bulat(y.baca(i)));
+        let luber = || pesan_luber_lajur(jenis, i, op.simbol(), p, q);
+        let r = match op {
+            OpBulat::Tambah => p + q, OpBulat::Kurang => p - q, OpBulat::Kali => p * q,
+            OpBulat::Bagi | OpBulat::Sisa if q == 0 => return Err(pesan_nol_lajur(jenis, i, p, op)),
+            // Dibulatkan ke arah nol, sisa mengikuti tanda pembilang — aturan skalar.
+            OpBulat::Bagi => p / q, OpBulat::Sisa => p % q,
+            OpBulat::Dan => p & q, OpBulat::Atau => p | q, OpBulat::Xor => p ^ q,
+            OpBulat::GeserKiri | OpBulat::GeserKanan => {
+                if q < 0 || q >= jenis.lebar as i128 {
+                    return Err(pesan_geser_lajur(jenis, i, q));
+                }
+                if op == OpBulat::GeserKanan { p >> q } else {
+                    let r = p << q;
+                    if r < lo || r > hi { return Err(pesan_buang_lajur(jenis, i, p, q)); }
+                    r
+                }
+            }
+        };
+        if r < lo || r > hi { return Err(luber()); }
+        h.tulis(i, Skalar::Bulat(r))?;
+    }
+    Ok(h)
+}
+
+/// `wrap_add`/`wrap_sub`/`wrap_mul` lajur bulat: modulo 2^lebar, yang memang sengaja membungkus.
+fn bungkus(op: OpBulat, v: &Lajur, w: &Lajur) -> Lajur {
+    let mut h = Lajur::nol(v.jenis);
+    let lebar = v.jenis.lebar as u32;
+    for i in 0..v.jenis.n as usize {
+        let (p, q) = (bulat(v.baca(i)) as u128, bulat(w.baca(i)) as u128);
+        let r = match op { OpBulat::Tambah => p.wrapping_add(q), OpBulat::Kurang => p.wrapping_sub(q), _ => p.wrapping_mul(q) };
+        let m = if lebar == 128 { r } else { r & ((1u128 << lebar) - 1) };
+        // Bit atas lebarnya dibuang; bertanda diperpanjang lagi dari lebarnya.
+        let u = m as u64;
+        h.tulis_bits(i, u);
+    }
+    h
+}
+
+/// Bandingan per lajur → penanda `m{lebar}x{n}`. Pecahan: IEEE (NaN palsu, kecuali `lanes_ne`).
+fn banding(nama: &str, v: &Lajur, w: &Lajur) -> Result<Lajur, String> {
+    let mj = SEMUA.iter().map(|(_, j)| *j)
+        .find(|j| j.isi == Isi::Penanda && j.lebar == v.jenis.lebar && j.n == v.jenis.n)
+        .ok_or_else(|| format!("`{}` atas `{}`: tidak ada jenis penanda selebar ini", nama, v.jenis.nama()))?;
+    let mut h = Lajur::nol(mj);
+    for i in 0..v.jenis.n as usize {
+        let r = match (v.baca(i), w.baca(i)) {
+            (Skalar::Bulat(p), Skalar::Bulat(q)) => match nama {
+                "lanes_eq" => p == q, "lanes_ne" => p != q, "lanes_lt" => p < q,
+                "lanes_le" => p <= q, "lanes_gt" => p > q, _ => p >= q,
+            },
+            (a, b) => { let (p, q) = (pecahan(a), pecahan(b)); match nama {
+                "lanes_eq" => p == q, "lanes_ne" => p != q, "lanes_lt" => p < q,
+                "lanes_le" => p <= q, "lanes_gt" => p > q, _ => p >= q,
+            } }
+        };
+        h.tulis(i, Skalar::Bool(r))?;
+    }
+    Ok(h)
+}
+
+/// Method P3c (bulat dan penanda). `None` = bukan method ini.
+pub fn metode_p3c(nama: &str, v: &Lajur, arg: &[Operand]) -> Option<Result<MetodeHasil, String>> {
+    let jumlah = |n: usize| if arg.len() == n { Ok(()) } else {
+        Err(format!("method `{}` `{}` butuh {} argumen, dapat {}", nama, v.jenis.nama(), n, arg.len()))
+    };
+    Some((|| match nama {
+        "wrap_add" | "wrap_sub" | "wrap_mul" => {
+            jumlah(1)?;
+            if !matches!(v.jenis.isi, Isi::Bulat | Isi::TakBertanda) {
+                return Err(format!("`{}` cuma untuk lajur bulat, bukan `{}`", nama, v.jenis.nama()));
+            }
+            let w = sebagai_vektor(&arg[0], v.jenis)?;
+            let op = match nama { "wrap_add" => OpBulat::Tambah, "wrap_sub" => OpBulat::Kurang, _ => OpBulat::Kali };
+            Ok(MetodeHasil::Vektor(bungkus(op, v, &w)))
+        }
+        "lanes_eq" | "lanes_ne" | "lanes_lt" | "lanes_le" | "lanes_gt" | "lanes_ge" => {
+            jumlah(1)?;
+            if v.jenis.isi == Isi::Penanda { return Err(format!("`{}` atas penanda `{}`", nama, v.jenis.nama())); }
+            let w = sebagai_vektor(&arg[0], v.jenis)?;
+            Ok(MetodeHasil::Vektor(banding(nama, v, &w)?))
+        }
+        "all" | "any" => {
+            jumlah(0)?;
+            if v.jenis.isi != Isi::Penanda { return Err(format!("`{}` cuma untuk penanda, bukan `{}`", nama, v.jenis.nama())); }
+            let mut it = (0..v.jenis.n as usize).map(|i| v.baca(i) == Skalar::Bool(true));
+            Ok(MetodeHasil::Skalar(Skalar::Bool(if nama == "all" { it.all(|b| b) } else { it.any(|b| b) })))
+        }
+        _ => {
+            // `mask.select(a, b)`: lajur `a` di tempat penanda benar, `b` di tempat lain.
+            jumlah(2)?;
+            if v.jenis.isi != Isi::Penanda { return Err(format!("`select` cuma untuk penanda, bukan `{}`", v.jenis.nama())); }
+            let jenis = match (&arg[0], &arg[1]) {
+                (Operand::Vek(x), _) | (_, Operand::Vek(x)) => x.jenis,
+                _ => return Err("`select` butuh vektor di salah satu argumennya".to_string()),
+            };
+            if jenis.n != v.jenis.n || jenis.lebar != v.jenis.lebar {
+                return Err(format!("`select`: penanda `{}` tidak cocok dengan `{}`", v.jenis.nama(), jenis.nama()));
+            }
+            let (a, b) = (sebagai_vektor(&arg[0], jenis)?, sebagai_vektor(&arg[1], jenis)?);
+            let mut h = Lajur::nol(jenis);
+            for i in 0..jenis.n as usize {
+                let s = if v.baca(i) == Skalar::Bool(true) { a.baca(i) } else { b.baca(i) };
+                h.tulis(i, s)?;
+            }
+            Ok(MetodeHasil::Vektor(h))
+        }
+    })())
+}
+
+/// Nama method P3c.
+pub const METODE_P3C: &[&str] = &["wrap_add", "wrap_sub", "wrap_mul", "lanes_eq", "lanes_ne", "lanes_lt", "lanes_le",
+    "lanes_gt", "lanes_ge", "all", "any", "select"];

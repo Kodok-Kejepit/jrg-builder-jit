@@ -163,7 +163,8 @@ impl Interpreter {
         }
 
         // Vektor SIMD (P3b): `v.m(..)` = `simd::m(v, ..)`, satu definisi di stdlib VM.
-        if matches!(obj, Value::Vektor(_)) && crate::simd::METODE.contains(&method) {
+        if matches!(obj, Value::Vektor(_))
+            && (crate::simd::METODE.contains(&method) || crate::simd::METODE_P3C.contains(&method)) {
             let mut semua = Vec::with_capacity(args.len() + 1);
             semua.push(obj);
             semua.extend(args);

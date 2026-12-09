@@ -57,7 +57,11 @@ fn metode(nama: &str, a: &[VmValue]) -> Result<VmValue, String> {
             Err(Err(e)) => return Err(e.clone()),
         });
     }
-    match crate::simd::metode(nama, &v, &operand) {
+    let hasil = crate::simd::metode(nama, &v, &operand).or_else(|| match crate::simd::METODE_P3C.contains(&nama) {
+        true => crate::simd::metode_p3c(nama, &v, &operand),
+        false => None,
+    });
+    match hasil {
         Some(Ok(crate::simd::MetodeHasil::Vektor(l))) => Ok(crate::vm::value::vektor_vm(l)),
         Some(Ok(crate::simd::MetodeHasil::Skalar(s))) => Ok(crate::vm::value::skalar_vm(s)),
         Some(Err(e)) => Err(e),
@@ -74,6 +78,9 @@ macro_rules! metode_simd {
 metode_simd! {
     "sum" => m_sum, "min_lane" => m_min_lane, "max_lane" => m_max_lane, "abs" => m_abs, "sqrt" => m_sqrt,
     "min" => m_min, "max" => m_max, "fma" => m_fma,
+    "wrap_add" => m_wrap_add, "wrap_sub" => m_wrap_sub, "wrap_mul" => m_wrap_mul,
+    "lanes_eq" => m_lanes_eq, "lanes_ne" => m_lanes_ne, "lanes_lt" => m_lanes_lt, "lanes_le" => m_lanes_le,
+    "lanes_gt" => m_lanes_gt, "lanes_ge" => m_lanes_ge, "all" => m_all, "any" => m_any, "select" => m_select,
 }
 
 /// Cuma di bawah `JRG_SIMD=1`: tanpa sakelar `f32x4(..)` tetap nama yang tidak dikenal.

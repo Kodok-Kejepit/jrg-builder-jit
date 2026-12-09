@@ -2844,6 +2844,36 @@ pub fn main() {
     ("jumlah argumen method", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a.sum(1))\n}\n"),
     ("bool sebagai argumen method", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a.min(true))\n}\n"),
     ("teks sebagai argumen method", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a.max(\"x\"))\n}\n"),
+    // P3c (#1500/#1402): lajur bulat berperiksa, `& | ^ << >>`, `wrap_*`, `lanes_*` → penanda, `all`/`any`/`select`.
+    ("lajur bulat dan penanda", r#"package main
+pub fn main() {
+    let a = i32x4(10, -7, 3, 2147483600)
+    let b = i32x4(3, 2, -2, 40)
+    wok(a + b, a - b, a * i32x4(1, 2, 3, 0), a / b, a % b)
+    wok(a & 6, a | 1, a ^ b, i32x4(1, 2, 3, 4) << 2, a >> 1, u8x16(255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1) >> 1)
+    wok(a.wrap_add(i32x4(0, 0, 0, 100)), u8x16(250,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0).wrap_add(10))
+    let m = a.lanes_gt(b)
+    wok(m, typeof(m), m.all(), m.any(), m.select(a, b), (m ^ m).any())
+    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)
+    wok(f.lanes_lt(2.0), f.lanes_ne(f), f.lanes_eq(f).select(f, 0.5), m.select(1, a))
+    let c = i32x4(10, -7, 3, -2147483648)
+    wok(c % i32x4(3, 2, 2, -1), c / 2, c % -3, u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128) - 1)
+    wok(u64x2(18446744073709551615, 1).wrap_add(1), c.wrap_sub(1), i8x16(-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0).lanes_lt(0).any())
+    wok(a + i32x4(0, 0, 0, 100))
+}
+"#),
+    ("bagi nol per lajur", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    let u = u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128)\n    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)\n    wok(\"awal\")\n    wok(a / i32x4(1, 0, 1, 0))\n}\n"),
+    ("MIN / -1", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    let u = u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128)\n    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)\n    wok(\"awal\")\n    wok(a / i32x4(1, 1, 1, -1))\n}\n"),
+    ("geser di luar lebar", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    let u = u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128)\n    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)\n    wok(\"awal\")\n    wok(a << i32x4(1, -1, 0, 0))\n}\n"),
+    ("<< membuang bit", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    let u = u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128)\n    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)\n    wok(\"awal\")\n    wok(i32x4(1, 2, 3, 4) << 29)\n}\n"),
+    ("luapan u8", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    let u = u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128)\n    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)\n    wok(\"awal\")\n    wok(u * 2)\n}\n"),
+    ("luapan u64", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    let u = u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128)\n    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)\n    wok(\"awal\")\n    wok(u64x2(18446744073709551615, 1) + 1)\n}\n"),
+    ("% atas lajur pecahan", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    let u = u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128)\n    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)\n    wok(\"awal\")\n    wok(f % 2.0)\n}\n"),
+    ("+ atas penanda", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    let u = u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128)\n    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)\n    wok(\"awal\")\n    let m = a.lanes_gt(0); wok(m + m)\n}\n"),
+    ("select tak cocok", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    let u = u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128)\n    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)\n    wok(\"awal\")\n    let m = a.lanes_gt(0); wok(m.select(f64x2(1, 2), 0))\n}\n"),
+    ("all atas lajur bulat", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    let u = u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128)\n    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)\n    wok(\"awal\")\n    wok(a.all())\n}\n"),
+    ("lanes beda jenis", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    let u = u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128)\n    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)\n    wok(\"awal\")\n    wok(a.lanes_eq(f))\n}\n"),
+    ("wrap atas pecahan", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    let u = u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128)\n    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)\n    wok(\"awal\")\n    wok(f.wrap_add(1))\n}\n"),
 ];
 
 #[test]

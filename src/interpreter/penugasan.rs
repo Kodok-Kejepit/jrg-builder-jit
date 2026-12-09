@@ -298,6 +298,8 @@ impl Interpreter {
                     };
                     if let Err(m) = std::sync::Arc::make_mut(v).tulis(k, s) { return runtime_err!("{}", m); }
                 }
+                (Value::Vektor(v), lain) => return runtime_err!("{}",
+                    crate::interpreter::galat_index::tipe_index_salah(v.jenis.nama(), &lain.type_name())),
                 // dict: key apa pun (dipakai bentuk Display-nya), boleh key baru — ini
                 // satu-satunya langkah yang boleh menambah entri.
                 (Value::Struct { fields, .. }, _) => {
