@@ -1026,6 +1026,11 @@ const BELUM_DIDUKUNG_LLVM: &[(&str, &str, &str)] = &[
     // Fase SINKRON-LLVM: `Atomic` di backend ini 64 bit, dan luapannya ditolak saat jalan.
     ("atomic::add melewati 64 bit", "package main\npub fn main() { let a = Atomic::new(9223372036854775807)\n wok(atomic::add(a, 1)) }",
      "atomic::add: hasil `9223372036854775807 + 1` = 9223372036854775808 tidak muat di bilangan bulat 64 bit"), // SENGAJA: `int` 64 bit berperiksa (arahan int bawaan), luapan dilaporkan bukan dilebarkan
+    // #1407 (Agus 2026-12-11): sisa P3-muat — `store` lajur `u64` ke larik `int` dan `load`/`store` atas larik bertag.
+    ("store u64 ke larik int", "package main\npub fn main() {\n var ns = [1, 2, 3]\n ns = u64x2(1, 2).store(ns, 0)\n wok(ns)\n}",
+     "`u64x2.store` ke larik `int` belum didukung backend LLVM"),
+    ("load atas larik bertag", "package main\npub fn main() {\n let xs = [1, \"a\", 2.0, 3.0]\n wok(f64x2::load(xs, 2))\n}",
+     "`f64x2::load` atas larik bertag (elemen campur) belum didukung backend LLVM"),
 ];
 
 // ─── Tabel 3: harus DITOLAK interpreter DAN LLVM
@@ -2928,7 +2933,37 @@ pub fn main() {
     ("load rentang lewat", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    var xs = [1.5, 2.0, 3.0, 4.0, 5.0, 6.0]\n    wok(\"awal\")\n    wok(f32x4::load(xs, 3))\n}\n"),
     ("store golongan lain", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    var xs = [1.5, 2.0, 3.0, 4.0, 5.0, 6.0]\n    wok(\"awal\")\n    xs = a.store(xs, 0)\n}\n"),
     ("store atas penanda", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    var xs = [1.5, 2.0, 3.0, 4.0, 5.0, 6.0]\n    wok(\"awal\")\n    wok(a.lanes_lt(0).store(xs, 0))\n}\n"),
-    ("penanda tanpa konstruktor", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    var xs = [1.5, 2.0, 3.0, 4.0, 5.0, 6.0]\n    wok(\"awal\")\n    wok(m32x4(1, 2, 3, 4))\n}\n"),
+    ("penanda tanpa konstruktor", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    var xs = [1.5, 2.0, 3.0, 4.0, 5.0, 6.0]\n    wok(\"awal\")\n    wok(m32x4(1, 2, 3, 4))\n}\n"),    // P3d (#1505 acuan): `T::splat`, `v.shuffle(idx)` literal dan dari variabel, `U::from` per lajur lewat aturan `as`.
+    ("splat shuffle from", r#"package main
+pub fn main() {
+    wok(f32x4::splat(1.5), i32x4::splat(7), u8x16::splat(200), f64x2::splat(3))
+    let v = i32x4(10, 20, 30, 40)
+    var ix = [0, 1, 2, 3]
+    ix[0] = 3
+    wok(v.shuffle([3, 2, 1, 0]), v.shuffle([0, 0, 0, 0]), v.shuffle(ix), f64x2(1, 2).shuffle([1, 0]))
+    wok(i64x4::from(f64x4(-0.5, 255.9, 1.25, -3.7)), u32x4::from(f32x4(0.0, 1.9, 4294967040.0, -0.5)))
+    wok(f32x4::from(i32x4(16777217, 2, -3, 4)), f64x2::from(i64x2(9007199254740993, -1)), f32x4::from(f64x4(0.1, 1, 2.5, -4)))
+    wok(u8x16::from(i8x16(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 127)), i64x2::from(u64x2(5, 6)))
+    wok(u64x2::from(f64x2(1.0e19, 3.9)), i64x2::from(f64x2(-9223372036854775808.0, 9223372036854774784.0)))
+    wok(f64x4::from(f32x4(0.1, 1, 2.5, -4)) == f64x4::from(f32x4(0.1, 1, 2.5, -4)), typeof(i16x8::splat(1)))
+}
+"#),
+    ("splat pecahan ke lajur bulat", "package main\npub fn main() {\n    wok(\"awal\")\n    let x = 2.5\n    wok(i32x4::splat(x))\n}\n"),
+    ("splat di luar lajur", "package main\npub fn main() {\n    wok(\"awal\")\n    let n = -1\n    wok(u16x8::splat(n))\n}\n"),
+    ("splat bulat tak tepat di f32", "package main\npub fn main() {\n    wok(\"awal\")\n    wok(f32x4::splat(16777217))\n}\n"),
+    ("shuffle literal kurang indeks", "package main\npub fn main() {\n    wok(\"awal\")\n    wok(i32x4(1, 2, 3, 4).shuffle([0, 1]))\n}\n"),
+    ("shuffle literal negatif", "package main\npub fn main() {\n    wok(\"awal\")\n    wok(f64x2(1.0, 2.0).shuffle([0, -1]))\n}\n"),
+    ("shuffle variabel kurang indeks", "package main\npub fn main() {\n    wok(\"awal\")\n    let ix = [0, 1, 2]\n    wok(i32x4(1, 2, 3, 4).shuffle(ix))\n}\n"),
+    ("shuffle variabel di luar", "package main\npub fn main() {\n    wok(\"awal\")\n    var ix = [0, 1, 2, 3]\n    ix[2] = 9\n    wok(i32x4(1, 2, 3, 4).shuffle(ix))\n}\n"),
+    ("shuffle indeks pecahan", "package main\npub fn main() {\n    wok(\"awal\")\n    let ix = [0.0, 1.0, 2.0, 3.0]\n    wok(i32x4(1, 2, 3, 4).shuffle(ix))\n}\n"),
+    ("from NaN", "package main\npub fn main() {\n    wok(\"awal\")\n    wok(i32x4::from(f32x4(1.0, 2.0, math::NAN, 4.0)))\n}\n"),
+    ("from tak hingga", "package main\npub fn main() {\n    wok(\"awal\")\n    wok(i64x2::from(f64x2(-math::INF, 1.0)))\n}\n"),
+    ("from pecahan tidak muat", "package main\npub fn main() {\n    wok(\"awal\")\n    wok(i32x4::from(f32x4(2147483648.0, 0.0, 0.0, 0.0)))\n}\n"),
+    ("from pecahan negatif ke tak bertanda", "package main\npub fn main() {\n    wok(\"awal\")\n    wok(u32x4::from(f32x4(1.0, -1.5, 3.0, 4.0)))\n}\n"),
+    ("from di luar 128 bit", "package main\npub fn main() {\n    wok(\"awal\")\n    wok(i64x2::from(f64x2(1.0, 1.0e40)))\n}\n"),
+    ("from bulat menyempit", "package main\npub fn main() {\n    wok(\"awal\")\n    wok(i8x16::from(u8x16(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 200, 15, 16)))\n}\n"),
+    ("from jumlah lajur beda", "package main\npub fn main() {\n    wok(\"awal\")\n    wok(i32x4::from(i64x2(1, 2)))\n}\n"),
+    ("from penanda", "package main\npub fn main() {\n    wok(\"awal\")\n    wok(i32x4::from(i32x4(1, 2, 3, 4).lanes_lt(2)))\n}\n"),
 ];
 
 #[test]

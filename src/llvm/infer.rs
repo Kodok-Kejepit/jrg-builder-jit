@@ -1003,7 +1003,9 @@ fn pola_tanpa_ikatan(p: &crate::parser::Pattern) -> bool {
 pub(crate) fn tipe_hasil_bawaan(nama: &str) -> Option<JrgType> {
     // Konstruktor vektor SIMD (`f32x4(..)`, di balik `JRG_SIMD=1`) menjawab vektornya sendiri.
     if crate::simd::simd_sungguhan() {
-        if let Some((n, _)) = crate::simd::SEMUA.iter().find(|(n, j)| *n == nama && j.isi != crate::simd::Isi::Penanda) {
+        let dasar = nama.strip_suffix("::load").or_else(|| nama.strip_suffix("::splat"))
+            .or_else(|| nama.strip_suffix("::from")).unwrap_or(nama);
+        if let Some((n, _)) = crate::simd::SEMUA.iter().find(|(n, j)| *n == dasar && j.isi != crate::simd::Isi::Penanda) {
             return Some(JrgType::Vektor(n));
         }
     }

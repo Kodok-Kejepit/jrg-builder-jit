@@ -77,37 +77,7 @@ impl Lajur {
     /// pecahan ke lajur `f32` dibulatkan ke terdekat, bulat ke lajur pecahan harus terwakili tepat.
     pub fn tulis(&mut self, i: usize, s: Skalar) -> Result<(), String> {
         let j = self.jenis;
-        let salah = |apa: &str| Err(pesan_lajur_salah(j.nama(), i, apa));
-        let u = match (j.isi, s) {
-            (Isi::Pecahan, Skalar::F64(f)) if j.lebar == 64 => f.to_bits(),
-            (Isi::Pecahan, Skalar::F32(f)) if j.lebar == 64 => (f as f64).to_bits(),
-            (Isi::Pecahan, Skalar::F64(f)) => (f as f32).to_bits() as u64,
-            (Isi::Pecahan, Skalar::F32(f)) => f.to_bits() as u64,
-            (Isi::Pecahan, Skalar::Bulat(n)) if j.lebar == 64 => {
-                let f = n as f64;
-                if f as i128 != n { return salah(&apa_tak_tepat(n)); }
-                f.to_bits()
-            }
-            (Isi::Pecahan, Skalar::Bulat(n)) => {
-                let f = n as f32;
-                if f as i128 != n { return salah(&apa_tak_tepat(n)); }
-                f.to_bits() as u64
-            }
-            (Isi::Bulat, Skalar::Bulat(n)) => {
-                let (lo, hi) = (-(1i128 << (j.lebar - 1)), (1i128 << (j.lebar - 1)) - 1);
-                if n < lo || n > hi { return salah(&apa_di_luar(j, n)); }
-                n as i64 as u64
-            }
-            (Isi::TakBertanda, Skalar::Bulat(n)) => {
-                let hi = if j.lebar == 64 { u64::MAX as i128 } else { (1i128 << j.lebar) - 1 };
-                if n < 0 || n > hi { return salah(&apa_di_luar(j, n)); }
-                n as u64
-            }
-            (Isi::Penanda, Skalar::Bool(b)) => if b { u64::MAX } else { 0 },
-            (_, Skalar::F32(_) | Skalar::F64(_)) => return salah(APA_PECAHAN),
-            (_, Skalar::Bool(_)) => return salah(APA_BOOL),
-            (Isi::Penanda, Skalar::Bulat(_)) => return salah(APA_BILANGAN),
-        };
+        let u = ke_bits(j, s).map_err(|apa| pesan_lajur_salah(j.nama(), i, &apa))?;
         self.tulis_bits(i, u);
         Ok(())
     }
@@ -566,7 +536,7 @@ fn metode_bulat(nama: &str, v: &Lajur, arg: &[Operand], jumlah: &dyn Fn(usize) -
 // ── P3-muat: muat/simpan larik dengan SATU pemeriksaan rentang ─────────────────────────────────────────────
 
 /// Method vektor yang bekerja dengan larik (dilayani stdlib, bukan `metode`).
-pub const METODE_LARIK: &[&str] = &["store", "to_array"];
+pub const METODE_LARIK: &[&str] = &["store", "to_array", "shuffle"];
 
 /// Rentang `i..i+N` untuk `T::load`/`v.store` atas larik sepanjang `len`: indeks negatif DITOLAK (muat lajur tidak
 /// menghitung dari belakang), rentang yang melewati ujung ditolak — satu pemeriksaan untuk N lajur.
@@ -605,4 +575,125 @@ pub fn nilai_simpan(j: Jenis, apa: &str, idx: usize, elem: Option<Skalar>, nama_
 pub fn pesan_simpan_golongan(apa: &str, idx: impl fmt::Display, nama_elem: &str, j: Jenis) -> String {
     let golongan = match j.isi { Isi::Pecahan if j.lebar == 32 => "f32", Isi::Pecahan => "float", _ => "int" };
     format!("`{}`: elemen ke-{} `{}`, lajur `{}` — muat dulu ke vektor sejenis", apa, idx, nama_elem, golongan)
+}
+
+/// Bit lajur untuk `s` di jenis `j` dengan aturan konstruktor (`Lajur::tulis`); `Err` = apa yang tidak bisa diisi.
+fn ke_bits(j: Jenis, s: Skalar) -> Result<u64, String> {
+    let salah = |apa: &str| Err(apa.to_string());
+    Ok(match (j.isi, s) {
+        (Isi::Pecahan, Skalar::F64(f)) if j.lebar == 64 => f.to_bits(),
+        (Isi::Pecahan, Skalar::F32(f)) if j.lebar == 64 => (f as f64).to_bits(),
+        (Isi::Pecahan, Skalar::F64(f)) => (f as f32).to_bits() as u64,
+        (Isi::Pecahan, Skalar::F32(f)) => f.to_bits() as u64,
+        (Isi::Pecahan, Skalar::Bulat(n)) if j.lebar == 64 => {
+            let f = n as f64;
+            if f as i128 != n { return salah(&apa_tak_tepat(n)); }
+            f.to_bits()
+        }
+        (Isi::Pecahan, Skalar::Bulat(n)) => {
+            let f = n as f32;
+            if f as i128 != n { return salah(&apa_tak_tepat(n)); }
+            f.to_bits() as u64
+        }
+        (Isi::Bulat, Skalar::Bulat(n)) => {
+            let (lo, hi) = (-(1i128 << (j.lebar - 1)), (1i128 << (j.lebar - 1)) - 1);
+            if n < lo || n > hi { return salah(&apa_di_luar(j, n)); }
+            n as i64 as u64
+        }
+        (Isi::TakBertanda, Skalar::Bulat(n)) => {
+            let hi = if j.lebar == 64 { u64::MAX as i128 } else { (1i128 << j.lebar) - 1 };
+            if n < 0 || n > hi { return salah(&apa_di_luar(j, n)); }
+            n as u64
+        }
+        (Isi::Penanda, Skalar::Bool(b)) => if b { u64::MAX } else { 0 },
+        (_, Skalar::F32(_) | Skalar::F64(_)) => return salah(APA_PECAHAN),
+        (_, Skalar::Bool(_)) => return salah(APA_BOOL),
+        (Isi::Penanda, Skalar::Bulat(_)) => return salah(APA_BILANGAN),
+    })
+}
+
+// ── P3d: splat, shuffle, konversi antar-jenis ───────────────────────────────────────────────────────
+
+/// `T::splat(x)`: satu skalar ke semua lajur, aturan konstruktor (bulat tepat, pecahan dibulatkan ke lebar lajur).
+pub fn splat(j: Jenis, s: Skalar) -> Result<Lajur, String> {
+    let u = ke_bits(j, s).map_err(|apa| pesan_splat(j.nama(), &apa))?;
+    let mut l = Lajur::nol(j);
+    for i in 0..j.n as usize { l.tulis_bits(i, u); }
+    Ok(l)
+}
+
+/// Kalimat `T::splat(x)` yang isinya tidak bisa jadi lajur (`apa` = fragmen `Lajur::tulis`).
+pub fn pesan_splat(nama: &str, apa: &str) -> String { format!("`{}::splat`: lajur tidak bisa berisi {}", nama, apa) }
+
+/// `v.shuffle(idx)`: lajur `k` hasil = lajur `idx[k]` asal; jumlah indeks tepat N, tiap indeks `0..N-1` (negatif
+/// DITOLAK — tidak menghitung dari belakang). `idx` sudah berupa bulat; jenis elemennya diperiksa pemanggil.
+pub fn shuffle(v: &Lajur, idx: &[i128]) -> Result<Lajur, String> {
+    let n = v.jenis.n as usize;
+    if idx.len() != n { return Err(pesan_shuffle_jumlah(v.jenis, idx.len())); }
+    let mut l = Lajur::nol(v.jenis);
+    let b = v.jenis.bita();
+    for (k, &i) in idx.iter().enumerate() {
+        if i < 0 || i >= n as i128 { return Err(pesan_shuffle_rentang(v.jenis, k, i)); }
+        let i = i as usize;
+        l.bita[k * b..k * b + b].copy_from_slice(&v.bita[i * b..i * b + b]);
+    }
+    Ok(l)
+}
+
+pub fn pesan_shuffle_jumlah(j: Jenis, dapat: impl fmt::Display) -> String {
+    format!("`{}.shuffle`: butuh {} indeks, dapat {}", j.nama(), j.n, dapat)
+}
+
+pub fn pesan_shuffle_rentang(j: Jenis, k: impl fmt::Display, i: impl fmt::Display) -> String {
+    format!("`{}.shuffle`: indeks ke-{} bernilai {} di luar 0..{} — shuffle tidak menghitung dari belakang",
+        j.nama(), k, i, j.n - 1)
+}
+
+/// Lebar skalar `konversi` untuk lajur bulat `j` (nama dan lebarnya, untuk kalimat `x as T`).
+fn lebar_konversi(j: Jenis) -> (&'static str, crate::interpreter::konversi::Lebar) {
+    use crate::interpreter::konversi::Lebar as L;
+    match (j.isi, j.lebar) {
+        (Isi::Bulat, 8) => ("i8", L::I8), (Isi::Bulat, 16) => ("i16", L::I16),
+        (Isi::Bulat, 32) => ("i32", L::I32), (Isi::Bulat, _) => ("i64", L::I64),
+        (_, 8) => ("u8", L::U8), (_, 16) => ("u16", L::U16), (_, 32) => ("u32", L::U32), _ => ("u64", L::U64),
+    }
+}
+
+/// `U::from(v)`: tiap lajur lewat aturan SKALAR `x as T` (pecahan ke bulat dipotong; NaN, tak hingga, yang tidak muat
+/// DITOLAK menyebut lajurnya); jumlah lajur harus sama; penanda tidak lewat `from`.
+pub fn dari(tujuan: Jenis, v: &Lajur) -> Result<Lajur, String> {
+    let apa = format!("{}::from", tujuan.nama());
+    if v.jenis.isi == Isi::Penanda || tujuan.isi == Isi::Penanda {
+        return Err(format!("`{}`: penanda tidak lewat `from` — ia lahir dari bandingan lajur (`lanes_lt`, …)", apa));
+    }
+    if v.jenis.n != tujuan.n {
+        return Err(format!("`{}`: `{}` punya {} lajur, `{}` {}", apa, v.jenis.nama(), v.jenis.n, tujuan.nama(), tujuan.n));
+    }
+    let mut l = Lajur::nol(tujuan);
+    for k in 0..tujuan.n as usize {
+        let s = match (v.baca(k), tujuan.isi) {
+            (Skalar::F32(f), Isi::Pecahan) if tujuan.lebar == 64 => Skalar::F64(f as f64),
+            (Skalar::F64(f), Isi::Pecahan) if tujuan.lebar == 32 => Skalar::F32(f as f32),
+            (s @ (Skalar::F32(_) | Skalar::F64(_)), Isi::Pecahan) => s,
+            (Skalar::Bulat(n), Isi::Pecahan) if tujuan.lebar == 32 => Skalar::F32(n as f32),
+            (Skalar::Bulat(n), Isi::Pecahan) => Skalar::F64(n as f64),
+            (s, _) => {
+                let (nama, lebar) = lebar_konversi(tujuan);
+                let r = match s {
+                    Skalar::F32(f) => crate::interpreter::konversi::float_ke_bulat(f as f64, nama, lebar),
+                    Skalar::F64(f) => crate::interpreter::konversi::float_ke_bulat(f, nama, lebar),
+                    Skalar::Bulat(n) => crate::interpreter::konversi::cek_muat(n, nama, lebar),
+                    Skalar::Bool(_) => unreachable!("penanda ditolak di atas"),
+                };
+                Skalar::Bulat(r.map_err(|m| pesan_dari_lajur(tujuan, k, m))?)
+            }
+        };
+        l.tulis(k, s)?;
+    }
+    Ok(l)
+}
+
+/// Kalimat gagal per lajur `U::from` — `sebab` adalah kalimat skalar `x as T` yang sama.
+pub fn pesan_dari_lajur(tujuan: Jenis, k: impl fmt::Display, sebab: impl fmt::Display) -> String {
+    format!("`{}::from`: lajur ke-{}: {}", tujuan.nama(), k, sebab)
 }

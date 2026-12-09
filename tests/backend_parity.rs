@@ -2536,6 +2536,36 @@ pub fn main() {
         let out = jalankan_berbatas(cmd);
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "[0.10000000149011612, 2.0, 3.0, 4.0] float 250", "golongan, vm={}", vm);
     }
+    // P3d: `T::splat`, `v.shuffle(idx)` (indeks dari variabel juga sah; larik tetap `shuffle` acak lama), `U::from(v)`
+    // per lajur lewat aturan skalar `as` (pecahan dipotong, `-0.5` ke tak bertanda jadi `0`).
+    std::fs::write(&file, "package main\npub fn main() {\n    wok(f32x4::splat(0.1), i32x4::splat(7))\n    let v = f64x4(1.5, -2.5, 3.0, 4.0)\n    let idx = [1, 1, 2, 3]\n    wok(v.shuffle([3, 2, 1, 0]), v.shuffle(idx), len([3, 1, 2].shuffle()))\n    wok(i32x4::from(v), f32x4::from(i32x4(1, 2, 16777217, -4)), u32x4::from(f64x4(-0.5, 1.9, 2, 3)))\n}\n").expect("tulis");
+    for vm in [false, true] {
+        let mut cmd = Command::new(jrgc());
+        cmd.arg(&file).env("JRG_SIMD", "1").env("JRG_SOPAN", "1");
+        if vm { cmd.arg("--vm"); }
+        let out = jalankan_berbatas(cmd);
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "f32x4(0.1, 0.1, 0.1, 0.1) i32x4(7, 7, 7, 7)\nf64x4(4.0, 3.0, -2.5, 1.5) f64x4(-2.5, -2.5, 3.0, 4.0) 3\ni32x4(1, -2, 3, 4) f32x4(1.0, 2.0, 16777216.0, -4.0) u32x4(0, 1, 2, 3)", "p3d, vm={}", vm);
+    }
+    for (src, harap) in [
+        ("wok(i32x4::splat(1.5))", "`i32x4::splat`: lajur tidak bisa berisi pecahan"),
+        ("wok(f64x2(1, 2).shuffle([0, -1]))", "`f64x2.shuffle`: indeks ke-1 bernilai -1 di luar 0..1 — shuffle tidak menghitung dari belakang"),
+        ("wok(f64x2(1, 2).shuffle([0]))", "`f64x2.shuffle`: butuh 2 indeks, dapat 1"),
+        ("wok(f64x2(1, 2).shuffle([0, 1.0]))", "`f64x2.shuffle`: indeks ke-1 harus `int`, dapat `float`"),
+        ("wok(i8x16::from(i32x4(1, 2, 3, 4)))", "`i8x16::from`: `i32x4` punya 4 lajur, `i8x16` 16"),
+        ("wok(i32x4::from(f64x4(1, 2, math::NAN, 4)))", "`i32x4::from`: lajur ke-2: `NaN` tidak bisa jadi `i32`"),
+        ("wok(u8x16::from(i8x16(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,-1)))", "`u8x16::from`: lajur ke-15: `-1` tidak muat di `u8`"),
+        ("wok(i32x4::from(i32x4(1, 2, 3, 4).lanes_lt(2)))", "`i32x4::from`: penanda tidak lewat `from`"),
+    ] {
+        std::fs::write(&file, format!("package main\npub fn main() {{\n    {}\n}}\n", src)).expect("tulis");
+        for vm in [false, true] {
+            let mut cmd = Command::new(jrgc());
+            cmd.arg(&file).env("JRG_SIMD", "1").env("JRG_SOPAN", "1");
+            if vm { cmd.arg("--vm"); }
+            let out = jalankan_berbatas(cmd);
+            assert!(!out.status_sukses && String::from_utf8_lossy(&out.stderr).contains(harap),
+                "{} vm={}: {}", src, vm, String::from_utf8_lossy(&out.stderr));
+        }
+    }
     // `json::pretty` menjabarkan vektor seperti larik angka (keputusan Agus): sama dengan larik yang sama.
     std::fs::write(&file, "package main\npub fn main() {\n    wok(json::pretty([f64x2(0.1, 2)]))\n    wok(json::pretty(i32x4(1, 2, 3, 4), 4) == json::pretty([1, 2, 3, 4], 4))\n}\n").expect("tulis");
     for vm in [false, true] {

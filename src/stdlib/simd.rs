@@ -169,6 +169,66 @@ fn ke_larik(a: &[VmValue]) -> Result<VmValue, String> {
     Ok(VmValue::array((0..v.jenis.n as usize).map(|k| crate::vm::value::skalar_vm(v.baca(k))).collect()))
 }
 
+// ── P3d: splat, shuffle, from ──────────────────────────────────────────────────────────────────────────
+
+fn vektor_vm(l: Lajur) -> VmValue { crate::vm::value::vektor_vm(l) }
+
+/// `T::splat(x)`: satu skalar ke semua lajur (`simd::splat`).
+fn sebar(nama: &str, a: &[VmValue]) -> Result<VmValue, String> {
+    let jenis = Jenis::dari_nama(nama).expect("nama konstruktor terdaftar");
+    let apa = format!("{}::splat", nama);
+    if a.len() != 1 { return Err(crate::interpreter::arity::pesan_kurang(&apa, 1, Some(1), a.len(), None)); }
+    Ok(vektor_vm(crate::simd::splat(jenis, skalar(&a[0])?)?))
+}
+
+/// `U::from(v)`: konversi antar-jenis per lajur lewat aturan skalar `as` (`simd::dari`).
+fn ubah(nama: &str, a: &[VmValue]) -> Result<VmValue, String> {
+    let jenis = Jenis::dari_nama(nama).expect("nama konstruktor terdaftar");
+    let apa = format!("{}::from", nama);
+    if a.len() != 1 { return Err(crate::interpreter::arity::pesan_kurang(&apa, 1, Some(1), a.len(), None)); }
+    match &a[0] {
+        VmValue::Vektor(v) => Ok(vektor_vm(crate::simd::dari(jenis, &v.lock().unwrap_or_else(|p| p.into_inner()))?)),
+        lain => Err(format!("`{}`: butuh vektor, dapat `{}`", apa, lain.type_name_penuh())),
+    }
+}
+
+macro_rules! p3d_simd {
+    ($($nama:literal => $s:ident, $u:ident),* $(,)?) => {
+        $(fn $s(a: &[VmValue]) -> Result<VmValue, String> { sebar($nama, a) }
+          fn $u(a: &[VmValue]) -> Result<VmValue, String> { ubah($nama, a) })*
+        const SPLAT_FN: &[(&str, crate::vm::value::VmNativeFn)] = &[$((concat!($nama, "::splat"), $s)),*];
+        const FROM_FN: &[(&str, crate::vm::value::VmNativeFn)] = &[$((concat!($nama, "::from"), $u)),*];
+    };
+}
+p3d_simd! {
+    "f32x4" => s_f32x4, u_f32x4, "f32x8" => s_f32x8, u_f32x8, "f64x2" => s_f64x2, u_f64x2, "f64x4" => s_f64x4, u_f64x4,
+    "i8x16" => s_i8x16, u_i8x16, "i16x8" => s_i16x8, u_i16x8, "i32x4" => s_i32x4, u_i32x4, "i32x8" => s_i32x8, u_i32x8,
+    "i64x2" => s_i64x2, u_i64x2, "i64x4" => s_i64x4, u_i64x4, "u8x16" => s_u8x16, u_u8x16, "u16x8" => s_u16x8, u_u16x8,
+    "u32x4" => s_u32x4, u_u32x4, "u32x8" => s_u32x8, u_u32x8, "u64x2" => s_u64x2, u_u64x2,
+}
+
+/// `v.shuffle(idx)` atas vektor (larik tetap ke `shuffle` acak lama): indeks dari larik apa pun, isinya diperiksa saat
+/// jalan (`simd::shuffle`).
+fn acak_lajur(a: &[VmValue]) -> Result<VmValue, String> {
+    let v = vektor_arg("simd::shuffle", a)?;
+    let apa = format!("{}.shuffle", v.jenis.nama());
+    if a.len() != 2 {
+        return Err(format!("method `shuffle` `{}` butuh 1 argumen, dapat {}", v.jenis.nama(), a.len() - 1));
+    }
+    let VmValue::Array(xs) = &a[1] else {
+        return Err(format!("`{}`: butuh larik indeks, dapat `{}`", apa, a[1].type_name_penuh()));
+    };
+    let g = xs.lock().unwrap_or_else(|p| p.into_inner());
+    let mut idx = Vec::with_capacity(g.len());
+    for (k, x) in g.iter().enumerate() {
+        match x {
+            VmValue::Int(n) => idx.push(*n),
+            lain => return Err(format!("`{}`: indeks ke-{} harus `int`, dapat `{}`", apa, k, lain.type_name_penuh())),
+        }
+    }
+    Ok(vektor_vm(crate::simd::shuffle(&v, &idx)?))
+}
+
 /// Kecuali `JRG_SIMD=0` (bawaan nyala sejak 2026-12-11): dimatikan, `f32x4(..)` kembali nama yang tidak dikenal.
 pub fn register(vm: &mut Vm) {
     if !crate::simd::simd_sungguhan() { return; }
@@ -177,4 +237,7 @@ pub fn register(vm: &mut Vm) {
     for (n, f) in MUAT_FN { vm.def(n, *f); }
     vm.def("simd::store", simpan);
     vm.def("simd::to_array", ke_larik);
+    for (n, f) in SPLAT_FN { vm.def(n, *f); }
+    for (n, f) in FROM_FN { vm.def(n, *f); }
+    vm.def("simd::shuffle", acak_lajur);
 }
