@@ -59,6 +59,7 @@ const TANDA_ENUM: &str = "\u{1}enum";
 const TANDA_VARIAN: &str = "\u{1}varian";
 const TANDA_ISI: &str = "\u{1}isi";
 const TANDA_PRIVAT: &str = "\u{1}privat";
+const TANDA_VEKTOR: &str = "\u{1}vektor";
 const TAG_BURAM: i32 = 10;
 
 const PESAN_MILIK_PROGRAM: &str = "nilai milik program (struct, enum, tuple, atau fungsi) tidak bisa diserahkan ke builtin ini dari backend `--emit-llvm` — ini celah backend, bukan salah programmu\n  bantuan: serahkan isinya sebagai dict, array, atau teks";
@@ -86,7 +87,7 @@ const SARANG_DALAM: usize = 1000;
 
 enum Rakit { Arr(Vec<VmValue>, *const KotakAny, usize, usize), Map(Peta, *const u8, usize, usize, String) }
 #[derive(Default)]
-struct Peta { m: HashMap<String, VmValue>, nama_struct: Option<String>, nama_enum: Option<String>, varian: Option<String>, tuple: bool, bertanda: bool, privat: Option<String> }
+struct Peta { m: HashMap<String, VmValue>, nama_struct: Option<String>, nama_enum: Option<String>, varian: Option<String>, vektor: Option<String>, tuple: bool, bertanda: bool, privat: Option<String> }
 
 impl Peta {
     fn isi(&mut self, nama: String, nilai: VmValue) {
@@ -96,6 +97,9 @@ impl Peta {
             if let VmValue::Str(t) = &nilai { self.nama_struct = Some(t.to_string()); return; }
         }
         if nama == TANDA_TUPLE { self.tuple = true; return; }
+        if nama == TANDA_VEKTOR {
+            if let VmValue::Str(t) = &nilai { self.vektor = Some(t.to_string()); return; }
+        }
         if nama == TANDA_PRIVAT {
             if let VmValue::Str(t) = &nilai { self.privat = Some(t.to_string()); return; }
         }
@@ -110,6 +114,21 @@ impl Peta {
     fn jadi(mut self) -> VmValue {
         if let (Some(e), Some(v)) = (&self.nama_enum, &self.varian) {
             return VmValue::varian(e, v, self.m.remove(TANDA_ISI));
+        }
+        // Vektor SIMD (`llvm::codegen_jembatan::TANDA_VEKTOR`): lajur `0`.. ditulis ke vektor jenisnya.
+        if let Some(j) = self.vektor.as_deref().and_then(jrgc::simd::Jenis::dari_nama) {
+            let mut l = jrgc::simd::Lajur::nol(j);
+            for i in 0..j.n as usize {
+                let s = match self.m.remove(&i.to_string()) {
+                    Some(VmValue::Int(x)) => jrgc::simd::Skalar::Bulat(x),
+                    Some(VmValue::Float(x)) => jrgc::simd::Skalar::F64(x),
+                    Some(VmValue::F32(x)) => jrgc::simd::Skalar::F32(x),
+                    Some(VmValue::Bool(x)) => jrgc::simd::Skalar::Bool(x),
+                    _ => continue,
+                };
+                let _ = l.tulis(i, s);
+            }
+            return VmValue::Vektor(std::sync::Arc::new(std::sync::Mutex::new(l)));
         }
         if self.tuple {
             return VmValue::tuple((0..self.m.len()).map(|i| self.m.remove(&i.to_string()).unwrap_or(VmValue::Nil)).collect());

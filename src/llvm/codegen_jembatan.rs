@@ -20,6 +20,8 @@ pub const TANDA_TUPLE: &str = "\u{1}tuple";
 pub const TANDA_ENUM: &str = "\u{1}enum";
 pub const TANDA_VARIAN: &str = "\u{1}varian";
 pub const TANDA_ISI: &str = "\u{1}isi";
+/// Penanda vektor SIMD: nama jenisnya (`f32x4`), lajurnya berkunci `0`, `1`, ….
+pub const TANDA_VEKTOR: &str = "\u{1}vektor";
 
 /// Wadah yang isinya bisa berupa nilai buram (struct/tuple milik program) saat jalan.
 /// Wadah yang isinya PASTI buram (struct/enum/tuple milik program), bukan sekadar `any` yang mungkin memuatnya.
@@ -150,8 +152,8 @@ impl Codegen {
             };
             // Isi buram di dalam wadah diterjemahkan jembatan lewat kait `jrg_buram_jembatan_isi`.
             if mengandung_buram(&v.ty) { self.pakai_jemb_buram = true; self.pakai_buram = true; }
-            // Struct, tuple dan enum milik program menyeberang sebagai dict bertanda (`jemb.buram.N`).
-            let terjemah = matches!(v.ty, JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Tuple(_));
+            // Struct, tuple, enum milik program dan vektor SIMD menyeberang sebagai dict bertanda (`jemb.buram.N`).
+            let terjemah = matches!(v.ty, JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Tuple(_) | JrgType::Vektor(_));
             let buram = super::codegen_any::tag_untuk(&v.ty) == Some(super::codegen_any::TAG_BURAM) && !terjemah;
             let ada_kotak = v.ty == JrgType::Any || terjemah;
             let k = if buram { Err(String::new()) } else { self.kotak_any(&v, span) };
@@ -443,6 +445,16 @@ impl Codegen {
             self.tandai_dict(&d, nol)?
         } else if let JrgType::Enum(en) = &t {
             self.enum_ke_jembatan(en, &t, nol)?
+        } else if let JrgType::Vektor(n) = &t {
+            // Vektor SIMD: dict bertanda (nama jenis + lajur `0`..), dibangun ulang jadi vektor di jembatan.
+            let teks = |s: &str| Expr::Literal(LitKind::Str(s.to_string()), nol);
+            let pasang = |k: Expr, v: Expr| Expr::Array { elems: vec![k, v], span: nol };
+            let mut isi = vec![pasang(teks(TANDA_VEKTOR), teks(n))];
+            for (i, x) in self.lajur_sebagai_expr(&t, n, nol).into_iter().enumerate() { isi.push(pasang(teks(&i.to_string()), x)); }
+            let ex = Expr::Call { func: Box::new(Expr::PathExpr { segments: vec![String::new(), "dict".into(), "from_pairs".into()], span: nol }),
+                                  args: vec![Expr::Array { elems: isi, span: nol }], span: nol };
+            let d = self.codegen_expr(&ex, None)?;
+            self.tandai_dict(&d, nol)?
         } else if matches!(t, JrgType::Fn(..)) {
             // Fungsi di dalam nilai bertag (`let g = dok::num_solve; g(|x| ..)`): kotak fungsi seperti argumen langsung.
             let f = self.load_place("%p", &t);
@@ -582,6 +594,12 @@ impl Codegen {
                 }
             }
             JrgType::Enum(en) => self.enum_ke_json(en, &t, nol)?,
+            // Vektor SIMD: larik lajurnya, seperti `json.rs` acuan.
+            JrgType::Vektor(n) => {
+                let lajur = self.lajur_sebagai_expr(&t, n, nol);
+                let d = self.codegen_expr(&Expr::Array { elems: lajur, span: nol }, None)?;
+                self.kotak_any(&d, nol)?
+            }
             // Bulat lebar: kotak bulat bertanda lebar (bit 8), dua kata — dibaca penyandi runtime sebagai 128 bit.
             JrgType::I128 => {
                 let (v, lo, sh, hi) = (self.fresh("jl."), self.fresh("jl."), self.fresh("jl."), self.fresh("jl."));
@@ -766,5 +784,35 @@ impl Codegen {
         let mp = self.fresh("jbm.");
         self.emit(format!("{} = getelementptr %JrgAny, ptr {}, i32 0, i32 1", mp, keluar));
         self.load_place(&mp, &JrgType::Str)
+    }
+}
+
+impl Codegen {
+    /// Lajur vektor di `%p` sebagai ekspresi berkotak (`any`) satu per lajur, jadi larik hasilnya `array<any>`
+    /// yang selalu bisa dikotakkan — `f32` tetap bertag `f32`, bulat sempit jadi bulat (badan `jemb.buram`/`json.buram`).
+    fn lajur_sebagai_expr(&mut self, t: &JrgType, nama: &str, nol: Span) -> Vec<Expr> {
+        let v = self.load_place("%p", t);
+        let n = crate::simd::Jenis::dari_nama(nama).map_or(0, |j| j.n as usize);
+        let lt = super::types::vektor_lajur(nama);
+        let mut hasil = Vec::with_capacity(n);
+        for i in 0..n {
+            let e = self.fresh("vjl.");
+            self.emit(format!("{} = extractelement {} {}, i64 {}", e, t.llvm_ty(), v.text, i));
+            let x = match lt {
+                JrgType::Bool => { let b = self.fresh("vjb."); let el = crate::simd::Jenis::dari_nama(nama).map_or(8, |j| j.lebar);
+                    self.emit(format!("{} = icmp ne i{} {}, 0", b, el, e)); self.from_i1(&b) }
+                JrgType::I8 | JrgType::I16 | JrgType::I32 | JrgType::U8 | JrgType::U16 | JrgType::U32 => {
+                    let w = self.fresh("vjw.");
+                    let ext = if matches!(lt, JrgType::I8 | JrgType::I16 | JrgType::I32) { "sext" } else { "zext" };
+                    self.emit(format!("{} = {} {} {} to i64", w, ext, lt.llvm_ty(), e));
+                    Val { text: w, ty: JrgType::int_bawaan() }
+                }
+                _ => Val { text: e, ty: lt.clone() },
+            };
+            let k = match self.kotak_any(&x, nol) { Ok(k) => k, Err(_) => Val { text: "zeroinitializer".into(), ty: JrgType::Any } };
+            let tempat = self.spill_to_place(&k);
+            hasil.push(self.lokal_sementara(tempat, JrgType::Any, nol));
+        }
+        hasil
     }
 }

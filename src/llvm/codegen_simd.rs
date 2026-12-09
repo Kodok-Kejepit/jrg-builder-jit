@@ -541,13 +541,7 @@ impl Codegen {
         let mut nilai = Vec::with_capacity(args.len());
         for a in args { nilai.push(self.codegen_expr(a, None)?); }
         let pilih_jenis = nilai.iter().find_map(|x| match &x.ty { JrgType::Vektor(m) => Some(*m), _ => None });
-        let hasil_ty = match method {
-            "sum" | "min_lane" | "max_lane" => vektor_lajur(nama),
-            "all" | "any" => JrgType::Bool,
-            m if m.starts_with("lanes_") => JrgType::Vektor(penanda_untuk(j).unwrap_or(nama)),
-            "select" => JrgType::Vektor(pilih_jenis.unwrap_or(nama)),
-            _ => JrgType::Vektor(nama),
-        };
+        let hasil_ty = tipe_metode_vektor(nama, method, pilih_jenis).unwrap_or(JrgType::Vektor(nama));
         for x in &nilai {
             match &x.ty {
                 t if matches!(t, JrgType::Vektor(_)) || t.is_int() || t.is_float() || *t == JrgType::Bool => {}
@@ -710,4 +704,16 @@ fn operand_uji<'a>(t: &JrgType, l: &'a Option<simd::Lajur>) -> simd::Operand<'a>
 /// Jenis penanda `m{lebar}x{n}` untuk hasil bandingan atas `j`.
 fn penanda_untuk(j: Jenis) -> Option<&'static str> {
     simd::SEMUA.iter().find(|(_, m)| m.isi == Isi::Penanda && m.lebar == j.lebar && m.n == j.n).map(|(n, _)| *n)
+}
+
+/// Tipe hasil method vektor (penurun dan penyimpul): `None` kalau belum bisa diputuskan (`select` tanpa jenis).
+pub(crate) fn tipe_metode_vektor(nama: &'static str, method: &str, pilih: Option<&'static str>) -> Option<JrgType> {
+    let j = Jenis::dari_nama(nama)?;
+    Some(match method {
+        "sum" | "min_lane" | "max_lane" => vektor_lajur(nama),
+        "all" | "any" => JrgType::Bool,
+        m if m.starts_with("lanes_") => JrgType::Vektor(penanda_untuk(j).unwrap_or(nama)),
+        "select" => JrgType::Vektor(pilih?),
+        _ => JrgType::Vektor(nama),
+    })
 }

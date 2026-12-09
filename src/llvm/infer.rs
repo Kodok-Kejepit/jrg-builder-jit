@@ -521,6 +521,8 @@ impl Codegen {
                         (Some(a), Some(b)) if *op == BinaryOp::Add && (*a == JrgType::Str || *b == JrgType::Str)
                             && !matches!(a, JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Any)
                             && *b != JrgType::Any => Some(JrgType::Str),
+                        // Vektor SIMD di salah satu sisi: hasilnya vektor itu (`2 * a`).
+                        (Some(JrgType::Vektor(n)), _) | (_, Some(JrgType::Vektor(n))) => Some(JrgType::Vektor(n)),
                         _ => kiri.or(kanan),
                     }
                 }
@@ -591,6 +593,9 @@ impl Codegen {
                     if let Some(m) = self.tables.find_method(nama, method) {
                         return self.tipe_dari_anotasi(m.ret_type.as_ref()?, subst);
                     }
+                }
+                if let Some(JrgType::Vektor(n)) = &ot {
+                    return super::codegen_simd::tipe_metode_vektor(n, method, None);
                 }
                 match (method.as_str(), &ot) {
                     ("len", _) | ("byte_len", _) => Some(JrgType::int_bawaan()),
@@ -994,6 +999,12 @@ fn pola_tanpa_ikatan(p: &crate::parser::Pattern) -> bool {
 
 /// Tipe hasil skalar sebuah bawaan menurut tanda tangan `--doc`-nya (`len(x) -> int`); selain skalar, `None`.
 pub(crate) fn tipe_hasil_bawaan(nama: &str) -> Option<JrgType> {
+    // Konstruktor vektor SIMD (`f32x4(..)`, di balik `JRG_SIMD=1`) menjawab vektornya sendiri.
+    if crate::simd::simd_sungguhan() {
+        if let Some((n, _)) = crate::simd::SEMUA.iter().find(|(n, j)| *n == nama && j.isi != crate::simd::Isi::Penanda) {
+            return Some(JrgType::Vektor(n));
+        }
+    }
     if !crate::vm::ada_builtin(nama) { return None; }
     let t = crate::interpreter::arity::tanda_tangan(nama)?;
     match t.rsplit("->").next()?.trim() {

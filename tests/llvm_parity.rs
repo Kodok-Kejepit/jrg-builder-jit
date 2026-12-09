@@ -2874,6 +2874,22 @@ pub fn main() {
     ("all atas lajur bulat", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    let u = u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128)\n    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)\n    wok(\"awal\")\n    wok(a.all())\n}\n"),
     ("lanes beda jenis", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    let u = u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128)\n    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)\n    wok(\"awal\")\n    wok(a.lanes_eq(f))\n}\n"),
     ("wrap atas pecahan", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    let u = u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128)\n    let f = f32x4(1.0, 0.0 / 0.0, 3.0, -1.0)\n    wok(\"awal\")\n    wok(f.wrap_add(1))\n}\n"),
+    // Syarat nyala 1 (#1403): vektor di wadah yang tumbuh, di JSON, sebagai argumen builtin jembatan, di closure.
+    ("vektor di wadah, JSON, jembatan, closure", r#"package main
+pub fn main() {
+    var xs = [f32x8(1, 2, 3, 4, 5, 6, 7, 8)]
+    for i in 0..4 { xs = arr::push(xs, xs[0] * float(i)) }
+    wok(xs[3], len(xs), arr::reverse([i64x2(1, 2), i64x2(3, 4)]))
+    let t = (1, f64x4(1, 2, 3, 4), "a")
+    wok(t.1 + 1.0, t, [f32x4(1, 2, 3, 4), 1], Some(f32x8(1, 2, 3, 4, 5, 6, 7, 8)))
+    let d = {"a": i32x4(1, 2, 3, 4)}
+    let v = f32x4(1.5, 2, 3, 4)
+    wok(d["a"] + 1, json::stringify([u8x16(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16), v]), json::stringify(v.lanes_gt(2.0)))
+    wok(dok::escape_html(u8x16(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,255)), str::pad_left(v, 30))
+    let f = |x| x * v
+    wok(f(2), [v, v].map(|w| w.sum()))
+}
+"#),
 ];
 
 #[test]

@@ -858,6 +858,8 @@ impl Codegen {
             JrgType::I16 | JrgType::U16 => 2,
             JrgType::Struct(n) => self.types.structs.get(n).map(|_| self.types.alignof(ty)).unwrap_or(8),
             JrgType::Enum(n) => self.types.enums.get(n).map(|_| self.types.alignof(ty)).unwrap_or(8),
+            // Vektor SIMD (juga di dalam larik/tuple) butuh perataan selebar dirinya: `movaps` atas slot `align 8` mati.
+            JrgType::Vektor(_) | JrgType::Array(..) | JrgType::Tuple(_) => self.types.alignof(ty).max(8),
             _ => 8,
         }
     }
