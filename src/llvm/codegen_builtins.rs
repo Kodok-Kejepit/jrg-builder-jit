@@ -209,7 +209,7 @@ impl Codegen {
                 self.emit(format!("{} = call i64 @jrg.lebar_bulat(i64 {})", lebar, v64.text));
                 self.emit(format!("{} = getelementptr i8, ptr {}, i64 {}", ujung, buf, lebar));
                 self.emit(format!("call void @jrg.tulis_bulat(i64 {}, ptr {})", v64.text, ujung));
-                self.emit(format!("call void @jrg_print_bita(ptr {}, i64 {}, i32 {})", buf, lebar, se));
+                self.cetak_bita(&buf, &lebar, se);
             }
             JrgType::U8 | JrgType::U16 | JrgType::U32 | JrgType::U64 => {
                 self.ensure_extern("declare void @jrg_print_u64(i64, i32)", "jrg_print_u64");
@@ -618,8 +618,26 @@ impl Codegen {
         self.emit(format!("{} = ptrtoint ptr {} to i64", a0, buf));
         self.emit(format!("{} = ptrtoint ptr {} to i64", a1, pos));
         self.emit(format!("{} = sub i64 {}, {}", n, a1, a0));
-        self.emit(format!("call void @jrg_print_bita(ptr {}, i64 {}, i32 {})", buf, n, se));
+        self.cetak_bita(&buf, &n, se);
         true
+    }
+
+    /// Cetak bita UTF-8 sah. Ke stdout di sasaran 64 bit lewat `@jrg.cetak`: disalin sebaris ke penyangga runtime
+    /// (`jrg_stdout`) selama mode PENUH dan muat, selain itu `jrg_print_bita` — urutan dan titik kuras tetap milik runtime.
+    fn cetak_bita(&mut self, buf: &str, n: &str, se: i32) {
+        self.ensure_extern("declare void @jrg_print_bita(ptr, i64, i32)", "jrg_print_bita");
+        let sebaris = se == 0 && !self.options.ptr32 && self.types.lebar_ptr == 8
+            && std::env::var_os("JRGC_TANPA_CETAK_SEBARIS").is_none();
+        if !sebaris {
+            self.emit(format!("call void @jrg_print_bita(ptr {}, i64 {}, i32 {})", buf, n, se));
+            return;
+        }
+        self.ensure_extern("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)", "llvm.memcpy.p0.p0.i64");
+        self.ensure_extern("@jrg_stdout = external global i64\n@jrg_stdout_mode = external global i8", "global.jrg_stdout");
+        if self.declared_externs.insert("jrg.cetak".to_string()) {
+            self.tambah_definisi(DEFINISI_CETAK.to_string());
+        }
+        self.emit(format!("call void @jrg.cetak(ptr {}, i64 {})", buf, n));
     }
 
     fn builtin_print(&mut self, args: &[Expr], to_stderr: bool, newline: bool) -> Result<Val, String> {
@@ -2088,6 +2106,31 @@ impl Codegen {
         None
     }
 }
+
+/// Mode 1 = PENUH (`STDOUT_BUFFERING_FULL`); penyangga `{ n: usize, bytes: [u8; 16384] }`. Penuh tepat = lewat runtime,
+/// yang menguras saat `n` mencapai kapasitas.
+const DEFINISI_CETAK: &str = "define internal void @jrg.cetak(ptr %p, i64 %n) noinline nounwind {
+entry:
+  %m = load atomic i8, ptr @jrg_stdout_mode monotonic, align 1
+  %penuh = icmp eq i8 %m, 1
+  br i1 %penuh, label %cek, label %lambat
+cek:
+  %k = load i64, ptr @jrg_stdout, align 8
+  %sisa = sub i64 16384, %k
+  %muat = icmp ult i64 %n, %sisa
+  br i1 %muat, label %salin, label %lambat
+salin:
+  %t = getelementptr i8, ptr @jrg_stdout, i64 8
+  %d = getelementptr i8, ptr %t, i64 %k
+  call void @llvm.memcpy.p0.p0.i64(ptr %d, ptr %p, i64 %n, i1 false)
+  %k2 = add i64 %k, %n
+  store i64 %k2, ptr @jrg_stdout, align 8
+  ret void
+lambat:
+  call void @jrg_print_bita(ptr %p, i64 %n, i32 0)
+  ret void
+}
+";
 
 const GANTI_TEKS_IR: &str = "define internal void @jrg_ganti_teks(ptr %s, i64 %sl, ptr %f, i64 %fl, ptr %t, i64 %tl, ptr %op, ptr %ol) nounwind noinline {
 entry:

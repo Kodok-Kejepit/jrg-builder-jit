@@ -811,6 +811,9 @@ const STDOUT_BUFFERING_FULL: u8 = 1;
 /// `host` milik `jrgc`.
 const STDOUT_BUFFERING_BELUM: u8 = 2;
 
+/// Dibaca IR (`@jrg.cetak`): penyalinan sebaris ke penyangga cuma di mode PENUH, yang baru ada sesudah cetakan pertama
+/// lewat runtime (jadi `atexit` sudah terpasang).
+#[export_name = "jrg_stdout_mode"]
 static STDOUT_BUFFERING: AtomicU8 = AtomicU8::new(STDOUT_BUFFERING_BELUM);
 static ATEXIT_REGISTERED: AtomicBool = AtomicBool::new(false);
 
@@ -828,15 +831,17 @@ fn stdout_is_line_buffered() -> bool {
     }
 }
 
-/// Penyangga stdout STATIS, bukan `Vec` di arena: `jrg_arena_pulih` tidak boleh bisa melepasnya.
+/// Penyangga stdout STATIS, bukan `Vec` di arena: `jrg_arena_pulih` tidak boleh bisa melepasnya. Tata letak tetap
+/// (`n` lalu `bytes`): IR menyalin ke sini langsung (`@jrg.cetak`).
+#[repr(C)]
 struct StdoutBuffer {
-    bytes: [u8; STDOUT_BUFFER_CAPACITY],
     n: usize,
+    bytes: [u8; STDOUT_BUFFER_CAPACITY],
 }
 
 impl StdoutBuffer {
     const fn new() -> Self {
-        Self { bytes: [0; STDOUT_BUFFER_CAPACITY], n: 0 }
+        Self { n: 0, bytes: [0; STDOUT_BUFFER_CAPACITY] }
     }
 
     fn tambah(&mut self, bytes: &[u8]) {
@@ -882,7 +887,11 @@ impl fmt::Write for TulisStdout<'_> {
 }
 
 /// The buffered stdout of the running program.
+#[export_name = "jrg_stdout"]
 static mut STDOUT_BUFFER: StdoutBuffer = StdoutBuffer::new();
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::offset_of!(StdoutBuffer, n) == 0 && core::mem::offset_of!(StdoutBuffer, bytes) == 8
+    && STDOUT_BUFFER_CAPACITY == 16384);
 
 fn with_stdout<R>(f: impl FnOnce(&mut StdoutBuffer) -> R) -> R {
     ensure_flush_at_exit();
