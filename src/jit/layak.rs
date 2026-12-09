@@ -330,6 +330,17 @@ pub fn rumus_ubah(g: &VmFunction, a: usize) -> Option<Rumus> {
     while ip < kode.len() {
         let ins = kode[ip];
         let x = ins.arg as usize;
+        // Aturan L dan pelebaran `float` (prolog, kembalian): argumen dan simpul rumus pecahan native, jadi tanpa kerja.
+        if ins.op == OpCode::LiteralF32
+            || ins.op == OpCode::Sempit && !crate::interpreter::konversi::anotasi_f32(g.chunk.bentuk_f32.get(x & 0x7fff_ffff)?) {
+            ip += 1;
+            continue;
+        }
+        if ins.op == OpCode::SimpanBuang && x >= 1 && x < a && tumpuk.last().copied().flatten().is_some_and(|v| simpul[v] == Simpul::Arg(x)) {
+            tumpuk.pop();
+            ip += 1;
+            continue;
+        }
         let baru = match ins.op {
             OpCode::LoadLocal if x == 0 && kode.get(ip + 1).is_some_and(|i| i.op == OpCode::GetField) => {
                 let n = g.chunk.names.get(kode[ip + 1].arg as usize)?;
