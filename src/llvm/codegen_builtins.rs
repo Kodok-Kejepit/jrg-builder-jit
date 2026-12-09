@@ -2136,6 +2136,9 @@ lambat:
 }
 ";
 
+// Satu bita ke satu bita: delapan bita sekali (SWAR) — bita sama dengan `f` jadi 0 lewat `x ^ f…f`, penanda bita nol
+// yang TEPAT (tanpa carry antar-bita) jadi `0xFF` per bita, lalu `x ^ ((f ^ t)…& penanda)`; sisa lewat kata terakhir
+// yang tumpang tindih (`sl - 8`, dihitung dari sumber jadi tetap benar), teks < 8 bita per bita.
 const GANTI_TEKS_IR: &str = "define internal void @jrg_ganti_teks(ptr %s, i64 %sl, ptr %f, i64 %fl, ptr %t, i64 %tl, ptr %op, ptr %ol) nounwind noinline {
 entry:
   %kosong = icmp eq i64 %fl, 0
@@ -2149,9 +2152,43 @@ cepat:
   %qf = load i8, ptr %f
   %qt = load i8, ptr %t
   %qo = call ptr @jrg_alloc(i64 %sl, i64 1)
-  br label %q
+  %qf64 = zext i8 %qf to i64
+  %fb = mul i64 %qf64, 72340172838076673
+  %qt64 = zext i8 %qt to i64
+  %tb = mul i64 %qt64, 72340172838076673
+  %xt = xor i64 %fb, %tb
+  br label %w
+w:
+  %wi = phi i64 [0, %cepat], [%wi1, %w_isi]
+  %wn = add i64 %wi, 8
+  %wlewat = icmp ugt i64 %wn, %sl
+  br i1 %wlewat, label %w_sisa, label %w_isi
+w_sisa:
+  %ada8 = icmp uge i64 %sl, 8
+  %ada_sisa = icmp ult i64 %wi, %sl
+  %ekor8 = and i1 %ada8, %ada_sisa
+  %sl8 = sub i64 %sl, 8
+  br i1 %ekor8, label %w_isi, label %q
+w_isi:
+  %wj = phi i64 [%wi, %w], [%sl8, %w_sisa]
+  %wp = getelementptr inbounds i8, ptr %s, i64 %wj
+  %x = load i64, ptr %wp, align 1
+  %e = xor i64 %x, %fb
+  %e7 = and i64 %e, 9187201950435737471
+  %e7a = add i64 %e7, 9187201950435737471
+  %eo = or i64 %e7a, %e
+  %eo2 = or i64 %eo, 9187201950435737471
+  %m = xor i64 %eo2, -1
+  %m1 = lshr i64 %m, 7
+  %mm = mul i64 %m1, 255
+  %dx = and i64 %xt, %mm
+  %y = xor i64 %x, %dx
+  %wd = getelementptr inbounds i8, ptr %qo, i64 %wj
+  store i64 %y, ptr %wd, align 1
+  %wi1 = add i64 %wj, 8
+  br label %w
 q:
-  %qi = phi i64 [0, %cepat], [%qi1, %q_isi]
+  %qi = phi i64 [%wi, %w_sisa], [%qi1, %q_isi]
   %qhabis = icmp uge i64 %qi, %sl
   br i1 %qhabis, label %q_usai, label %q_isi
 q_isi:

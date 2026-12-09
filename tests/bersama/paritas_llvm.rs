@@ -244,6 +244,12 @@ pub fn main() {
     wok(str::upper(""), str::upper("abc-XYZ_09 z{`@["), "Hello".lower(), str::lower("ÀBÇ"), str::upper("straße"))
     wok(str::replace("a-b-c", "-", "_"), str::replace("--", "-", ""), str::replace("héllo-é", "-", "+"))
     wok("x-y".replace("-", "é"), str::replace("é-é", "é", "e"), str::replace("", "-", "_"), str::replace("aaa", "a", "bb"))
+    // Satu bita ke satu bita delapan bita sekali: panjang 1–17 (tepi kata, kata terakhir tumpang tindih), bita tinggi, nol.
+    var t = ""
+    for i in 0..17 {
+        t = t + (i % 3 == 0 $ "-" : str(i % 10))
+        wok(str::replace(t, "-", "_"), str::replace(t, "1", "-"), str::replace("ÿ-" + t + "é\u0000", "\u0000", "z"))
+    }
 }
 "#),
     // Runtime ringan R1: baris `wok` berisi bulat sampai 64 bit, `bool` dan literal teks dirakit di satu penyangga IR
