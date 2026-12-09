@@ -187,6 +187,9 @@ pub enum Value {
     JsObj(crate::ffi::javascript::JsRef),
     /// Handle ke sebuah nilai yang tinggal di worker PHP.
     PhpObj(crate::ffi::php::PhpRef),
+    /// Vektor SIMD (P3, `JRG_SIMD=1`): `Arc<Lajur>` yang SAMA dengan `VmValue::Vektor` — nilai, tanpa alias (tulis lajur
+    /// lewat `Arc::make_mut`), jembatan O(1). Varian terakhir: operasinya di lengan cadangan.
+    Vektor(std::sync::Arc<crate::simd::Lajur>),
 }
 
 /// Channel acuan: `Antrean` dengan muatan `Value` — **definisi yang sama**
@@ -258,6 +261,7 @@ impl Value {
             Value::Int(_)                 => "int".to_string(),
             Value::Float(_)               => "float".to_string(),
             Value::F32(_)                 => "f32".to_string(),
+            Value::Vektor(v)              => v.jenis.nama().to_string(),
             Value::Bool(_)                => "bool".to_string(),
             Value::Rune(_)                => "rune".to_string(),
             Value::Str(_)                 => "string".to_string(),
@@ -305,6 +309,7 @@ impl fmt::Display for Value {
                 else { write!(f, "{}", n) }
             }
             Value::F32(n)    => f.write_str(&crate::json_inti::tampil_f32(*n)),
+            Value::Vektor(v) => write!(f, "{}", v),
             Value::Bool(b)   => write!(f, "{}", b),
             Value::Nd(a)     => write!(f, "{}", a),
             Value::Rune(c)   => write!(f, "{}", c),

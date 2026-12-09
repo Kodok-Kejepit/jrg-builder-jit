@@ -698,6 +698,7 @@ impl Interpreter {
             // Dua array numerik sama kalau ISINYA sama — sama seperti `Value::Array`,
             // dan bukan sekadar kalau kebetulan berbagi penyimpanan.
             (Value::Nd(a),      Value::Nd(b))      => a == b,
+            (Value::Vektor(a),  Value::Vektor(b))  => a.sama(b),
 
             // `f32` lewat nilai tepatnya — lengan cadangan, jalur lain tidak membayar.
             (Value::F32(_), _) | (_, Value::F32(_)) => {

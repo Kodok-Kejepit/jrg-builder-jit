@@ -275,6 +275,16 @@ impl Interpreter {
 
     pub(crate) fn eval_index(&self, obj: Value, idx: Value) -> EvalResult {
         match (obj, &idx) {
+            // Lajur vektor SIMD (P3): aturan indeks bahasa, nilainya lewat definisi VM yang sama.
+            (Value::Vektor(v), Value::Int(i)) => match crate::simd::indeks(v.jenis, *i) {
+                Ok(k) => Ok(match v.baca(k) {
+                    crate::simd::Skalar::F32(f) => Value::F32(f),
+                    crate::simd::Skalar::F64(f) => Value::Float(f),
+                    crate::simd::Skalar::Bulat(n) => Value::Int(n),
+                    crate::simd::Skalar::Bool(b) => Value::Bool(b),
+                }),
+                Err(m) => runtime_err!("{}", m),
+            },
             (Value::Array(a), Value::Int(i)) => {
                 match Self::resolve_index(*i, a.len()) {
                     Some(ix) => Ok(a[ix].clone()),

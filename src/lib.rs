@@ -8,6 +8,7 @@ pub mod opsi;
 pub mod ruang_tipe;
 pub mod hash_cepat;
 pub mod json_inti;
+pub mod simd;
 pub mod kutip_inti;
 pub mod kripto_inti;
 pub mod kripto_cepat;

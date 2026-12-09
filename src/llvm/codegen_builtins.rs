@@ -31,6 +31,7 @@ impl Codegen {
         if let Some(r) = self.coba_builtin_jawa(name, args, span) { return Some(r); }
         if let Some(r) = self.coba_builtin_ptr(name, args, span) { return Some(r); }
         if let Some(r) = self.coba_builtin_kanvas(name, args, span) { return Some(r); }
+        if let Some(r) = self.coba_builtin_simd(name, args, span) { return Some(r); }
 
         Some(match name {
             super::uji::JALAN => self.uji_jalan(args, span),
@@ -260,7 +261,7 @@ impl Codegen {
             }
             JrgType::Array(_, _) | JrgType::Slice(_) | JrgType::Tuple(_) | JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Dict(_)
             | JrgType::Any | JrgType::DictCampur(_) | JrgType::Fn(..) | JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Sinkron(_)
-            | JrgType::Alamat => {
+            | JrgType::Alamat | JrgType::Vektor(_) => {
                 let s = self.build_display_str(v)?;
                 self.ensure_extern("declare void @jrg_print_str(ptr, i64, i32)", "jrg_print_str");
                 let (p, l) = self.split_str(&s);
@@ -328,6 +329,7 @@ impl Codegen {
                 self.str_concat(&result, &close)
             }
             JrgType::Slice(elem) => self.build_slice_display(v, elem),
+            JrgType::Vektor(n) => self.tampilan_vektor(v, n),
             JrgType::Dict(vt) => { let vt = (**vt).clone(); self.tampilan_dict(v, &vt) }
             JrgType::DictCampur(_) => {
                 let d = super::codegen_any::samakan_dict(v);
@@ -712,7 +714,7 @@ impl Codegen {
             JrgType::Fn(..) => Ok(self.tampilan_fungsi(v)),
             JrgType::Array(_, _) | JrgType::Slice(_) | JrgType::Tuple(_) | JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Unit | JrgType::Dict(_)
             | JrgType::Any | JrgType::DictCampur(_) | JrgType::Sinkron(_) | JrgType::Chan(_) | JrgType::Masa(..)
-            | JrgType::Alamat => self.build_display_str(v),
+            | JrgType::Alamat | JrgType::Vektor(_) => self.build_display_str(v),
             other => Err(format!("konversi `{}` ke string belum didukung", other.display_name())),
         }
     }
@@ -1617,6 +1619,8 @@ impl Codegen {
     fn builtin_json_tulis(&mut self, e: &Expr, indent: Option<Option<&Expr>>, span: Span) -> Result<Val, String> {
         if let Some(r) = self.json_tulis_lebar(e, indent, span) { return r; }
         let v = self.codegen_expr(e, None)?;
+        // Vektor di JSON = larik lajurnya (acuan: `crate::stdlib::json`).
+        let v = if let JrgType::Vektor(n) = v.ty { self.vektor_ke_larik(&v, n) } else { v };
         // Literal larik yang tipenya baru diketahui sesudah dihitung (`[a, 3]`, `a: uint`): dihitung SEKALI, lalu
         // larik bulat lebar lewat lapis atas lokal sementaranya (dulu elemen pertama ditebak, `[a, "x"]` salah diam).
         if matches!(e, Expr::Array { .. })

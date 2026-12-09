@@ -263,6 +263,13 @@ impl Interpreter {
                     let contoh = self.contoh_modul.get(name).map(|s| s.as_str()).unwrap_or("nama_fungsi");
                     runtime_err!("{}", crate::interpreter::pesan_nama_modul(name, contoh))
                 }
+                // Konstruktor vektor SIMD (P3, `JRG_SIMD=1`): satu definisi di stdlib VM, lewat jembatan nilai.
+                None if crate::simd::simd_sungguhan() && crate::simd::Jenis::dari_nama(name).is_some() => {
+                    match crate::interpreter::builtin::jembatan_stdlib::cari(name) {
+                        Some(n) => Ok(Value::NativeFn(NativeFnKind::DariStdlibVm(n))),
+                        None => runtime_err!("{}", crate::interpreter::pesan_nama_tak_dikenal(name, None)),
+                    }
+                }
                 None => {
                     let sug = env.suggest_similar(name);
                     runtime_err!("{}", crate::interpreter::pesan_nama_tak_dikenal(
@@ -707,6 +714,7 @@ impl Interpreter {
             Value::Int(n)   => *n != 0,
             Value::Float(f) => crate::interpreter::float_truthy(*f),
             Value::F32(f) => crate::interpreter::float_truthy(*f as f64),
+            Value::Vektor(_) => true,
             Value::Str(s)   => !s.is_empty(),
             Value::Nil      => false,
             Value::Unit     => false,

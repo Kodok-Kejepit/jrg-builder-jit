@@ -34,7 +34,7 @@ pub fn tag_untuk(t: &JrgType) -> Option<i32> {
         JrgType::Slice(_) | JrgType::Array(_, _) => TAG_SLICE,
         JrgType::Dict(_) => TAG_DICT,
         JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Fn(..) | JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Sinkron(_) | JrgType::Alamat => TAG_BURAM,
-        JrgType::Tuple(_) => TAG_BURAM,
+        JrgType::Tuple(_) | JrgType::Vektor(_) => TAG_BURAM,
         JrgType::F32 if crate::interpreter::konversi::f32_sungguhan() => TAG_F32,
         t if t.is_float() => TAG_FLOAT,
         t if t.is_int() => TAG_INT,

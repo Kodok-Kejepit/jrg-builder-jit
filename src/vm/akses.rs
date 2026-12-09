@@ -369,6 +369,10 @@ fn pesan_map_hilang(label: &Label, g: &crate::vm::value::IsiPeta, k: &str) -> St
 
     pub(crate) fn get_index(&self, obj: &VmValue, idx: &VmValue, sp: Option<crate::lexer::Span>) -> VmResult<VmValue> {
         match (obj, idx) {
+            (VmValue::Vektor(v), VmValue::Int(i)) => {
+                let v = v.lock().unwrap_or_else(|p| p.into_inner());
+                crate::simd::indeks(v.jenis, *i).map(|k| crate::vm::value::skalar_vm(v.baca(k))).map_err(|m| VmError::at(m, sp))
+            }
             (VmValue::Array(a), VmValue::Int(i)) => {
                 let v = a.lock().unwrap();
                 let i = norm_idx(*i, v.len(), "array", "elemen", sp)?;
@@ -503,6 +507,13 @@ fn pesan_map_hilang(label: &Label, g: &crate::vm::value::IsiPeta, k: &str) -> St
 
     pub(crate) fn set_index(&self, obj: &VmValue, idx: &VmValue, val: VmValue, sp: Option<crate::lexer::Span>) -> VmResult<()> {
         match (obj, idx) {
+            // Tulis lajur vektor SIMD (P3): aturan lajur di `simd::Lajur::tulis`, satu definisi dengan interpreter.
+            (VmValue::Vektor(v), VmValue::Int(i)) => {
+                let mut v = v.lock().unwrap_or_else(|p| p.into_inner());
+                let k = crate::simd::indeks(v.jenis, *i).map_err(|m| VmError::at(m, sp))?;
+                let s = crate::stdlib::simd::skalar(&val).map_err(|m| VmError::at(m, sp))?;
+                v.tulis(k, s).map_err(|m| VmError::at(m, sp))
+            }
             (VmValue::Array(a), VmValue::Int(i)) => {
                 let mut v = a.lock().unwrap();
                 let i = norm_idx(*i, v.len(), "array", "elemen", sp)?;

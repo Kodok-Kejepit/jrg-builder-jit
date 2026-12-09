@@ -384,7 +384,7 @@ impl Codegen {
         }
         // String, pegangan (`Atomic`, `Mutex`, channel) dan fungsi tidak memaksa tipe sisi lain: `f == 1` adalah
         // `false` seperti acuan, bukan literal `1` yang dipaksa jadi fungsi lalu ditolak.
-        if *ty == JrgType::Str || matches!(ty, JrgType::Sinkron(_) | JrgType::Chan(_) | JrgType::Fn(..) | JrgType::Alamat) {
+        if *ty == JrgType::Str || matches!(ty, JrgType::Sinkron(_) | JrgType::Chan(_) | JrgType::Fn(..) | JrgType::Alamat | JrgType::Vektor(_)) {
             None
         } else {
             Some(ty.clone())
@@ -890,6 +890,9 @@ impl Codegen {
             (self.coerce_longgar(&lv, &JrgType::F64), self.coerce_longgar(&rv, &JrgType::F64))
         } else { (lv, rv) };
 
+        if matches!(lv.ty, JrgType::Vektor(_)) || matches!(rv.ty, JrgType::Vektor(_)) {
+            return self.op_vektor(op, &lv, &rv, span);
+        }
         if let Some(v) = Self::banding_beda_golongan(op, &lv.ty, &rv.ty) { return Ok(v); }
         // `<<`/`>>`: jumlah bulat bertipe apa pun — `geser_terperiksa` memeriksanya di tipenya sendiri (dulu `a >> n` atas
         // `a: i128`, `n: int` ditolak saat kompilasi).
@@ -2223,7 +2226,7 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
         // `str(x)` atas agregat adalah tampilannya — sama dengan yang dicetak `wok`.
         if *target == JrgType::Str && matches!(v.ty, JrgType::Array(..) | JrgType::Slice(_) | JrgType::Tuple(_)
             | JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Dict(_) | JrgType::DictCampur(_) | JrgType::Unit | JrgType::Nil
-            | JrgType::Sinkron(_) | JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Alamat) {
+            | JrgType::Sinkron(_) | JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Alamat | JrgType::Vektor(_)) {
             return self.build_display_str(v);
         }
         if v.ty == *target { return Ok(v.clone()); }

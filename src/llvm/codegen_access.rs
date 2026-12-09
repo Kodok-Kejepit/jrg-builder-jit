@@ -1187,6 +1187,7 @@ impl Codegen {
         // String tidak lewat `get_place`: nilainya `%JrgStr` (ptr+len), dan `s[i]`
         // menghasilkan sebuah `rune` yang DIHITUNG, bukan alamat yang dibaca.
         let obj_ty = self.peek_expr_type(obj);
+        if let Some(JrgType::Vektor(n)) = obj_ty { return self.baca_lajur(obj, idx, n, span); }
         if matches!(obj_ty, Some(JrgType::Str)) {
             let sv = self.codegen_expr(obj, Some(&JrgType::Str))?;
             let iv = self.indeks_bulat(idx, "string", span)?;
@@ -1203,6 +1204,10 @@ impl Codegen {
         } else { self.get_place(obj)? };
         if self.asal_lebih(&oty).is_some() {
             return self.baca_lebih(&ptr, &oty, super::codegen_gabung::KunciLebih::Indeks(idx), span);
+        }
+        if let JrgType::Vektor(n) = oty {
+            let v = self.load_place(&ptr, &oty);
+            return self.baca_lajur_nilai(&v, idx, n, span);
         }
         // Dict: kuncinya string, dan hasilnya nilai — bukan alamat, karena
         // pasangannya dicari saat jalan.

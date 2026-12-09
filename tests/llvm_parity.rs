@@ -2749,3 +2749,101 @@ fn rantai_dalam_ditampilkan_dan_dibandingkan_di_llvm() {
     assert!(llvm.sukses, "LLVM gagal:\n{}", llvm.galat);
     assert_eq!(llvm.keluaran, acuan.keluaran);
 }
+
+/// P3a SIMD (`JRG_SIMD=1`) lewat LLVM: keluaran, kalimat galat pertama dan kode keluar sama dengan interpreter —
+/// konstruktor semua jenis, tampil, `typeof`, baca lajur, `==`, JSON, vektor di wadah dan nilai bertag, gagal lajur.
+const SIMD_P3A: &[(&str, &str)] = &[
+    ("dasar", r#"package main
+pub fn main() {
+    let a = f32x4(1.0, 2.5, -0.5, 3)
+    let b = f32x4(1.0, 2.5, -0.5, 3.0)
+    wok(a, typeof(a), a[1], typeof(a[1]), a[-1], a == b, a != b)
+    let i = i32x4(1, -2, 3, 2147483647)
+    wok(i, i[3], typeof(i[3]), json::stringify(i))
+    wok(u8x16(0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,255))
+    wok(f64x2(0.1, 0.2) == f64x2(0.1, 0.2), f64x2(0.0 / 0.0, 1.0) == f64x2(0.0 / 0.0, 1.0))
+    wok(i32x4(1, 2, 3, 2147483648))
+}
+"#),
+    ("jenis dan wadah", r#"package main
+fn id(v) { v }
+pub fn main() {
+    let a = f32x4(0.1, 16777216, -0.0, 3.5)
+    wok(a, json::stringify(a), a == f32x4(0.1, 16777216.0, 0.0, 3.5), a[0] + 1.0, typeof(a[0] + 1.0))
+    let d = f64x4(0.1, 0.2, 1e300, -2)
+    wok(d[-4], json::stringify(d))
+    wok(i8x16(-128,1,2,3,4,5,6,7,8,9,10,11,12,13,14,127), i16x8(1,2,3,4,5,6,7,-32768))
+    wok(i64x2(9223372036854775807, -9223372036854775808), u64x2(18446744073709551615, 0), u32x8(1,2,3,4,5,6,7,4294967295))
+    wok(i32x8(1,2,3,4,5,6,7,8), f32x8(1,2,3,4,5,6,7,8.5), i64x4(1,2,3,4), u16x8(1,2,3,4,5,6,7,65535))
+    let t = (a, 1)
+    let xs = [i32x4(1,2,3,4), i32x4(5,6,7,8)]
+    wok(t, xs, xs[1][2], t == (a, 1), [a] == [a], id(a), {"k": a}, Some(a), [a, 1])
+    let n = 7
+    wok(f32x4(n, n, n, n), a == i32x4(1,2,3,4), a != 1, str(a), """t ${a}""", fmt::sprint(a))
+    var ys = [i32x4(1,2,3,4)]
+    ys = ys + [i32x4(5,6,7,8)]
+    ys.push(i32x4(0,0,0,1))
+    wok(ys, len(ys))
+    wok(a[4])
+}
+"#),
+    ("pecahan ke lajur bulat", "package main\npub fn main() {\n    wok(1)\n    wok(i32x4(1, 2.5, 3, 4))\n}\n"),
+    ("bool ke lajur", "package main\npub fn main() {\n    wok(1)\n    wok(i32x4(1, true, 3, 4))\n}\n"),
+    ("teks ke lajur", "package main\npub fn main() {\n    wok(1)\n    wok(f32x4(1.0, \"x\", 3, 4))\n}\n"),
+    ("bulat tak tepat f32", "package main\npub fn main() {\n    wok(1)\n    wok(f32x4(16777217, 1, 2, 3))\n}\n"),
+    ("bulat tak tepat f64", "package main\npub fn main() {\n    wok(1)\n    wok(f64x2(9007199254740993, 1))\n}\n"),
+    ("di luar u8", "package main\npub fn main() {\n    wok(1)\n    wok(u8x16(0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,-1))\n}\n"),
+    ("indeks negatif lewat", "package main\npub fn main() {\n    let a = i32x4(1,2,3,4)\n    wok(a[-1], a[-4])\n    wok(a[-5])\n}\n"),
+    // Tulis lajur (#1398): salinan sebelum tulis tidak ikut berubah, vektor di larik dan tuple, `op=`, nomor lajur saat jalan.
+    ("tulis", r#"package main
+pub fn main() {
+    var a = f32x4(1.0, 2.0, 3.0, 4.0)
+    let b = a
+    a[0] = 9
+    a[-1] += 0.5
+    wok(a, b)
+    var xs = [i32x4(1, 2, 3, 4), i32x4(5, 6, 7, 8)]
+    let ys = xs
+    xs[0][1] = 20
+    wok(xs, ys)
+    var t = (u8x16(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0), 1)
+    t.0[1] = 255
+    var u = u8x16(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
+    for k in 0..16 { u[k] = k * 17 }
+    wok(t, u)
+    a[1] = 16777217
+}
+"#),
+    ("tulis pecahan ke lajur bulat", "package main\npub fn main() {\n    var a = i32x4(1,2,3,4)\n    let k = 2\n    a[k] = 2.5\n}\n"),
+    ("tulis bool", "package main\npub fn main() {\n    var a = i32x4(1,2,3,4)\n    let k = -1\n    a[k] = true\n}\n"),
+    ("tulis di luar i32", "package main\npub fn main() {\n    var a = i32x4(1,2,3,4)\n    let k = 3\n    a[k] = 2147483648\n}\n"),
+    ("tulis indeks lewat", "package main\npub fn main() {\n    var a = i32x4(1,2,3,4)\n    let k = -9\n    a[k] = 1\n}\n"),
+];
+
+#[test]
+fn simd_p3a_sama_dengan_acuan_di_llvm() {
+    if !ada_clang() { return; }
+    let jalan = |src: &str, llvm: bool| {
+        let dir = dir_uji("simd");
+        let file = dir.join("uji.jrg");
+        std::fs::write(&file, src).expect("tulis sumber");
+        let mut c = Command::new(jrgc());
+        c.arg(&file).env("JRG_SIMD", "1").env("JRG_SOPAN", "1");
+        if llvm { c.arg("--emit-llvm").arg("-o").arg(dir.join("uji.bin")); }
+        let o = c.output().expect("jalankan jrgc");
+        let _ = std::fs::remove_dir_all(&dir);
+        let galat = String::from_utf8_lossy(&o.stderr).lines()
+            .filter(|l| l.starts_with("error") || l.contains("-->")).map(|l| l.rsplit('/').next().unwrap_or(l).to_string())
+            .collect::<Vec<_>>().join("\n");
+        (String::from_utf8_lossy(&o.stdout).to_string(), galat, o.status.code())
+    };
+    let mut beda = Vec::new();
+    for (nama, src) in SIMD_P3A {
+        let (a, l) = (jalan(src, false), jalan(src, true));
+        if a != l { beda.push(format!("  {}:\n    acuan {:?}\n    llvm  {:?}", nama, a, l)); }
+    }
+    assert!(beda.is_empty(), "P3a SIMD beda di LLVM:\n{}", beda.join("\n"));
+    // Tanpa sakelar `f32x4` tetap nama yang tidak dikenal.
+    let tanpa = jalankan_llvm(SIMD_P3A[0].1);
+    assert!(!tanpa.sukses && tanpa.galat.contains("f32x4"), "tanpa JRG_SIMD: {}", tanpa.galat);
+}

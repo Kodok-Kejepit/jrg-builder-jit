@@ -2328,6 +2328,76 @@ pub fn main() {
 }
 "#;
 
+/// P3a SIMD (`JRG_SIMD=1`): konstruktor vektor, tampil, `typeof`, baca lajur (indeks negatif), `==` (NaN di lajur mana
+/// pun = tidak sama), JSON, dan lajur bulat yang tidak muat gagal keras — interpreter dan VM lewat SATU definisi
+/// (`crate::simd`, konstruktor di stdlib VM). Tanpa sakelar `f32x4` tetap nama yang tidak dikenal.
+#[test]
+fn simd_p3a_di_interpreter_dan_vm() {
+    const SRC: &str = r#"package main
+pub fn main() {
+    let a = f32x4(1.0, 2.5, -0.5, 3)
+    let b = f32x4(1.0, 2.5, -0.5, 3.0)
+    wok(a, typeof(a), a[1], typeof(a[1]), a[-1], a == b, a != b)
+    let i = i32x4(1, -2, 3, 2147483647)
+    wok(i, i[3], typeof(i[3]), json::stringify(i))
+    wok(u8x16(0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,255))
+    wok(f64x2(0.1, 0.2) == f64x2(0.1, 0.2), f64x2(0.0 / 0.0, 1.0) == f64x2(0.0 / 0.0, 1.0))
+    wok(i32x4(1, 2, 3, 2147483648))
+}
+"#;
+    const HARAP: &str = "f32x4(1.0, 2.5, -0.5, 3.0) f32x4 2.5 f32 3.0 true false\ni32x4(1, -2, 3, 2147483647) 2147483647 int [1,-2,3,2147483647]\nu8x16(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255)\ntrue false";
+    let dir = crate::bersama::dir_unik("jrg-simd");
+    std::fs::create_dir_all(&dir).expect("bikin dir");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, SRC).expect("tulis");
+    for vm in [false, true] {
+        let mut cmd = Command::new(jrgc());
+        cmd.arg(&file).env("JRG_SIMD", "1").env("JRG_SOPAN", "1");
+        if vm { cmd.arg("--vm"); }
+        let out = jalankan_berbatas(cmd);
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), HARAP, "vm={}", vm);
+        let galat = String::from_utf8_lossy(&out.stderr);
+        assert!(galat.contains("lajur ke-3 `i32x4` tidak bisa berisi `2147483648`"), "vm={}: {}", vm, galat);
+        let mut tanpa = Command::new(jrgc());
+        tanpa.arg(&file).env_remove("JRG_SIMD").env("JRG_SOPAN", "1");
+        if vm { tanpa.arg("--vm"); }
+        let o = jalankan_berbatas(tanpa);
+        assert!(!o.status_sukses && String::from_utf8_lossy(&o.stderr).contains("f32x4"), "tanpa sakelar, vm={}", vm);
+    }
+    // Tulis lajur (keputusan 2026-12-10: VM `Arc<Mutex<Lajur>>` seperti tuple): salinan sebelum tulis tidak ikut berubah,
+    // vektor di dalam larik dan tuple bisa ditulis, operator gabungan, NaN di lajur membuat `n == n` palsu.
+    const TULIS: &str = r#"package main
+pub fn main() {
+    var a = f32x4(1.0, 2.0, 3.0, 4.0)
+    let b = a
+    a[0] = 9
+    a[-1] += 0.5
+    wok(a, b)
+    var xs = [i32x4(1, 2, 3, 4), i32x4(5, 6, 7, 8)]
+    let ys = xs
+    xs[0][1] = 20
+    wok(xs, ys)
+    var t = (u8x16(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0), 1)
+    t.0[1] = 255
+    wok(t)
+    let n = f64x2(0.0 / 0.0, 1.0)
+    wok(n == n)
+    a[1] = 16777217
+}
+"#;
+    const TULIS_HARAP: &str = "f32x4(9.0, 2.0, 3.0, 4.5) f32x4(1.0, 2.0, 3.0, 4.0)\n[i32x4(1, 20, 3, 4), i32x4(5, 6, 7, 8)] [i32x4(1, 2, 3, 4), i32x4(5, 6, 7, 8)]\n(u8x16(0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 1)\nfalse";
+    std::fs::write(&file, TULIS).expect("tulis");
+    for vm in [false, true] {
+        let mut cmd = Command::new(jrgc());
+        cmd.arg(&file).env("JRG_SIMD", "1").env("JRG_SOPAN", "1");
+        if vm { cmd.arg("--vm"); }
+        let out = jalankan_berbatas(cmd);
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), TULIS_HARAP, "tulis lajur, vm={}", vm);
+        assert!(String::from_utf8_lossy(&out.stderr).contains("bilangan bulat `16777217`"), "vm={}", vm);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn program_tak_sah_ditolak_dua_backend() {
     let mut gagal = Vec::new();

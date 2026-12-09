@@ -292,6 +292,9 @@ fn tulis_json(v: &VmValue, out: &mut String) -> Result<(), String> {
         // JSON yang punya arti untuknya, dan menuliskannya sebagai
         // `"<wokwok>"` akan membuang datanya tanpa memberi tahu.
         VmValue::Nd(a) => tulis_json(&crate::wokwok::daftar::ke_daftar(a), out)?,
+        // Vektor SIMD: larik angkanya (rencana P3).
+        VmValue::Vektor(v) => { let v = v.lock().unwrap_or_else(|p| p.into_inner()).clone(); tulis_json(&VmValue::array((0..v.jenis.n as usize)
+            .map(|i| crate::vm::value::skalar_vm(v.baca(i))).collect()), out)? }
         // Fungsi dan handle tidak punya padanan JSON. Dulu keduanya jadi
         // TEKS (`"<function>"`, `"<canvas>"`) yang tampak seperti data.
         VmValue::Function(_) | VmValue::NativeFn(_) | VmValue::Ktor(_)

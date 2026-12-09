@@ -2,6 +2,7 @@
 // Native Rust Standard Library Registration
 
 pub mod dict;
+pub mod simd;
 pub mod dok;
 pub mod dotnet;
 pub mod sistem;
@@ -68,6 +69,7 @@ pub fn register_all(vm: &mut Vm) {
     toml::register(vm);
     // `semver::` — awalan `v`, nol di depan, versi telanjang di rentang dan spasi sebagai "dan" ditolak.
     semver::register(vm);
+    simd::register(vm);
     // `url::` — satu pengurai untuk pemakai dan klien `http::`; URL ambigu ditolak, bukan ditebak.
     url::register(vm);
     // `jwt::` — HS256 dipatok, `alg` dari token tidak dipercaya.

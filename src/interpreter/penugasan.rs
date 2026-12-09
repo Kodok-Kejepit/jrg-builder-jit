@@ -278,6 +278,26 @@ impl Interpreter {
             }
             Langkah::Index(ixv, _) => { let wadah = if matches!(kursor, Value::Tuple(_)) { "tuple" } else { "array" };
             match (&mut *kursor, ixv) {
+                // Lajur vektor SIMD (P3): `Arc::make_mut` membelah salinan bersama dulu, aturan lajurnya `Lajur::tulis`.
+                (Value::Vektor(v), Value::Int(i)) => {
+                    let k = match crate::simd::indeks(v.jenis, *i) { Ok(k) => k, Err(m) => return runtime_err!("{}", m) };
+                    let Some(baru) = nilai_baru.take() else {
+                        return Ok(Some(match v.baca(k) {
+                            crate::simd::Skalar::F32(f) => Value::F32(f),
+                            crate::simd::Skalar::F64(f) => Value::Float(f),
+                            crate::simd::Skalar::Bulat(n) => Value::Int(n),
+                            crate::simd::Skalar::Bool(b) => Value::Bool(b),
+                        }));
+                    };
+                    let s = match &baru {
+                        Value::F32(f) => crate::simd::Skalar::F32(*f),
+                        Value::Float(f) => crate::simd::Skalar::F64(*f),
+                        Value::Int(n) => crate::simd::Skalar::Bulat(*n),
+                        Value::Bool(b) => crate::simd::Skalar::Bool(*b),
+                        lain => return runtime_err!("lajur vektor berisi angka, dapat `{}`", lain.type_name()),
+                    };
+                    if let Err(m) = std::sync::Arc::make_mut(v).tulis(k, s) { return runtime_err!("{}", m); }
+                }
                 // dict: key apa pun (dipakai bentuk Display-nya), boleh key baru — ini
                 // satu-satunya langkah yang boleh menambah entri.
                 (Value::Struct { fields, .. }, _) => {

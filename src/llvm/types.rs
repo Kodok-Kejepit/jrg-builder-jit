@@ -49,6 +49,8 @@ pub enum JrgType {
     /// Field yang menutup siklus tipe rekursif (`enum L { Isi(int, L) }`): penunjuk ke salinan
     /// MILIKNYA di heap. Cuma ada di tata letak; `load_place`/`get_field_place` membukanya.
     Kotak(Box<JrgType>),
+    /// Vektor SIMD (`JRG_SIMD=1`, P3a) bernama `f32x4` dst.: `<N x T>` LLVM; jenisnya di `crate::simd::SEMUA`.
+    Vektor(&'static str),
     /// Return type of an expression that never produces a value because
     /// every path panics/returns/breaks (e.g. the body of `Err(...)?`'s
     /// early-return arm). Unifies with anything.
@@ -146,6 +148,7 @@ impl JrgType {
             JrgType::Fn(..) => "%JrgFn".to_string(),
             JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Sinkron(_) | JrgType::Kotak(_) => "ptr".to_string(),
             JrgType::Alamat => "i64".to_string(),
+            JrgType::Vektor(n) => vektor_llvm(n),
             JrgType::Never => "void".to_string(),
         }
     }
@@ -199,6 +202,7 @@ impl JrgType {
             JrgType::Sinkron(k) => if *k { "kunci".into() } else { "atom".into() },
             JrgType::Alamat => "alamat".into(),
             JrgType::Kotak(t) => format!("kotak${}", t.mangle_frag()),
+            JrgType::Vektor(n) => (*n).into(),
             JrgType::Never => "never".into(),
         }
     }
@@ -233,6 +237,7 @@ impl JrgType {
             JrgType::Sinkron(k) => if *k { "Mutex".into() } else { "Atomic".into() },
             JrgType::Alamat => "ptr".into(),
             JrgType::Kotak(t) => t.display_name(),
+            JrgType::Vektor(n) => (*n).into(),
             JrgType::Never => "!".into(),
         }
     }
@@ -274,6 +279,7 @@ impl JrgType {
             JrgType::Sinkron(k) => if *k { "mutex".into() } else { "atomic".into() },
             JrgType::Alamat => "ptr".into(),
             JrgType::Kotak(t) => t.nama_typeof(),
+            JrgType::Vektor(n) => (*n).into(),
             JrgType::Never => "unit".into(),
         }
     }
@@ -557,6 +563,7 @@ impl TypeTable {
             JrgType::Fn(..) => 2 * self.lebar_ptr,
             JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Sinkron(_) | JrgType::Kotak(_) => self.lebar_ptr,
             JrgType::Alamat => 8,
+            JrgType::Vektor(n) => vektor_ukuran(n),
             JrgType::Never => 0,
         }
     }
@@ -589,6 +596,7 @@ impl TypeTable {
             JrgType::Fn(..) => self.lebar_ptr,
             JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Sinkron(_) | JrgType::Kotak(_) => self.lebar_ptr,
             JrgType::Alamat => 8,
+            JrgType::Vektor(n) => vektor_ukuran(n),
             JrgType::Never => 1,
         }
     }
@@ -623,7 +631,7 @@ mod uji_int_bawaan {
         let izin: &[(&str, usize)] = &[
             ("codegen.rs", 1), ("codegen_any.rs", 1), ("codegen_builtins.rs", 3), ("codegen_expr.rs", 4),
             ("codegen_forrange.rs", 4), ("codegen_konversi.rs", 1), ("codegen_pattern.rs", 1), ("sema.rs", 1),
-            ("types.rs", 15),
+            ("types.rs", 16),
         ];
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/llvm");
         let mut beda = Vec::new();
@@ -668,5 +676,31 @@ mod uji_int_bawaan {
         assert!(beda.is_empty(), "`JrgType::F64` tertulis di luar daftar izin — pilih `pecahan_bawaan()` atau tulis \
             `f64` konkret dan perbarui izinnya (dokumentasi/src/llvm/rencana-pecahan-simd.md): {:?}", beda);
     }
-    const TYPES_F64: usize = 11;
+    const TYPES_F64: usize = 12;
+}
+
+/// `<N x T>` sebuah vektor SIMD; lajur penanda disimpan sebagai bilangan selebar lajurnya (semua bit = `true`).
+pub fn vektor_llvm(nama: &str) -> String {
+    let j = crate::simd::Jenis::dari_nama(nama).expect("nama vektor terdaftar");
+    let t = match (j.isi, j.lebar) { (crate::simd::Isi::Pecahan, 32) => "float".to_string(),
+        (crate::simd::Isi::Pecahan, _) => "double".to_string(), (_, l) => format!("i{}", l) };
+    format!("<{} x {}>", j.n, t)
+}
+
+/// Ukuran (dan perataan) vektor: 16 atau 32 bita.
+pub fn vektor_ukuran(nama: &str) -> u64 {
+    crate::simd::Jenis::dari_nama(nama).map_or(16, |j| j.lebar as u64 * j.n as u64 / 8)
+}
+
+/// Tipe skalar SATU lajur seperti dibaca program (`v[i]`): `f32`, `float`, bulat selebar lajurnya, atau `bool`.
+pub fn vektor_lajur(nama: &str) -> JrgType {
+    use crate::simd::Isi;
+    let j = crate::simd::Jenis::dari_nama(nama).expect("nama vektor terdaftar");
+    match (j.isi, j.lebar) {
+        (Isi::Pecahan, 32) => JrgType::F32, (Isi::Pecahan, _) => JrgType::F64,
+        (Isi::Penanda, _) => JrgType::Bool,
+        (Isi::Bulat, 8) => JrgType::I8, (Isi::Bulat, 16) => JrgType::I16, (Isi::Bulat, 32) => JrgType::I32,
+        (Isi::Bulat, _) => JrgType::I64,
+        (_, 8) => JrgType::U8, (_, 16) => JrgType::U16, (_, 32) => JrgType::U32, _ => JrgType::U64,
+    }
 }

@@ -321,6 +321,12 @@ impl Codegen {
         match ty {
             // `() == ()` selalu benar, dan tidak ada bit apa pun untuk dibandingkan.
             JrgType::Unit | JrgType::Nil => Ok(()),
+            JrgType::Vektor(n) => {
+                let c = self.sama_vektor_i1(n, lval, rval);
+                let b = self.from_i1(&c);
+                self.dan_ke_slot(slot, &b);
+                Ok(())
+            }
 
             JrgType::Tuple(elems) => {
                 for (i, ety) in elems.iter().enumerate() {

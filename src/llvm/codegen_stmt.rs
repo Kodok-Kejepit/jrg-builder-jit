@@ -475,6 +475,23 @@ impl Codegen {
                 return self.tulis_field_titipan(obj, field, nilai, *span);
             }
         }
+        // Tulis lajur vektor (`v[i] = x`, `xs[0][1] op= x`): `op=` jadi `v[i] = v[i] op x` kalau indeksnya tidak berefek.
+        if let ([Expr::Index { obj, idx, span }], [nilai]) = (a.targets.as_slice(), a.values.as_slice()) {
+            if let Some(JrgType::Vektor(n)) = self.tipe_jalur(obj) {
+                if matches!(a.op, AssignOp::Eq) { return self.tulis_lajur(obj, idx, nilai, n, *span); }
+                let murni = match &**idx {
+                    Expr::Unary { op: crate::parser::UnaryOp::Neg, expr, .. } => matches!(**expr, Expr::Literal(..) | Expr::Ident(..)),
+                    e => matches!(e, Expr::Literal(..) | Expr::Ident(..)),
+                };
+                if !murni {
+                    return Err(super::galat::tandai(*span,
+                        "`v[i] op= x` dengan indeks berefek atas vektor belum didukung backend LLVM — tulis `let k = ..` dulu".to_string()));
+                }
+                let baca = Expr::Index { obj: obj.clone(), idx: idx.clone(), span: *span };
+                let baru = Expr::biner(super::codegen::compound_to_binop(&a.op), Box::new(baca), Box::new(nilai.clone()), a.span);
+                return self.tulis_lajur(obj, idx, &baru, n, *span);
+            }
+        }
         // `a[i] op= v` atas lokal bertag: `a[i] = a[i] op v`, cuma kalau indeksnya tidak berefek (AGI-20261120-15).
         if let ([Expr::Index { obj, idx, span }], [nilai]) = (a.targets.as_slice(), a.values.as_slice()) {
             let murni = matches!(**idx, Expr::Literal(..) | Expr::Ident(..));

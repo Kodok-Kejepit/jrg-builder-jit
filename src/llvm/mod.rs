@@ -5,6 +5,7 @@ pub mod mangle;
 pub mod sema;
 pub mod codegen;
 mod codegen_fungsi;
+mod codegen_simd;
 mod codegen_desk;
 mod codegen_gabung;
 mod codegen_stmt;
