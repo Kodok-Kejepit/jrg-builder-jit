@@ -4,10 +4,11 @@
 
 use std::fmt;
 
-/// Sakelar P3: vektor ada kalau `JRG_SIMD=1` (sekali per proses), satu fungsi untuk tiga mesin.
+/// Sakelar P3: vektor ada (sekali per proses), satu fungsi untuk tiga mesin. NYALA sejak 2026-12-11; `JRG_SIMD=0`
+/// mematikannya untuk mengukur (arti lama: `f32x4` dkk. nama biasa).
 pub fn simd_sungguhan() -> bool {
     static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *S.get_or_init(|| std::env::var("JRG_SIMD").is_ok_and(|v| v == "1"))
+    *S.get_or_init(|| std::env::var("JRG_SIMD").map_or(true, |v| v != "0"))
 }
 
 /// Jenis isi lajur.

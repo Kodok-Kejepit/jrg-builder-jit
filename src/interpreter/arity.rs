@@ -913,8 +913,15 @@ pub fn minimal(nama: &str) -> Option<usize> {
 }
 
 /// Tanda tangan yang `--doc` tulis untuk `nama`, kalau ada.
+/// Peta dibangun sekali per proses (entri PERTAMA menang, seperti `find`): pembangun indeks native dua mesin memanggil
+/// ini untuk tiap nama, dan pencarian linear atas `DOKUMEN` dulu memakan seperempat startup tiap program `--vm`.
 pub fn tanda_tangan(nama: &str) -> Option<&'static str> {
-    crate::bantu::DOKUMEN.iter().find(|i| i.nama == nama).map(|i| i.tanda_tangan)
+    static PETA: std::sync::OnceLock<PetaFnv<&'static str, &'static str>> = std::sync::OnceLock::new();
+    PETA.get_or_init(|| {
+        let mut p = PetaFnv::default();
+        for i in crate::bantu::DOKUMEN.iter() { p.entry(i.nama).or_insert(i.tanda_tangan); }
+        p
+    }).get(nama).copied()
 }
 
 /// Pemanggilan yang KURANG argumen — satu kalimat untuk pintu native dua mesin,

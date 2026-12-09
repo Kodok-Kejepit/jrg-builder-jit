@@ -2889,6 +2889,16 @@ pub fn main() {
     wok(f(2), [v, v].map(|w| w.sum()))
 }
 "#),
+    // Nama pemakai (fungsi, struct, variabel, closure) menang atas nama vektor bawaan.
+    ("nama pemakai menang atas nama vektor", r#"package main
+fn i32x4(a, b) { return a + b }
+struct f32x4 { pub x: int }
+pub fn main() {
+    let f64x2 = 7
+    let u8x16 = |x| x * 2
+    wok(i32x4(1, 2), f32x4 { x: 3 }.x, f64x2, u8x16(4), i64x2(1, 2))
+}
+"#),
     // #1405: lajur bulat (`-`, `abs`, `min`/`max`, reduksi separuh-lipat berperiksa) dan P3-muat (`load`/`store`/`to_array`).
     ("lajur bulat dan muat lajur", r#"package main
 pub fn main() {
@@ -2944,7 +2954,13 @@ fn simd_p3a_sama_dengan_acuan_di_llvm() {
         if a != l { beda.push(format!("  {}:\n    acuan {:?}\n    llvm  {:?}", nama, a, l)); }
     }
     assert!(beda.is_empty(), "P3a SIMD beda di LLVM:\n{}", beda.join("\n"));
-    // Tanpa sakelar `f32x4` tetap nama yang tidak dikenal.
-    let tanpa = jalankan_llvm(SIMD_P3A[0].1);
-    assert!(!tanpa.sukses && tanpa.galat.contains("f32x4"), "tanpa JRG_SIMD: {}", tanpa.galat);
+    // Sakelar dimatikan (`JRG_SIMD=0`): `f32x4` kembali nama yang tidak dikenal.
+    let dir = dir_uji("simd-mati");
+    let file = dir.join("uji.jrg");
+    std::fs::write(&file, SIMD_P3A[0].1).expect("tulis sumber");
+    let o = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join("uji.bin"))
+        .env("JRG_SIMD", "0").env("JRG_SOPAN", "1").output().expect("jalankan jrgc");
+    let _ = std::fs::remove_dir_all(&dir);
+    let galat = String::from_utf8_lossy(&o.stderr);
+    assert!(!o.status.success() && galat.contains("f32x4"), "JRG_SIMD=0: {}", galat);
 }

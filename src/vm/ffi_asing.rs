@@ -126,8 +126,17 @@ pub(crate) fn daftar() -> Vec<(String, VmNativeFn)> {
 }
 
 /// Nomor jenis FFI di balik sebuah nama bawaan.
+/// Peta sekali per proses: pembangun indeks native menanyakan tiap nama bawaan, dan pencarian linear atas ±100 jenis
+/// FFI dulu memakan seperdelapan startup `--vm`.
 pub(crate) fn nomor(nama: &str) -> Option<u16> {
-    jenis().iter().position(|(_, n)| n.iter().any(|x| x == nama)).map(|i| i as u16)
+    static P: OnceLock<crate::interpreter::arity::PetaFnv<&'static str, u16>> = OnceLock::new();
+    P.get_or_init(|| {
+        let mut p = crate::interpreter::arity::PetaFnv::default();
+        for (i, (_, n)) in jenis().iter().enumerate() {
+            for x in n { p.entry(x.as_str()).or_insert(i as u16); }
+        }
+        p
+    }).get(nama).copied()
 }
 
 /// Fungsi VM yang sedang dipegang worker. Hidup lintas panggilan — registri fungsi

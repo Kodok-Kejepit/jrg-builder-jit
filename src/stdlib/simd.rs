@@ -169,7 +169,7 @@ fn ke_larik(a: &[VmValue]) -> Result<VmValue, String> {
     Ok(VmValue::array((0..v.jenis.n as usize).map(|k| crate::vm::value::skalar_vm(v.baca(k))).collect()))
 }
 
-/// Cuma di bawah `JRG_SIMD=1`: tanpa sakelar `f32x4(..)` tetap nama yang tidak dikenal.
+/// Kecuali `JRG_SIMD=0` (bawaan nyala sejak 2026-12-11): dimatikan, `f32x4(..)` kembali nama yang tidak dikenal.
 pub fn register(vm: &mut Vm) {
     if !crate::simd::simd_sungguhan() { return; }
     for (n, f) in KONSTRUKTOR { vm.def(n, *f); }

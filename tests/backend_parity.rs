@@ -2345,6 +2345,9 @@ pub fn main() {
     wok(i32x4(1, 2, 3, 2147483648))
 }
 "#;
+    const PAKAI: &str = "package main\nfn i32x4(a, b) { return a + b }\nstruct f32x4 { pub x: int }\npub fn main() {\n    \
+                         let f64x2 = 7\n    let u8x16 = |x| x * 2\n    wok(i32x4(1, 2), f32x4 { x: 3 }.x, f64x2, u8x16(4), \
+                         i64x2(1, 2))\n}\n";
     const HARAP: &str = "f32x4(1.0, 2.5, -0.5, 3.0) f32x4 2.5 f32 3.0 true false\ni32x4(1, -2, 3, 2147483647) 2147483647 int [1,-2,3,2147483647]\nu8x16(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255)\ntrue false";
     let dir = crate::bersama::dir_unik("jrg-simd");
     std::fs::create_dir_all(&dir).expect("bikin dir");
@@ -2359,10 +2362,18 @@ pub fn main() {
         let galat = String::from_utf8_lossy(&out.stderr);
         assert!(galat.contains("lajur ke-3 `i32x4` tidak bisa berisi `2147483648`"), "vm={}: {}", vm, galat);
         let mut tanpa = Command::new(jrgc());
-        tanpa.arg(&file).env_remove("JRG_SIMD").env("JRG_SOPAN", "1");
+        tanpa.arg(&file).env("JRG_SIMD", "0").env("JRG_SOPAN", "1");
         if vm { tanpa.arg("--vm"); }
         let o = jalankan_berbatas(tanpa);
         assert!(!o.status_sukses && String::from_utf8_lossy(&o.stderr).contains("f32x4"), "tanpa sakelar, vm={}", vm);
+        // Nama pemakai (fungsi, struct, variabel, closure) menang atas nama vektor bawaan.
+        std::fs::write(&file, PAKAI).expect("tulis");
+        let mut cmd = Command::new(jrgc());
+        cmd.arg(&file).env("JRG_SOPAN", "1");
+        if vm { cmd.arg("--vm"); }
+        let out = jalankan_berbatas(cmd);
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "3 3 7 8 i64x2(1, 2)", "nama pemakai, vm={}", vm);
+        std::fs::write(&file, SRC).expect("tulis");
     }
     // Tulis lajur (keputusan 2026-12-10: VM `Arc<Mutex<Lajur>>` seperti tuple): salinan sebelum tulis tidak ikut berubah,
     // vektor di dalam larik dan tuple bisa ditulis, operator gabungan, NaN di lajur membuat `n == n` palsu.
