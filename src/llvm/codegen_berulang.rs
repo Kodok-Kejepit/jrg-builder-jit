@@ -228,8 +228,19 @@ impl Codegen {
         match ty {
             JrgType::Unit => {}
             JrgType::Kotak(t) => { let t = (**t).clone(); self.simpan_kotak_baru(dst, &t, v) }
+            _ if self.nol_lewat_memset(dst, ty, v) => {}
             _ => self.emit(format!("store {} {}, ptr {}", ty.llvm_ty(), v.text, dst)),
         }
+    }
+
+    /// Agregat nol yang besar ditulis lewat `memset`: `store [16384 x double] zeroinitializer` dipecah clang -O2 per
+    /// elemen, superlinear (N=16 384 36 s, N=65 536 lebih dari 10 menit). `true` kalau sudah ditulis.
+    pub(crate) fn nol_lewat_memset(&mut self, dst: &str, ty: &JrgType, v: &Val) -> bool {
+        if v.text != "zeroinitializer" || self.types.sizeof(ty) < 256 { return false; }
+        self.ensure_extern("declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)", "llvm.memset.p0.i64");
+        let n = self.types.sizeof(ty);
+        self.emit(format!("call void @llvm.memset.p0.i64(ptr {}, i8 0, i64 {}, i1 false)", dst, n));
+        true
     }
 
     /// `v` sebagai nilai `Kotak(t)`: penunjuk ke kotak baru berisi salinan dalamnya.

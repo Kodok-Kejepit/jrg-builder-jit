@@ -247,7 +247,7 @@ impl Codegen {
         // (AGI-20261202-06).
         let sumber_awal = v.init.as_ref().and_then(|e| self.sumber_bagi_nilai(e, &final_ty));
         let slot = self.alloca_local(&v.name, final_ty.clone());
-        if final_ty != JrgType::Unit {
+        if final_ty != JrgType::Unit && !self.nol_lewat_memset(&slot, &final_ty, &val) {
             self.emit(format!("store {} {}, ptr {}", final_ty.llvm_ty(), val.text, slot));
         }
         if let Some(tipe) = bendera {

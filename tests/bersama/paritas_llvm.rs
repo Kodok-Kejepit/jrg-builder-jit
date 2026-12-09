@@ -238,6 +238,19 @@ pub fn main() {
 "#),
     // Runtime ringan R2: `reverse`, `upper`/`lower` ASCII dan `replace` satu bita di IR — UTF-8 2–4 bita, emoji, tepi
     // ASCII sekitar huruf, jatuh ke tabel Unicode runtime (`straße`), pengganti kosong dan multi-bita.
+    // #1404: larik tetap besar bernilai nol lewat `memset` — dulu clang -O2 memecah `store [N x T] zeroinitializer`
+    // per elemen dan kompilasinya lebih dari 10 menit untuk N=65 536.
+    ("larik tetap besar bernilai nol", r#"package main
+pub fn main() {
+    var a: [65536]float
+    var b: [40000]int
+    for i in 0..65536 { a[i] = float(i % 7) }
+    b[39999] = 5
+    var s = 0.0
+    for i in 0..65536 { s = s + a[i] }
+    wok(s, b[0], b[39999], a[65535])
+}
+"#),
     ("teks R2: reverse, upper/lower, replace satu bita", r#"package main
 pub fn main() {
     wok(str::reverse(""), str::reverse("abc"), str::reverse("héllo"), "日本語".reverse(), str::reverse("a😀b𝄞"))
