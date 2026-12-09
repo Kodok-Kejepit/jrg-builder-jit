@@ -532,7 +532,17 @@ impl Codegen {
         let (lambat, usai) = (self.fresh_label("arena.lambat."), self.fresh_label("arena.usai."));
         self.terminate(format!("br i1 {}, label %{}, label %{}, !prof !0", b, lambat, usai));
         self.start_block(lambat);
-        self.emit(format!("call void @jrg_arena_pulih_ke(i64 {}, i64 {})", nilai[0].1, nilai[1].1));
+        if std::env::var_os("JRGC_TANPA_PULIH_SEBARIS").is_none() {
+            self.ensure_extern("@jrg_teks_memo_p = external global ptr\n@jrg_teks_memo_l = external global i64\n\
+                @jrg_teks_memo_n = external global i64", "global.teks_memo");
+            self.ensure_extern("@jrg_pulih_cepat = external global i8\n@jrg_arena_gen = external global i64\n\
+                @jrg_titipan_n = external global i64\n@jrg_indeks_n = external global i64\n\
+                @jrg_char_cursor = external global ptr", "global.pulih_sebaris");
+            if self.declared_externs.insert("jrg.pulih".to_string()) { self.tambah_definisi(DEFINISI_PULIH.to_string()); }
+            self.emit(format!("call void @jrg.pulih(i64 {}, i64 {})", nilai[0].1, nilai[1].1));
+        } else {
+            self.emit(format!("call void @jrg_arena_pulih_ke(i64 {}, i64 {})", nilai[0].1, nilai[1].1));
+        }
         // Alamat yang dipulihkan akan dipakai ulang: memo jumlah karakter fungsi ini menunjuk teks lama (AGI-20261119-50).
         let (lp, ll, _) = self.memo_lokal();
         self.emit(format!("store ptr null, ptr {}", lp));
@@ -1035,5 +1045,39 @@ cepat:
 lambat:
   %q = call ptr @jrg_alloc(i64 %n, i64 %a)
   ret ptr %q
+}
+";
+
+/// Jalur umum `jrg_arena_pulih_ke` di IR: chunk sama, tanpa titipan/peta indeks, `jrg_pulih_cepat` = 1 (tanpa racun,
+/// cadangan belum dipakai) — kursor mundur, generasi naik, memo teks dan kursor `char_at` dibatalkan. Selain itu runtime.
+const DEFINISI_PULIH: &str = "define internal void @jrg.pulih(i64 %k, i64 %c) noinline nounwind {
+entry:
+  %f = load i8, ptr @jrg_pulih_cepat
+  %boleh = icmp eq i8 %f, 1
+  br i1 %boleh, label %cek, label %lambat
+cek:
+  %pc = getelementptr [4 x i64], ptr @jrg_arena, i64 0, i64 3
+  %ac = load i64, ptr %pc
+  %sama = icmp eq i64 %ac, %c
+  %tn = load i64, ptr @jrg_titipan_n
+  %in = load i64, ptr @jrg_indeks_n
+  %ti = or i64 %tn, %in
+  %kosong = icmp eq i64 %ti, 0
+  %cepat = and i1 %sama, %kosong
+  br i1 %cepat, label %pulih, label %lambat
+pulih:
+  store i64 %k, ptr @jrg_arena
+  %pt = getelementptr [4 x i64], ptr @jrg_arena, i64 0, i64 2
+  store i64 %k, ptr %pt
+  %g = load i64, ptr @jrg_arena_gen
+  %g1 = add i64 %g, 1
+  store i64 %g1, ptr @jrg_arena_gen
+  store ptr null, ptr @jrg_teks_memo_p
+  store i64 0, ptr @jrg_teks_memo_l
+  store ptr null, ptr @jrg_char_cursor
+  ret void
+lambat:
+  call void @jrg_arena_pulih_ke(i64 %k, i64 %c)
+  ret void
 }
 ";

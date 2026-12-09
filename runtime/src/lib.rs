@@ -78,6 +78,11 @@ static mut ARENA: Arena = Arena { kursor: 0, ujung: 0, terakhir: 0, chunk: 0 };
 #[no_mangle]
 pub static mut jrg_arena_gen: u64 = 0;
 
+/// Jalur pemulihan sebaris di IR (`@jrg.pulih`): 0 belum diputuskan, 1 boleh (tanpa racun, arena cadangan belum
+/// dipakai), 2 tidak — diputuskan di panggilan pertama `jrg_arena_pulih_ke`.
+#[no_mangle]
+pub static mut jrg_pulih_cepat: u8 = 0;
+
 struct TitikArena { kursor: usize, chunk: usize }
 
 /// Ujung putaran loop yang MENGALOKASI (IR sudah membandingkan kursor dan chunk-nya dengan titik simpan): semua yang
@@ -88,6 +93,7 @@ pub unsafe extern "C" fn jrg_arena_pulih_ke(kursor: usize, chunk: usize) {
     let t = TitikArena { kursor, chunk };
     // Arena cadangan (memori sudah habis) tidak pernah dipulihkan: programnya sedang melapor lalu berhenti.
     if CADANGAN_TERPAKAI { return; }
+    if jrg_pulih_cepat == 0 { jrg_pulih_cepat = if racun_arena() { 2 } else { 1 }; }
     let a = &mut *core::ptr::addr_of_mut!(ARENA);
     if a.chunk == t.chunk && a.kursor == t.kursor { return; }
     let titipan = jrg_titipan_n != 0;
@@ -456,6 +462,7 @@ static mut CADANGAN_TERPAKAI: bool = false;
 unsafe fn pakai_cadangan() {
     if CADANGAN_TERPAKAI { return; }
     CADANGAN_TERPAKAI = true;
+    jrg_pulih_cepat = 2;
     let a = &mut *core::ptr::addr_of_mut!(ARENA);
     let awal = core::ptr::addr_of_mut!(CADANGAN) as usize;
     a.kursor = awal;
@@ -1564,16 +1571,19 @@ pub extern "C" fn jrg_str_replace(
 
 /// One-entry memo for `jrg_str_char_at`: the last string it looked at
 /// (already UTF-8-validated) plus the `(char index, byte offset)` its scan …
+/// `ptr` di depan dan diekspor: `@jrg.pulih` membatalkannya dengan satu `store` (`s` cuma dipakai kalau `ptr` cocok).
+#[repr(C)]
 struct CharAtCursor {
-    s: Option<&'static str>,
     ptr: *const u8,
+    s: Option<&'static str>,
     len: i64,
     char_idx: i64,
     byte_off: usize,
 }
+#[export_name = "jrg_char_cursor"]
 static mut CHAR_AT_CURSOR: CharAtCursor = CharAtCursor {
-    s: None,
     ptr: core::ptr::null(),
+    s: None,
     len: 0,
     char_idx: 0,
     byte_off: 0,
@@ -1631,7 +1641,7 @@ pub extern "C" fn jrg_str_char_at(ptr: *const u8, len: i64, idx: i64) -> u32 {
     let (s, mut char_idx, mut byte_off) = unsafe {
         let cursor = &*core::ptr::addr_of!(CHAR_AT_CURSOR);
         match cursor.s {
-            Some(cached) if cursor.ptr == ptr && cursor.len == len => {
+            Some(cached) if cursor.ptr == ptr && !ptr.is_null() && cursor.len == len => {
                 if cursor.char_idx <= target {
                     (cached, cursor.char_idx, cursor.byte_off)
                 } else {
