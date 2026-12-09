@@ -164,3 +164,133 @@ pub fn indeks(jenis: Jenis, i: i128) -> Result<usize, String> {
     let k = if i < 0 { i + n } else { i };
     if k < 0 || k >= n { Err(pesan_indeks_lajur(jenis.nama(), n as usize, i)) } else { Ok(k as usize) }
 }
+
+// ── P3b: aritmetika lajur pecahan dan reduksi — satu definisi untuk dua mesin ────────────────────────────────
+
+/// Operator lajur.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Op { Tambah, Kurang, Kali, Bagi }
+
+impl Op {
+    fn simbol(self) -> &'static str { match self { Op::Tambah => "+", Op::Kurang => "-", Op::Kali => "*", Op::Bagi => "/" } }
+}
+
+/// Satu sisi operasi: vektor, atau skalar yang di-splat ke jenis vektor lawannya.
+pub enum Operand<'a> { Vek(&'a Lajur), Skalar(Skalar) }
+
+fn pecahan(s: Skalar) -> f64 {
+    match s { Skalar::F32(f) => f as f64, Skalar::F64(f) => f, Skalar::Bulat(n) => n as f64, Skalar::Bool(b) => b as u8 as f64 }
+}
+
+/// Hasil lajur pecahan dibulatkan ke lebar lajurnya (aturan A: `f32` dihitung lewat `f64` tepat lalu dibulatkan).
+fn ke_lajur(jenis: Jenis, x: f64) -> Skalar { if jenis.lebar == 32 { Skalar::F32(x as f32) } else { Skalar::F64(x) } }
+
+fn wajib_pecahan(jenis: Jenis, apa: &str) -> Result<(), String> {
+    if jenis.isi == Isi::Pecahan { return Ok(()); }
+    Err(format!("{} atas `{}`: aritmetika lajur bulat dan penanda belum ada (rencana P3c)", apa, jenis.nama()))
+}
+
+/// Operand sebagai vektor berjenis `jenis` (skalar di-splat dengan aturan lajur).
+fn sebagai_vektor(o: &Operand, jenis: Jenis) -> Result<Lajur, String> {
+    match o {
+        Operand::Vek(l) => Ok((*l).clone()),
+        Operand::Skalar(s) => { let mut l = Lajur::nol(jenis); for i in 0..jenis.n as usize { l.tulis(i, *s)?; } Ok(l) }
+    }
+}
+
+/// `a op b` per lajur. Dua vektor harus sejenis; vektor dan skalar: skalarnya di-splat.
+pub fn biner(op: Op, a: Operand, b: Operand) -> Result<Lajur, String> {
+    let jenis = match (&a, &b) {
+        (Operand::Vek(x), Operand::Vek(y)) if x.jenis != y.jenis => return Err(format!(
+            "tidak bisa `{}` antara `{}` dan `{}` — dua vektor harus sejenis", op.simbol(), x.jenis.nama(), y.jenis.nama())),
+        (Operand::Vek(x), _) | (_, Operand::Vek(x)) => x.jenis,
+        _ => unreachable!("salah satu operand vektor"),
+    };
+    wajib_pecahan(jenis, &format!("`{}`", op.simbol()))?;
+    let (x, y) = (sebagai_vektor(&a, jenis)?, sebagai_vektor(&b, jenis)?);
+    let mut h = Lajur::nol(jenis);
+    for i in 0..jenis.n as usize {
+        let (p, q) = (pecahan(x.baca(i)), pecahan(y.baca(i)));
+        let r = match op { Op::Tambah => p + q, Op::Kurang => p - q, Op::Kali => p * q, Op::Bagi => p / q };
+        h.tulis(i, ke_lajur(jenis, r))?;
+    }
+    Ok(h)
+}
+
+/// `-v` per lajur.
+pub fn negasi(v: &Lajur) -> Result<Lajur, String> {
+    wajib_pecahan(v.jenis, "`-`")?;
+    let mut h = Lajur::nol(v.jenis);
+    for i in 0..v.jenis.n as usize { h.tulis(i, ke_lajur(v.jenis, -pecahan(v.baca(i))))?; }
+    Ok(h)
+}
+
+/// `min`/`max` lajur = aturan `math::min`/`max` skalar acuan: `a < b ? a : b` (NaN di pembanding = ambil kanan).
+fn kecil(a: f64, b: f64) -> f64 { if a < b { a } else { b } }
+fn besar(a: f64, b: f64) -> f64 { if a > b { a } else { b } }
+
+/// Reduksi separuh-lipat (rancangan P3): langkah k menggabung lajur `i` dengan `i + N/2^k`, tiap hasil dibulatkan ke
+/// lebar lajur — urutan yang sama dengan `shufflevector` separuh atas di LLVM.
+fn lipat(v: &Lajur, f: fn(f64, f64) -> f64) -> Skalar {
+    let mut x: Vec<f64> = (0..v.jenis.n as usize).map(|i| pecahan(v.baca(i))).collect();
+    let bulat = |z: f64| pecahan(ke_lajur(v.jenis, z));
+    while x.len() > 1 {
+        let h = x.len() / 2;
+        x = (0..h).map(|i| bulat(f(x[i], x[i + h]))).collect();
+    }
+    ke_lajur(v.jenis, x[0])
+}
+
+/// Method vektor (`v.sum()`, `v.min(w)`, …): penerima `v`, argumen sisanya. `None` = bukan method vektor.
+pub fn metode(nama: &str, v: &Lajur, arg: &[Operand]) -> Option<Result<MetodeHasil, String>> {
+    let jumlah = |n: usize| if arg.len() == n { Ok(()) } else {
+        Err(format!("method `{}` `{}` butuh {} argumen, dapat {}", nama, v.jenis.nama(), n, arg.len()))
+    };
+    let per_lajur = |f: &dyn Fn(f64) -> f64| -> Result<MetodeHasil, String> {
+        let mut h = Lajur::nol(v.jenis);
+        for i in 0..v.jenis.n as usize { h.tulis(i, ke_lajur(v.jenis, f(pecahan(v.baca(i)))))?; }
+        Ok(MetodeHasil::Vektor(h))
+    };
+    let dua = |g: fn(f64, f64) -> f64| -> Result<MetodeHasil, String> {
+        let w = sebagai_vektor(&arg[0], v.jenis)?;
+        let mut h = Lajur::nol(v.jenis);
+        for i in 0..v.jenis.n as usize { h.tulis(i, ke_lajur(v.jenis, g(pecahan(v.baca(i)), pecahan(w.baca(i)))))?; }
+        Ok(MetodeHasil::Vektor(h))
+    };
+    let r = match nama {
+        "sum" | "min_lane" | "max_lane" | "abs" | "sqrt" | "min" | "max" | "fma" => (|| {
+            wajib_pecahan(v.jenis, &format!("`{}`", nama))?;
+            match nama {
+                "sum" => { jumlah(0)?; Ok(MetodeHasil::Skalar(lipat(v, |a, b| a + b))) }
+                "min_lane" => { jumlah(0)?; Ok(MetodeHasil::Skalar(lipat(v, kecil))) }
+                "max_lane" => { jumlah(0)?; Ok(MetodeHasil::Skalar(lipat(v, besar))) }
+                "abs" => { jumlah(0)?; per_lajur(&f64::abs) }
+                "sqrt" => { jumlah(0)?; per_lajur(&f64::sqrt) }
+                "min" => { jumlah(1)?; dua(kecil) }
+                "max" => { jumlah(1)?; dua(besar) }
+                _ => {
+                    // `v.fma(a, b)` = `v * a + b` dengan SATU pembulatan, di lebar lajurnya sendiri.
+                    jumlah(2)?;
+                    let (a, b) = (sebagai_vektor(&arg[0], v.jenis)?, sebagai_vektor(&arg[1], v.jenis)?);
+                    let mut h = Lajur::nol(v.jenis);
+                    for i in 0..v.jenis.n as usize {
+                        let s = match (v.baca(i), a.baca(i), b.baca(i)) {
+                            (Skalar::F32(x), Skalar::F32(y), Skalar::F32(z)) => Skalar::F32(x.mul_add(y, z)),
+                            (x, y, z) => Skalar::F64(pecahan(x).mul_add(pecahan(y), pecahan(z))),
+                        };
+                        h.tulis(i, s)?;
+                    }
+                    Ok(MetodeHasil::Vektor(h))
+                }
+            }
+        })(),
+        _ => return None,
+    };
+    Some(r)
+}
+
+/// Hasil method vektor: vektor baru atau satu lajur (reduksi).
+pub enum MetodeHasil { Vektor(Lajur), Skalar(Skalar) }
+
+/// Nama method vektor yang ada (untuk pintu method dan pemeriksa `x.m` tanpa kurung).
+pub const METODE: &[&str] = &["sum", "min_lane", "max_lane", "abs", "sqrt", "min", "max", "fma"];

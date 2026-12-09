@@ -1061,6 +1061,13 @@ impl Codegen {
             let takes_self = decl.params.first().map(|q| pattern_simple_name_pub(&q.pattern).as_deref() == Some("self")).unwrap_or(false);
             if takes_self { return self.call_method_impl(&p, &decl, &optr, &oty, args, span); }
         }
+        // Vektor SIMD (P3b): `v.sum()`, `v.min(w)`, … — `simd::metode`, satu definisi dengan dua mesin acuan.
+        if let JrgType::Vektor(n) = &oty {
+            if crate::simd::METODE.contains(&method) {
+                let penerima = self.load_place(&optr, &oty);
+                return self.metode_vektor(&penerima, n, method, args, span);
+            }
+        }
         // Pegangan `Canvas::`: method-nya milik `canvas::layan` di runtime (`codegen_kanvas`).
         if oty == self.tipe_kanvas() {
             let penerima = self.load_place(&optr, &oty);

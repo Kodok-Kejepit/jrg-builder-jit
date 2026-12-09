@@ -2817,7 +2817,33 @@ pub fn main() {
     ("tulis pecahan ke lajur bulat", "package main\npub fn main() {\n    var a = i32x4(1,2,3,4)\n    let k = 2\n    a[k] = 2.5\n}\n"),
     ("tulis bool", "package main\npub fn main() {\n    var a = i32x4(1,2,3,4)\n    let k = -1\n    a[k] = true\n}\n"),
     ("tulis di luar i32", "package main\npub fn main() {\n    var a = i32x4(1,2,3,4)\n    let k = 3\n    a[k] = 2147483648\n}\n"),
-    ("tulis indeks lewat", "package main\npub fn main() {\n    var a = i32x4(1,2,3,4)\n    let k = -9\n    a[k] = 1\n}\n"),
+    ("tulis indeks lewat", "package main\npub fn main() {\n    var a = i32x4(1,2,3,4)\n    let k = -9\n    a[k] = 1\n}\n"),    // P3b (#1399/#1401): aritmetika lajur pecahan, negasi, reduksi separuh-lipat, min/max/abs/sqrt/fma, NaN dan -0.0.
+    ("aritmetika lajur", r#"package main
+pub fn main() {
+    let a = f32x4(1.0, 2.0, 3.0, 4.0)
+    let b = f32x4(0.5, 0.25, 0.1, 8.0)
+    wok(a + b, a - b, a * b, a / b, -a)
+    wok(a * 2, 2.0 * a, a + 0.1, 1 - a, a / 0, a + "x")
+    wok(a.sum(), typeof(a.sum()), f32x4(0.1, 0.2, 0.3, 0.4).sum(), f64x2(0.1, 0.2).sum())
+    let n = 0.0 / 0.0
+    let c = f64x4(3.0, n, -0.0, 0.0)
+    wok(c.min_lane(), c.max_lane(), f64x4(1.0, 2.0, n, 0.5).min_lane(), f32x4(-0.0, 0.0, 0.0, 0.0).min_lane())
+    wok(c.min(f64x4(0.0, 1.0, 0.0, -0.0)), c.max(1.0), (-a).abs(), f32x4(2, 9, 0.5, 1e10).sqrt())
+    wok(f32x4(1.5, 2.0, 3.0, 0.1).fma(2.0, f32x4(0.1, 0.1, 0.1, 0.1)), f64x2(0.1, 3.0).fma(3.0, 1.0))
+    wok(f32x8(1, 2, 3, 4, 5, 6, 7, 0.5).sum(), f32x8(1, 2, 3, 4, 5, 6, 7, 0.5).max_lane(), a + (0.5 as f32))
+    var s = f32x4(0, 0, 0, 0)
+    for k in 0..100 { s = s + f32x4(0.1, 0.01, 1, k) }
+    wok(s, s.sum(), a.abs().sqrt().min(2).max(1.5))
+    wok(i32x4(1, 2, 3, 4) + i32x4(1, 1, 1, 1))
+}
+"#),
+    ("beda jenis", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a + d)\n}\n"),
+    ("skalar tak tepat", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a * 16777217)\n}\n"),
+    ("bool sebagai operand", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a + true)\n}\n"),
+    ("negasi lajur bulat", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(-i32x4(1,2,3,4))\n}\n"),
+    ("jumlah argumen method", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a.sum(1))\n}\n"),
+    ("bool sebagai argumen method", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a.min(true))\n}\n"),
+    ("teks sebagai argumen method", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a.max(\"x\"))\n}\n"),
 ];
 
 #[test]

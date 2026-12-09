@@ -39,8 +39,46 @@ konstruktor! {
     "u8x16" => u8x16, "u16x8" => u16x8, "u32x4" => u32x4, "u32x8" => u32x8, "u64x2" => u64x2,
 }
 
+/// Method vektor `v.m(..)` (P3b): `simd::m(v, ..)`, penerima di depan — satu definisi (`simd::metode`) dua mesin.
+fn metode(nama: &str, a: &[VmValue]) -> Result<VmValue, String> {
+    let Some(VmValue::Vektor(v)) = a.first() else {
+        return Err(format!("`simd::{}` butuh vektor di argumen pertama", nama));
+    };
+    let v = v.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let isi: Vec<_> = a[1..].iter().map(|x| match x {
+        VmValue::Vektor(w) => Ok(w.lock().unwrap_or_else(|p| p.into_inner()).clone()),
+        lain => Err(skalar(lain)),
+    }).collect();
+    let mut operand = Vec::with_capacity(isi.len());
+    for x in &isi {
+        operand.push(match x {
+            Ok(l) => crate::simd::Operand::Vek(l),
+            Err(Ok(s)) => crate::simd::Operand::Skalar(*s),
+            Err(Err(e)) => return Err(e.clone()),
+        });
+    }
+    match crate::simd::metode(nama, &v, &operand) {
+        Some(Ok(crate::simd::MetodeHasil::Vektor(l))) => Ok(crate::vm::value::vektor_vm(l)),
+        Some(Ok(crate::simd::MetodeHasil::Skalar(s))) => Ok(crate::vm::value::skalar_vm(s)),
+        Some(Err(e)) => Err(e),
+        None => Err(format!("`{}` tidak punya method `{}`", v.jenis.nama(), nama)),
+    }
+}
+
+macro_rules! metode_simd {
+    ($($nama:literal => $f:ident),* $(,)?) => {
+        $(fn $f(a: &[VmValue]) -> Result<VmValue, String> { metode($nama, a) })*
+        const METODE_FN: &[(&str, crate::vm::value::VmNativeFn)] = &[$((concat!("simd::", $nama), $f)),*];
+    };
+}
+metode_simd! {
+    "sum" => m_sum, "min_lane" => m_min_lane, "max_lane" => m_max_lane, "abs" => m_abs, "sqrt" => m_sqrt,
+    "min" => m_min, "max" => m_max, "fma" => m_fma,
+}
+
 /// Cuma di bawah `JRG_SIMD=1`: tanpa sakelar `f32x4(..)` tetap nama yang tidak dikenal.
 pub fn register(vm: &mut Vm) {
     if !crate::simd::simd_sungguhan() { return; }
     for (n, f) in KONSTRUKTOR { vm.def(n, *f); }
+    for (n, f) in METODE_FN { vm.def(n, *f); }
 }

@@ -318,6 +318,8 @@ pub fn ns_metode_bawaan(tipe: &str) -> Option<&'static str> {
         "enum:Result" => Some("Result"),
         "atomic" => Some("atomic"),
         "mutex" => Some("mutex"),
+        // Vektor SIMD (P3): semua jenisnya berbagi method `simd::`.
+        t if crate::simd::simd_sungguhan() && crate::simd::Jenis::dari_nama(t).is_some() => Some("simd"),
         _ => None,
     }
 }

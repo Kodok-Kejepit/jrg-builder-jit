@@ -104,6 +104,7 @@ impl Vm {
             VmValue::Float(_) if MATEMATIKA.contains(&name) => Some(format!("math::{}", name)),
             // Int cuma `abs` di acuan — `5.sqrt()` ditolak di sana.
             VmValue::Int(_) if name == "abs" => Some("math::abs".to_string()),
+            VmValue::Vektor(_) if crate::simd::METODE.contains(&name) => Some(format!("simd::{}", name)),
             _ => None,
         }
     }

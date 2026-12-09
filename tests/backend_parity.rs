@@ -2395,6 +2395,36 @@ pub fn main() {
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), TULIS_HARAP, "tulis lajur, vm={}", vm);
         assert!(String::from_utf8_lossy(&out.stderr).contains("bilangan bulat `16777217`"), "vm={}", vm);
     }
+    // P3b: aritmetika lajur pecahan (vektor-vektor, vektor-skalar di-splat), negasi, reduksi separuh-lipat (`sum`,
+    // `min_lane`/`max_lane` dengan aturan NaN/`-0.0` `math::min`/`max` skalar), `min`/`max`/`abs`/`sqrt`/`fma` (satu
+    // pembulatan), `v + v` atas satu penyimpanan; lajur bulat ditolak sampai P3c.
+    const P3B: &str = r#"package main
+pub fn main() {
+    let a = f32x4(1.0, 2.0, 3.0, 4.0)
+    let b = f32x4(0.5, 0.25, 0.1, 8.0)
+    wok(a + b, a - b, a * b, a / b, -a)
+    wok(a * 2, 2.0 * a, a + 0.1, 1 - a, a / 0)
+    wok(a.sum(), typeof(a.sum()), f32x4(0.1, 0.2, 0.3, 0.4).sum(), f64x2(0.1, 0.2).sum())
+    let n = 0.0 / 0.0
+    let c = f64x4(3.0, n, -0.0, 0.0)
+    wok(c.min_lane(), c.max_lane(), f64x4(1.0, 2.0, n, 0.5).min_lane())
+    wok(c.min(f64x4(0.0, 1.0, 0.0, -0.0)), c.max(1.0), (-a).abs(), f32x4(2, 9, 0.5, 1e10).sqrt())
+    wok(f32x4(1.5, 2.0, 3.0, 0.1).fma(2.0, f32x4(0.1, 0.1, 0.1, 0.1)), f64x2(0.1, 3.0).fma(3.0, 1.0))
+    let v = a
+    wok(v + v, v == a)
+    wok(i32x4(1, 2, 3, 4) + i32x4(1, 1, 1, 1))
+}
+"#;
+    const P3B_HARAP: &str = "f32x4(1.5, 2.25, 3.1, 12.0) f32x4(0.5, 1.75, 2.9, -4.0) f32x4(0.5, 0.5, 0.3, 32.0) f32x4(2.0, 8.0, 30.0, 0.5) f32x4(-1.0, -2.0, -3.0, -4.0)\nf32x4(2.0, 4.0, 6.0, 8.0) f32x4(2.0, 4.0, 6.0, 8.0) f32x4(1.1, 2.1, 3.1, 4.1) f32x4(0.0, -1.0, -2.0, -3.0) f32x4(inf, inf, inf, inf)\n10.0 f32 1.0 0.30000000000000004\n0.0 3.0 0.5\nf64x4(0.0, 1.0, 0.0, -0.0) f64x4(3.0, 1.0, 1.0, 1.0) f32x4(1.0, 2.0, 3.0, 4.0) f32x4(1.4142135, 3.0, 0.70710677, 100000.0)\nf32x4(3.1, 4.1, 6.1, 0.3) f64x2(1.3, 10.0)\nf32x4(2.0, 4.0, 6.0, 8.0) true";
+    std::fs::write(&file, P3B).expect("tulis");
+    for vm in [false, true] {
+        let mut cmd = Command::new(jrgc());
+        cmd.arg(&file).env("JRG_SIMD", "1").env("JRG_SOPAN", "1");
+        if vm { cmd.arg("--vm"); }
+        let out = jalankan_berbatas(cmd);
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), P3B_HARAP, "P3b, vm={}", vm);
+        assert!(String::from_utf8_lossy(&out.stderr).contains("aritmetika lajur bulat"), "vm={}", vm);
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

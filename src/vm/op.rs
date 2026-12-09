@@ -151,6 +151,10 @@ impl Vm {
         if let (OpCode::Add, VmValue::Str(_), VmValue::Str(_)) = (op, &a, &b) {
             return a.tambah_milik(&b).map_err(|e| VmError::at(e, sp));
         }
+        // Vektor SIMD (P3b): aritmetika per lajur, satu definisi dengan interpreter (`simd::biner`).
+        if matches!(a, VmValue::Vektor(_)) || matches!(b, VmValue::Vektor(_)) {
+            if let Some(h) = crate::vm::value::simd_biner(op, &a, &b) { return h.map_err(|e| VmError::at(e, sp)); }
+        }
         // Aturan A pecahan (P1.0), padanan `op_bin_inner`: `f32` berpasangan bilangan dihitung lewat `float` tepat.
         if matches!(a, VmValue::F32(_)) || matches!(b, VmValue::F32(_)) {
             if let Some((x, y, sempit)) = crate::vm::value::lebarkan_f32(&a, &b) {

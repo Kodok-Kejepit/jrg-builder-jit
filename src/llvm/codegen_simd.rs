@@ -1,4 +1,5 @@
-// src/llvm/codegen_simd.rs — vektor SIMD P3a di LLVM (`JRG_SIMD=1`): konstruktor, tampil, baca lajur, `==`.
+// src/llvm/codegen_simd.rs — vektor SIMD di LLVM (`JRG_SIMD=1`): konstruktor, tampil, baca/tulis lajur, `==` (P3a),
+// aritmetika lajur pecahan, negasi, reduksi dan method (P3b).
 // Nilainya `<N x T>` (`types::vektor_llvm`); aturan dan kalimat tiap lajur dari `crate::simd`, satu definisi dengan
 // interpreter dan VM. Rancangannya di `dokumentasi/src/llvm/rencana-pecahan-simd.md` (P3).
 
@@ -263,12 +264,18 @@ impl Codegen {
         Val { text: acc, ty }
     }
 
-    /// Operator biner dengan vektor di salah satu sisi: `==`/`!=` (jenis lain atau bukan vektor = tidak sama);
-    /// urutan dan aritmetika belum ada di P3a — ditolak dengan kalimat acuan.
+    /// Operator biner dengan vektor di salah satu sisi: `+ - * /` per lajur (P3b), `==`/`!=` (jenis lain atau bukan
+    /// vektor = tidak sama); urutan belum ada — ditolak dengan kalimat acuan.
     pub(crate) fn op_vektor(&mut self, op: &crate::parser::BinaryOp, lv: &Val, rv: &Val, span: Span)
         -> Result<Val, String> {
         use crate::parser::BinaryOp;
         let (ki, ka) = (lv.ty.nama_typeof(), rv.ty.nama_typeof());
+        let arit = match op {
+            BinaryOp::Add => Some((simd::Op::Tambah, "+", "fadd")), BinaryOp::Sub => Some((simd::Op::Kurang, "-", "fsub")),
+            BinaryOp::Mul => Some((simd::Op::Kali, "*", "fmul")), BinaryOp::Div => Some((simd::Op::Bagi, "/", "fdiv")),
+            _ => None,
+        };
+        if let Some((o, simbol, ins)) = arit { return Ok(self.arit_vektor(o, simbol, ins, lv, rv)); }
         let sama = match (op, &lv.ty) {
             (BinaryOp::Eq | BinaryOp::Ne, JrgType::Vektor(n)) if lv.ty == rv.ty => self.sama_vektor_i1(n, &lv.text, &rv.text),
             (BinaryOp::Eq | BinaryOp::Ne, _) => "false".to_string(),
@@ -281,6 +288,156 @@ impl Codegen {
         let r = self.fresh("vne.");
         self.emit(format!("{} = xor i1 {}, true", r, sama));
         Ok(self.from_i1(&r))
+    }
+
+    /// Gagal saat jalan dengan `pesan`; sesudahnya blok tak tercapai dengan nilai tiruan bertipe `ty`, jadi IR tetap sah.
+    fn gagal_vektor(&mut self, pesan: &str, ty: JrgType) -> Val {
+        self.panik(pesan);
+        let l = self.fresh_label("vk.mati.");
+        self.start_block(l);
+        let text = match &ty {
+            JrgType::Vektor(_) => "zeroinitializer".to_string(),
+            t if t.is_float() => "0.0".to_string(),
+            JrgType::Bool => "false".to_string(),
+            _ => "0".to_string(),
+        };
+        Val { text, ty }
+    }
+
+    /// Operand sebagai `<N x T>`: vektor apa adanya, skalar ditulis ke lajur 0 dengan aturan lajur lalu di-splat.
+    fn sebar(&mut self, nama: &'static str, j: Jenis, v: &Val) -> String {
+        if v.ty == JrgType::Vektor(nama) { return v.text.clone(); }
+        let lajur = vektor_lajur(nama);
+        let x = self.isi_lajur(j, nama, &Ke::Tetap(0), v, &lajur);
+        let ty = super::types::vektor_llvm(nama);
+        let (a, b) = (self.fresh("vsp."), self.fresh("vsp."));
+        self.emit(format!("{} = insertelement {} poison, {} {}, i64 0", a, ty, lajur.llvm_ty(), x));
+        self.emit(format!("{} = shufflevector {} {}, {} poison, <{} x i32> zeroinitializer", b, ty, a, ty, j.n));
+        b
+    }
+
+    /// `a op b` per lajur (`simd::biner`): kalimat yang bisa diputuskan dari jenisnya diambil dari definisi acuan atas
+    /// lajur nol (beda jenis, lajur bulat), sisanya (skalar yang tidak muat lajurnya) diperiksa saat jalan. Lajur `f32`
+    /// langsung `fadd float`: lewat `f64` lalu dibulatkan memberi hasil yang sama untuk `+ - * /` (53 >= 2*24 + 2).
+    fn arit_vektor(&mut self, o: simd::Op, simbol: &str, ins: &str, lv: &Val, rv: &Val) -> Val {
+        let nama = match (&lv.ty, &rv.ty) {
+            (JrgType::Vektor(n), _) | (_, JrgType::Vektor(n)) => *n,
+            _ => unreachable!("salah satu sisi vektor"),
+        };
+        let j = Jenis::dari_nama(nama).expect("nama vektor terdaftar");
+        let ty = JrgType::Vektor(nama);
+        let bilangan = |t: &JrgType| matches!(t, JrgType::Vektor(_)) || t.is_int() || t.is_float();
+        if !bilangan(&lv.ty) || !bilangan(&rv.ty) {
+            let p = crate::interpreter::pesan_op_biner(simbol, &lv.ty.nama_typeof(), &rv.ty.nama_typeof());
+            return self.gagal_vektor(&p, ty);
+        }
+        let nol = |t: &JrgType| match t { JrgType::Vektor(n) => Jenis::dari_nama(n).map(simd::Lajur::nol), _ => None };
+        let (la, lb) = (nol(&lv.ty), nol(&rv.ty));
+        fn opd(l: &Option<simd::Lajur>) -> simd::Operand<'_> {
+            match l { Some(x) => simd::Operand::Vek(x), None => simd::Operand::Skalar(simd::Skalar::F64(0.0)) }
+        }
+        if let Err(m) = simd::biner(o, opd(&la), opd(&lb)) { return self.gagal_vektor(&m, ty); }
+        let (a, b) = (self.sebar(nama, j, lv), self.sebar(nama, j, rv));
+        let r = self.fresh("va.");
+        self.emit(format!("{} = {} {} {}, {}", r, ins, ty.llvm_ty(), a, b));
+        Val { text: r, ty }
+    }
+
+    /// `-v` per lajur (`simd::negasi`).
+    pub(crate) fn negasi_vektor(&mut self, v: &Val, nama: &'static str) -> Val {
+        let j = Jenis::dari_nama(nama).expect("nama vektor terdaftar");
+        if let Err(m) = simd::negasi(&simd::Lajur::nol(j)) { return self.gagal_vektor(&m, v.ty.clone()); }
+        let r = self.fresh("vn.");
+        self.emit(format!("{} = fneg {} {}", r, v.ty.llvm_ty(), v.text));
+        Val { text: r, ty: v.ty.clone() }
+    }
+
+    /// `v.sum()`, `v.min(w)`, … (`simd::metode`): jenis argumen dulu (seperti pintu acuan), lalu kalimat dari definisi
+    /// acuan atas lajur nol (lajur bulat, jumlah argumen, `bool`), lalu skalar di-splat dengan aturan lajur saat jalan.
+    pub(crate) fn metode_vektor(&mut self, v: &Val, nama: &'static str, method: &str, args: &[Expr], span: Span)
+        -> Result<Val, String> {
+        let j = Jenis::dari_nama(nama).expect("nama vektor terdaftar");
+        let reduksi = matches!(method, "sum" | "min_lane" | "max_lane");
+        let hasil_ty = if reduksi { vektor_lajur(nama) } else { JrgType::Vektor(nama) };
+        let mut nilai = Vec::with_capacity(args.len());
+        for a in args { nilai.push(self.codegen_expr(a, None)?); }
+        let mut beda = None;
+        for x in &nilai {
+            match &x.ty {
+                JrgType::Vektor(m) if *m != nama => { beda.get_or_insert(*m); }
+                t if matches!(t, JrgType::Vektor(_)) || t.is_int() || t.is_float() || *t == JrgType::Bool => {}
+                lain => return Ok(self.gagal_vektor(
+                    &format!("lajur vektor berisi angka, dapat `{}`", lain.nama_typeof()), hasil_ty)),
+            }
+        }
+        // Argumen vektor diwakili lajur nol JENISNYA SENDIRI, jadi kalimat acuan untuk vektor jenis lain ikut terbawa.
+        let nol = simd::Lajur::nol(j);
+        let nol_arg: Vec<Option<simd::Lajur>> = nilai.iter().map(|x| match &x.ty {
+            JrgType::Vektor(m) => Jenis::dari_nama(m).map(simd::Lajur::nol), _ => None,
+        }).collect();
+        let ops: Vec<simd::Operand> = nilai.iter().zip(&nol_arg).map(|(x, l)| match (&x.ty, l) {
+            (_, Some(l)) => simd::Operand::Vek(l),
+            (JrgType::Bool, _) => simd::Operand::Skalar(simd::Skalar::Bool(false)),
+            _ => simd::Operand::Skalar(simd::Skalar::F64(0.0)),
+        }).collect();
+        if let Some(Err(m)) = simd::metode(method, &nol, &ops) { return Ok(self.gagal_vektor(&m, hasil_ty)); }
+        // Acuan yang belum menolak vektor jenis lain membacanya lajur demi lajur tanpa suara; LLVM menolak saat kompilasi.
+        if let Some(m) = beda {
+            return Err(super::galat::tandai(span, format!(
+                "argumen method `{}` atas `{}` harus `{}` atau bilangan, dapat `{}`", method, nama, nama, m)));
+        }
+        let vt = super::types::vektor_llvm(nama);
+        let lt = vektor_lajur(nama).llvm_ty();
+        let intrinsik = |cg: &mut Self, f: &str, n: usize| -> String {
+            let nm = format!("llvm.{}.v{}f{}", f, j.n, j.lebar);
+            let par = vec![vt.clone(); n].join(", ");
+            cg.ensure_extern(&format!("declare {} @{}({})", vt, nm, par), &nm);
+            nm
+        };
+        let r = self.fresh("vm.");
+        match method {
+            "sum" | "min_lane" | "max_lane" => {
+                // Separuh-lipat: lajur `i` digabung dengan `i + N/2^k`, tiap langkah di lebar lajurnya sendiri.
+                let (mut cur, mut n) = (v.text.clone(), j.n as usize);
+                while n > 1 {
+                    let h = n / 2;
+                    let masker = |r: std::ops::Range<usize>| r.map(|i| format!("i32 {}", i)).collect::<Vec<_>>().join(", ");
+                    let (lo, hi, g) = (self.fresh("vrl."), self.fresh("vrh."), self.fresh("vrg."));
+                    let src = format!("<{} x {}>", n, lt);
+                    self.emit(format!("{} = shufflevector {} {}, {} poison, <{} x i32> <{}>", lo, src, cur, src, h, masker(0..h)));
+                    self.emit(format!("{} = shufflevector {} {}, {} poison, <{} x i32> <{}>", hi, src, cur, src, h, masker(h..n)));
+                    let dst = format!("<{} x {}>", h, lt);
+                    if method == "sum" {
+                        self.emit(format!("{} = fadd {} {}, {}", g, dst, lo, hi));
+                    } else {
+                        let c = self.fresh("vrc.");
+                        let pred = if method == "min_lane" { "olt" } else { "ogt" };
+                        self.emit(format!("{} = fcmp {} {} {}, {}", c, pred, dst, lo, hi));
+                        self.emit(format!("{} = select <{} x i1> {}, {} {}, {} {}", g, h, c, dst, lo, dst, hi));
+                    }
+                    cur = g;
+                    n = h;
+                }
+                self.emit(format!("{} = extractelement <1 x {}> {}, i64 0", r, lt, cur));
+            }
+            "abs" | "sqrt" => {
+                let f = intrinsik(self, if method == "abs" { "fabs" } else { "sqrt" }, 1);
+                self.emit(format!("{} = call {} @{}({} {})", r, vt, f, vt, v.text));
+            }
+            "min" | "max" => {
+                // Aturan `math::min`/`max` skalar acuan: `a < b ? a : b` — NaN di pembanding mengambil kanan.
+                let w = self.sebar(nama, j, &nilai[0]);
+                let c = self.fresh("vmc.");
+                self.emit(format!("{} = fcmp {} {} {}, {}", c, if method == "min" { "olt" } else { "ogt" }, vt, v.text, w));
+                self.emit(format!("{} = select <{} x i1> {}, {} {}, {} {}", r, j.n, c, vt, v.text, vt, w));
+            }
+            _ => {
+                let (a, b) = (self.sebar(nama, j, &nilai[0]), self.sebar(nama, j, &nilai[1]));
+                let f = intrinsik(self, "fma", 3);
+                self.emit(format!("{} = call {} @{}({} {}, {} {}, {} {})", r, vt, f, vt, v.text, vt, a, vt, b));
+            }
+        }
+        Ok(Val { text: r, ty: hasil_ty })
     }
 
     /// `==` dua vektor sejenis sebagai `i1`: tiap lajur sama (NaN = tidak sama, `-0.0 == 0.0`).

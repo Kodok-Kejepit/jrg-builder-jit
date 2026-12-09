@@ -46,6 +46,8 @@ impl Interpreter {
                         crate::interpreter::pesan_neg_min()))),
                 Value::Float(f) => Ok(Value::Float(-f)),
                 Value::F32(f) => Ok(Value::F32(-f)),
+                Value::Vektor(x) => crate::simd::negasi(&x).map(|h| Value::Vektor(std::sync::Arc::new(h)))
+                    .map_err(|m| Signal::RuntimeError(RuntimeError::new(m))),
                 _ => runtime_err!("{}", crate::interpreter::pesan_op_unary("-", &v.type_name())),
             },
             // `!` adalah NEGASI LOGIKA, dan cuma untuk bool.
@@ -101,6 +103,30 @@ impl Interpreter {
         }
     }
 
+    /// Vektor SIMD (P3b) di salah satu sisi `+ - * /`: satu definisi dengan VM (`simd::biner`); yang bukan angka/vektor
+    /// jatuh ke kalimat operator biasa.
+    #[cold]
+    #[inline(never)]
+    fn simd_biner(&self, op: BinaryOp, a: Value, b: Value) -> EvalResult {
+        let simbol = match op { BinaryOp::Add => "+", BinaryOp::Sub => "-", BinaryOp::Mul => "*", _ => "/" };
+        let o = match op { BinaryOp::Add => crate::simd::Op::Tambah, BinaryOp::Sub => crate::simd::Op::Kurang,
+                           BinaryOp::Mul => crate::simd::Op::Kali, _ => crate::simd::Op::Bagi };
+        fn sisi(v: &Value) -> Option<crate::simd::Operand<'_>> {
+            Some(match v {
+                Value::Vektor(x) => crate::simd::Operand::Vek(x),
+                Value::F32(f) => crate::simd::Operand::Skalar(crate::simd::Skalar::F32(*f)),
+                Value::Float(f) => crate::simd::Operand::Skalar(crate::simd::Skalar::F64(*f)),
+                Value::Int(n) => crate::simd::Operand::Skalar(crate::simd::Skalar::Bulat(*n)),
+                _ => return None,
+            })
+        }
+        match (sisi(&a), sisi(&b)) {
+            (Some(x), Some(y)) => crate::simd::biner(o, x, y).map(|h| Value::Vektor(std::sync::Arc::new(h)))
+                .map_err(|m| Signal::RuntimeError(RuntimeError::new(m))),
+            _ => runtime_err!("{}", crate::interpreter::pesan_op_biner(simbol, &a.type_name(), &b.type_name())),
+        }
+    }
+
     /// Aturan A pecahan (P1.0), dipanggil dari LENGAN CADANGAN operator aritmetika — jalur `int`/`float` tidak membayar
     /// apa pun: `f32` berpasangan bilangan dihitung lewat `float` tepat, hasil `f32 op f32/int` disempitkan lagi.
     fn f32_aritmetika(&self, op: BinaryOp, a: Value, b: Value) -> EvalResult {
@@ -143,6 +169,7 @@ impl Interpreter {
             // Gabung dua array jadi array baru — semantik yang SAMA dengan method
             // `.concat()` yang sudah ada, cuma lewat operator.
             (Value::Array(mut x), Value::Array(y)) => { x.extend(y); Ok(Value::Array(x)) }
+            (l, r) if matches!(l, Value::Vektor(_)) || matches!(r, Value::Vektor(_)) => self.simd_biner(BinaryOp::Add, l, r),
             (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Add, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "+", &l.type_name(), &r.type_name())),
@@ -155,6 +182,7 @@ impl Interpreter {
             (Value::Float(x), Value::Float(y)) => Ok(Value::Float(x - y)),
             (Value::Int(x),   Value::Float(y)) => Ok(Value::Float(x as f64 - y)),
             (Value::Float(x), Value::Int(y))   => Ok(Value::Float(x - y as f64)),
+            (l, r) if matches!(l, Value::Vektor(_)) || matches!(r, Value::Vektor(_)) => self.simd_biner(BinaryOp::Sub, l, r),
             (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Sub, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "-", &l.type_name(), &r.type_name())),
@@ -172,6 +200,7 @@ impl Interpreter {
             // dibedakan dari pengulangan nol kali yang memang disengaja.
             (Value::Str(s),   Value::Int(n))   => Self::v_repeat_str(&s, n),
             (Value::Int(n),   Value::Str(s))   => Self::v_repeat_str(&s, n),
+            (l, r) if matches!(l, Value::Vektor(_)) || matches!(r, Value::Vektor(_)) => self.simd_biner(BinaryOp::Mul, l, r),
             (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Mul, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "*", &l.type_name(), &r.type_name())),
@@ -198,6 +227,7 @@ impl Interpreter {
             (Value::Float(x), Value::Float(y)) => Ok(Value::Float(x / y)),
             (Value::Int(x),   Value::Float(y)) => Ok(Value::Float(x as f64 / y)),
             (Value::Float(x), Value::Int(y))   => Ok(Value::Float(x / y as f64)),
+            (l, r) if matches!(l, Value::Vektor(_)) || matches!(r, Value::Vektor(_)) => self.simd_biner(BinaryOp::Div, l, r),
             (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Div, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "/", &l.type_name(), &r.type_name())),

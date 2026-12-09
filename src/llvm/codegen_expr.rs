@@ -309,6 +309,7 @@ impl Codegen {
                 if let Some(h) = self.operator_pengguna_unary(op, &v, span)? {
                     return Ok(h);
                 }
+                if let JrgType::Vektor(n) = v.ty { return Ok(self.negasi_vektor(&v, n)); }
                 if v.ty.is_float() {
                     let r = self.fresh("neg.");
                     self.emit(format!(

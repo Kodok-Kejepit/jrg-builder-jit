@@ -660,6 +660,34 @@ pub fn lebarkan_f32(a: &VmValue, b: &VmValue) -> Option<(VmValue, VmValue, bool)
     })
 }
 
+/// Vektor baru sebagai nilai VM.
+pub fn vektor_vm(l: crate::simd::Lajur) -> VmValue { VmValue::Vektor(Arc::new(Mutex::new(l))) }
+
+/// Satu sisi operasi vektor dari nilai VM (`None` = bukan angka/vektor). Isi vektor DISALIN di bawah kuncinya, jadi
+/// `v + v` atas satu penyimpanan tidak mengunci dua kali.
+fn operand_simd(v: &VmValue) -> Option<Result<crate::simd::Lajur, crate::simd::Skalar>> {
+    Some(match v {
+        VmValue::Vektor(x) => Ok(x.lock().unwrap_or_else(|p| p.into_inner()).clone()),
+        VmValue::F32(f) => Err(crate::simd::Skalar::F32(*f)),
+        VmValue::Float(f) => Err(crate::simd::Skalar::F64(*f)),
+        VmValue::Int(n) => Err(crate::simd::Skalar::Bulat(*n)),
+        _ => return None,
+    })
+}
+
+/// `a op b` dengan vektor di salah satu sisi (P3b); `None` = bukan operator lajur (jatuh ke kalimat operator biasa).
+pub fn simd_biner(op: crate::vm::opcode::OpCode, a: &VmValue, b: &VmValue) -> Option<Result<VmValue, String>> {
+    use crate::vm::opcode::OpCode as O;
+    let op = match op { O::Add => crate::simd::Op::Tambah, O::Sub => crate::simd::Op::Kurang,
+                        O::Mul => crate::simd::Op::Kali, O::Div => crate::simd::Op::Bagi, _ => return None };
+    let (x, y) = (operand_simd(a)?, operand_simd(b)?);
+    Some(crate::simd::biner(op, sisi_simd(&x), sisi_simd(&y)).map(vektor_vm))
+}
+
+fn sisi_simd(o: &Result<crate::simd::Lajur, crate::simd::Skalar>) -> crate::simd::Operand<'_> {
+    match o { Ok(l) => crate::simd::Operand::Vek(l), Err(s) => crate::simd::Operand::Skalar(*s) }
+}
+
 /// Satu lajur vektor sebagai nilai VM (P3): `f32` tetap `f32`, `f64` jadi `float`, penanda jadi `bool`.
 pub fn skalar_vm(s: crate::simd::Skalar) -> VmValue {
     match s {
@@ -955,6 +983,7 @@ impl VmValue {
                 .ok_or_else(crate::interpreter::pesan_neg_min),
             VmValue::Float(f) => Ok(VmValue::Float(-f)),
             VmValue::F32(f) => Ok(VmValue::F32(-f)),
+            VmValue::Vektor(v) => { let x = v.lock().unwrap_or_else(|p| p.into_inner()).clone(); crate::simd::negasi(&x).map(vektor_vm) }
             _ => Err(crate::interpreter::pesan_op_unary("-", &self.type_name_penuh())),
         }
     }
