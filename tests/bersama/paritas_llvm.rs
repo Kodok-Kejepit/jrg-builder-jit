@@ -238,8 +238,7 @@ pub fn main() {
 "#),
     // Runtime ringan R2: `reverse`, `upper`/`lower` ASCII dan `replace` satu bita di IR — UTF-8 2–4 bita, emoji, tepi
     // ASCII sekitar huruf, jatuh ke tabel Unicode runtime (`straße`), pengganti kosong dan multi-bita.
-    // #1404: larik tetap besar bernilai nol lewat `memset` — dulu clang -O2 memecah `store [N x T] zeroinitializer`
-    // per elemen dan kompilasinya lebih dari 10 menit untuk N=65 536.
+    // #1404: larik tetap besar bernilai nol lewat `memset` (dulu kompilasi N=65 536 lebih dari 10 menit).
     ("larik tetap besar bernilai nol", r#"package main
 pub fn main() {
     var a: [65536]float
