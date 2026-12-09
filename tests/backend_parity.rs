@@ -6121,7 +6121,9 @@ fn argumen_builtin_telanjang_dihitung_dua_arah() {
             continue;
         }
         // Tanpa batas: argumen ekstra harus DITOLAK atau benar-benar DIPAKAI.
-        let dasar = ["", "1", "\"a\"", "[1, 2]", "1, 2", "1, 2, 3"].into_iter().find(|b| {
+        // Konstruktor vektor (`f32x4`, `u8x16`, …) butuh tepat 4, 8 atau 16 lajur.
+        let (d4, d8, d16) = (vec!["1"; 4].join(", "), vec!["1"; 8].join(", "), vec!["1"; 16].join(", "));
+        let dasar = ["", "1", "\"a\"", "[1, 2]", "1, 2", "1, 2, 3", d4.as_str(), d8.as_str(), d16.as_str()].into_iter().find(|b| {
             let (i, v) = dua(&format!("{}({})", n, b));
             !ditolak(&i) && !ditolak(&v)
         });
