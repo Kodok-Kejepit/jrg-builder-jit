@@ -1598,6 +1598,11 @@ pub fn pesan_nama_tak_dikenal(nama: &str, saran: Option<&str>) -> String {
     if let Some(padanan) = padanan_bahasa_lain(nama) {
         return format!("`{}` bukan nama di JRG — {}", nama, padanan);
     }
+    // Penanda SIMD (`m32x4` dkk.) tipe sah tanpa konstruktor: ia lahir dari bandingan lajur.
+    if crate::simd::simd_sungguhan()
+        && crate::simd::Jenis::dari_nama(nama).is_some_and(|j| j.isi == crate::simd::Isi::Penanda) {
+        return format!("penanda `{}` tidak punya konstruktor — ia lahir dari bandingan lajur (`a.lanes_lt(b)`, `lanes_eq`, …)", nama);
+    }
     match saran {
         Some(s) => format!(
             "variabel `{}` belum dikenal — maksudnya `{}`? kalau bukan, cek lagi \

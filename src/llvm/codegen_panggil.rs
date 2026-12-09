@@ -1067,6 +1067,10 @@ impl Codegen {
                 let penerima = self.load_place(&optr, &oty);
                 return self.metode_vektor(&penerima, n, method, args, span);
             }
+            if crate::simd::METODE_LARIK.contains(&method) {
+                let penerima = self.load_place(&optr, &oty);
+                return self.metode_larik_vektor(&penerima, n, method, args, span);
+            }
         }
         // Pegangan `Canvas::`: method-nya milik `canvas::layan` di runtime (`codegen_kanvas`).
         if oty == self.tipe_kanvas() {

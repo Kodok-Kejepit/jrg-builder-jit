@@ -85,6 +85,10 @@ impl Interpreter {
                 }
                 _ => {}
             }
+            // P3-muat: larik tidak diseberangkan (jembatan menyalin tiap elemennya, jadi `xs = v.store(xs, i)` di
+            // loop jadi kuadrat). Bentuk yang sah dijawab di sini; tiap galat tetap kalimat VM lewat jembatan.
+            let mut args = args;
+            if let Some(r) = simd_asli(nama, &mut args) { return r; }
             return jembatan_stdlib::panggil(nama, &args);
         }
         // `chan::m(c, ...)` IS `c.m(...)`: satu implementasi untuk dua bentuk.
@@ -407,5 +411,64 @@ impl Interpreter {
                  ke salah satu dispatcher.", kind
             ),
         }
+    }
+}
+
+/// Elemen larik interpreter sebagai skalar lajur; `None` = bukan angka/`bool` (biar VM yang menolak).
+fn skalar_lajur(v: &Value) -> Option<crate::simd::Skalar> {
+    Some(match v {
+        Value::F32(f) => crate::simd::Skalar::F32(*f),
+        Value::Float(f) => crate::simd::Skalar::F64(*f),
+        Value::Int(n) => crate::simd::Skalar::Bulat(*n),
+        Value::Bool(b) => crate::simd::Skalar::Bool(*b),
+        _ => return None,
+    })
+}
+
+fn nilai_lajur(s: crate::simd::Skalar) -> Value {
+    match s {
+        crate::simd::Skalar::F32(f) => Value::F32(f),
+        crate::simd::Skalar::F64(f) => Value::Float(f),
+        crate::simd::Skalar::Bulat(n) => Value::Int(n),
+        crate::simd::Skalar::Bool(b) => Value::Bool(b),
+    }
+}
+
+/// `T::load`, `v.store`, `v.to_array` atas nilai interpreter tanpa jembatan — pemeriksaannya tetap
+/// `simd::rentang_muat` dan `Lajur::tulis`, definisi yang juga dipakai stdlib VM.
+pub(crate) fn simd_asli(nama: &str, args: &mut [Value]) -> Option<EvalResult> {
+    let gagal = |m: String| -> EvalResult { Err(Signal::RuntimeError(crate::interpreter::RuntimeError::new(m))) };
+    if let Some(jenis) = nama.strip_suffix("::load").and_then(crate::simd::Jenis::dari_nama) {
+        let [Value::Array(xs), Value::Int(i)] = &*args else { return None };
+        let i = match crate::simd::rentang_muat(jenis, nama, *i, xs.len()) { Ok(i) => i, Err(m) => return Some(gagal(m)) };
+        let mut l = crate::simd::Lajur::nol(jenis);
+        for k in 0..jenis.n as usize {
+            if let Err(m) = l.tulis(k, skalar_lajur(&xs[i + k])?) { return Some(gagal(m)); }
+        }
+        return Some(Ok(Value::Vektor(std::sync::Arc::new(l))));
+    }
+    match (nama, &mut *args) {
+        ("simd::to_array", [Value::Vektor(v)]) => {
+            let isi: Vec<Value> = (0..v.jenis.n as usize).map(|k| nilai_lajur(v.baca(k))).collect();
+            Some(Ok(Value::Array(isi.into())))
+        }
+        ("simd::store", [Value::Vektor(v), Value::Array(xs), Value::Int(i)]) => {
+            if v.jenis.isi == crate::simd::Isi::Penanda { return None; }
+            let apa = format!("{}.store", v.jenis.nama());
+            let i = match crate::simd::rentang_muat(v.jenis, &apa, *i, xs.len()) { Ok(i) => i, Err(m) => return Some(gagal(m)) };
+            let mut baru = Vec::with_capacity(v.jenis.n as usize);
+            for k in 0..v.jenis.n as usize {
+                let e = &xs[i + k];
+                let lama = skalar_lajur(e).filter(|_| !matches!(e, Value::Bool(_)));
+                match crate::simd::nilai_simpan(v.jenis, &apa, i + k, lama, &e.type_name(), v.baca(k)) {
+                    Ok(s) => baru.push(s),
+                    Err(m) => return Some(gagal(m)),
+                }
+            }
+            // `DerefMut` memisahkan larik yang masih dibagi; yang dipindah (`xs = v.store(xs, i)`) ditulis di tempat.
+            for (k, s) in baru.into_iter().enumerate() { xs[i + k] = nilai_lajur(s); }
+            Some(Ok(std::mem::replace(&mut args[1], Value::Unit)))
+        }
+        _ => None,
     }
 }

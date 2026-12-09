@@ -164,11 +164,14 @@ impl Interpreter {
 
         // Vektor SIMD (P3b): `v.m(..)` = `simd::m(v, ..)`, satu definisi di stdlib VM.
         if matches!(obj, Value::Vektor(_))
-            && (crate::simd::METODE.contains(&method) || crate::simd::METODE_P3C.contains(&method)) {
+            && (crate::simd::METODE.contains(&method) || crate::simd::METODE_P3C.contains(&method)
+                || crate::simd::METODE_LARIK.contains(&method)) {
             let mut semua = Vec::with_capacity(args.len() + 1);
             semua.push(obj);
             semua.extend(args);
-            return crate::interpreter::builtin::jembatan_stdlib::panggil(&format!("simd::{}", method), &semua);
+            let nama = format!("simd::{}", method);
+            if let Some(r) = crate::interpreter::builtin::dispatch::simd_asli(&nama, &mut semua) { return r; }
+            return crate::interpreter::builtin::jembatan_stdlib::panggil(&nama, &semua);
         }
         // Pegangan `Atomic`/`Mutex`: method-nya `atomic::nama`/`mutex::nama` dengan penerima di depan.
         if let Value::Sinkron(p) = &obj {

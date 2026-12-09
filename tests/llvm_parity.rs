@@ -2840,7 +2840,6 @@ pub fn main() {
     ("beda jenis", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a + d)\n}\n"),
     ("skalar tak tepat", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a * 16777217)\n}\n"),
     ("bool sebagai operand", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a + true)\n}\n"),
-    ("negasi lajur bulat", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(-i32x4(1,2,3,4))\n}\n"),
     ("jumlah argumen method", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a.sum(1))\n}\n"),
     ("bool sebagai argumen method", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a.min(true))\n}\n"),
     ("teks sebagai argumen method", "package main\npub fn main() {\n    let a = f32x4(1.0, 2.0, 3.0, 4.0)\n    let d = f64x2(0.1, 3.0)\n    wok(\"awal\")\n    wok(a.max(\"x\"))\n}\n"),
@@ -2890,6 +2889,36 @@ pub fn main() {
     wok(f(2), [v, v].map(|w| w.sum()))
 }
 "#),
+    // #1405: lajur bulat (`-`, `abs`, `min`/`max`, reduksi separuh-lipat berperiksa) dan P3-muat (`load`/`store`/`to_array`).
+    ("lajur bulat dan muat lajur", r#"package main
+pub fn main() {
+    let a = i32x4(10, -7, 3, -2147483647)
+    let u = u8x16(250,1,2,3,4,5,6,7,8,9,10,11,12,13,14,128)
+    wok(-a, a.abs(), u.abs(), a.min(0), a.max(i32x4(0, 0, 9, 0)), u.min(100), u.max(251))
+    wok(a.min_lane(), a.max_lane(), u.min_lane(), u.max_lane(), i32x4(2147483647, 1, -5, 0).sum(), u16x8(1,2,3,4,5,6,7,8).sum())
+    var xs = [1.5, 2.0, 3.0, 4.0, 5.0, 6.0]
+    var ns = [1, 2, 3, 4, 300, -5, 7, 8]
+    wok(f64x4::load(xs, 2), f32x4::load(xs, 1), i32x4::load(ns, 4), f64x2::load(ns, 6))
+    xs = f64x2(9, 8).store(xs, 4)
+    ns = i32x4(-1, -2, -3, -4).store(ns, 0)
+    let ys = f32x4(0.5, 1.5, 2.5, 3.5).store(xs, 1)
+    wok(xs, ns, ys, f32x4(1, 2, 3, 4).to_array(), i8x16(-1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,-16).to_array())
+    var fs: [4]f32
+    fs = f32x4(0.1, 2, 3, 4).store(fs, 0)
+    var s = f64x2(0, 0)
+    var k = 0
+    while k + 2 <= len(xs) { s = s + f64x2::load(xs, k); k = k + 2 }
+    wok(fs, s.sum(), f64x2(1, 2).lanes_lt(2.0).to_array(), json::pretty([f32x4(1, 2, 3, 4)]))
+}
+"#),
+    ("-MIN lajur bulat", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    var xs = [1.5, 2.0, 3.0, 4.0, 5.0, 6.0]\n    wok(\"awal\")\n    wok(-a)\n}\n"),
+    ("abs MIN lajur bulat", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    var xs = [1.5, 2.0, 3.0, 4.0, 5.0, 6.0]\n    wok(\"awal\")\n    wok(a.abs())\n}\n"),
+    ("sum meluap di langkah separuh-lipat", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    var xs = [1.5, 2.0, 3.0, 4.0, 5.0, 6.0]\n    wok(\"awal\")\n    wok(i32x4(2147483647, 1, 1, 0).sum())\n}\n"),
+    ("load indeks negatif", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    var xs = [1.5, 2.0, 3.0, 4.0, 5.0, 6.0]\n    wok(\"awal\")\n    wok(f64x4::load(xs, -1))\n}\n"),
+    ("load rentang lewat", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    var xs = [1.5, 2.0, 3.0, 4.0, 5.0, 6.0]\n    wok(\"awal\")\n    wok(f32x4::load(xs, 3))\n}\n"),
+    ("store golongan lain", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    var xs = [1.5, 2.0, 3.0, 4.0, 5.0, 6.0]\n    wok(\"awal\")\n    xs = a.store(xs, 0)\n}\n"),
+    ("store atas penanda", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    var xs = [1.5, 2.0, 3.0, 4.0, 5.0, 6.0]\n    wok(\"awal\")\n    wok(a.lanes_lt(0).store(xs, 0))\n}\n"),
+    ("penanda tanpa konstruktor", "package main\npub fn main() {\n    let a = i32x4(10, -7, 3, -2147483648)\n    var xs = [1.5, 2.0, 3.0, 4.0, 5.0, 6.0]\n    wok(\"awal\")\n    wok(m32x4(1, 2, 3, 4))\n}\n"),
 ];
 
 #[test]

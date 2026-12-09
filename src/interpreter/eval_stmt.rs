@@ -426,6 +426,7 @@ impl Interpreter {
     pub(crate) fn nilai_konsumsi(&mut self, name: &str, ekspr: &Expr, env: &mut Env) -> Result<Option<Value>, Signal> {
         if let Some(v) = self.pop_milik(name, ekspr, env)? { return Ok(Some(v)); }
         if let Expr::Call { .. } = ekspr { return self.coba_konsumsi_argumen(name, ekspr, env); }
+        if let Some(v) = self.coba_konsumsi_store(name, ekspr, env)? { return Ok(Some(v)); }
         let mut rantai: Vec<&Expr> = Vec::new();
         let mut kini = ekspr;
         loop {
@@ -492,6 +493,26 @@ impl Interpreter {
             self.assign_target(tgt, AssignOp::Eq, v, env)?;
         }
         Ok(Value::Unit)
+    }
+
+    /// `xs = v.store(xs, i)` (P3-muat): `xs` DIPINDAHKAN ke method, jadi larik milik tunggal ditulis di tempat.
+    /// Penerima dan argumen lain tidak boleh menyebut `xs`; penerima dihitung lebih dulu, seperti pemanggilan biasa.
+    fn coba_konsumsi_store(&mut self, name: &str, ekspr: &Expr, env: &mut Env) -> Result<Option<Value>, Signal> {
+        let Expr::Method { obj, method, args, .. } = ekspr else { return Ok(None) };
+        if method != "store" || !matches!(args.first(), Some(Expr::Ident(n, _)) if n == name) { return Ok(None); }
+        let menyebut = |e: &Expr| crate::interpreter::capture::names_mentioned(e).contains(name);
+        if menyebut(obj) || args[1..].iter().any(menyebut) || !env.lokal_polos(name) { return Ok(None); }
+        let penerima = self.eval_expr(obj, env)?;
+        let mut av = Vec::with_capacity(args.len());
+        av.push(Value::Nil);
+        for a in &args[1..] { av.push(self.eval_expr(a, env)?); }
+        let Some(nilai) = env.ambil_lokal_polos(name) else { return Ok(None) };
+        av[0] = nilai;
+        match self.eval_method(penerima, method, av) {
+            Ok(v) => Ok(Some(v)),
+            Err(Signal::RuntimeError(g)) => Err(Signal::RuntimeError(g.fill_span(ekspr.span()).isi_span_bingkai(ekspr.span()))),
+            Err(lain) => Err(lain),
+        }
     }
 
     /// `x = f(x, ..)`: argumen pertama DIPINDAHKAN ke pemanggilan — `d = dict::set(d, k, v)`

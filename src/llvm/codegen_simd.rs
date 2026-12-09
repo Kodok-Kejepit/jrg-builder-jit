@@ -6,7 +6,7 @@ use super::codegen::{Codegen, Val};
 use super::codegen_konversi::{Cetak, PENANDA};
 use super::types::{vektor_lajur, JrgType};
 use crate::lexer::Span;
-use crate::parser::Expr;
+use crate::parser::{AssignOp, AssignStmt, Expr};
 use crate::simd::{self, Isi, Jenis};
 
 /// Nomor lajur yang ditulis: tetap (konstruktor) atau register `i64` (`v[i] = x`).
@@ -19,6 +19,21 @@ impl Codegen {
     /// `f32x4(..)` dst. — `None` kalau `nama` bukan konstruktor vektor (atau sakelarnya mati).
     pub(crate) fn coba_builtin_simd(&mut self, nama: &str, args: &[Expr], span: Span) -> Option<Result<Val, String>> {
         if !simd::simd_sungguhan() { return None; }
+        // `m32x4(..)`: acuan menolak saat jalan dengan kalimat nama tak dikenal; argumen tidak dievaluasi di sana juga.
+        if simd::SEMUA.iter().any(|(n, j)| *n == nama && j.isi == Isi::Penanda) {
+            let m = crate::interpreter::pesan_nama_tak_dikenal(nama, None);
+            let lama = self.span_kini;
+            let mut sp = span;
+            sp.hi = crate::lexer::BytePos(sp.lo.0 + nama.len() as u32);
+            self.span_kini = Some(sp);
+            let r = self.gagal_vektor(&m, JrgType::Unit);
+            self.span_kini = lama;
+            return Some(Ok(r));
+        }
+        if let Some(dasar) = nama.strip_suffix("::load") {
+            let (nm, jenis) = simd::SEMUA.iter().find(|(n, j)| *n == dasar && j.isi != Isi::Penanda)?;
+            return Some(self.muat_vektor(nm, *jenis, args, span));
+        }
         let (nm, jenis) = simd::SEMUA.iter().find(|(n, j)| *n == nama && j.isi != Isi::Penanda)?;
         Some(self.bangun_vektor(nm, *jenis, args, span))
     }
@@ -308,10 +323,9 @@ impl Codegen {
         let l = self.fresh_label("vk.mati.");
         self.start_block(l);
         let text = match &ty {
-            JrgType::Vektor(_) => "zeroinitializer".to_string(),
             t if t.is_float() => "0.0".to_string(),
-            JrgType::Bool => "0".to_string(),
-            _ => "0".to_string(),
+            t if t.is_int() || *t == JrgType::Bool => "0".to_string(),
+            _ => "zeroinitializer".to_string(),
         };
         Val { text, ty }
     }
@@ -527,6 +541,7 @@ impl Codegen {
     pub(crate) fn negasi_vektor(&mut self, v: &Val, nama: &'static str) -> Val {
         let j = Jenis::dari_nama(nama).expect("nama vektor terdaftar");
         if let Err(m) = simd::negasi(&simd::Lajur::nol(j)) { return self.gagal_vektor(&m, v.ty.clone()); }
+        if j.isi != simd::Isi::Pecahan { return self.satu_bulat(v, nama, j, "-"); }
         let r = self.fresh("vn.");
         self.emit(format!("{} = fneg {} {}", r, v.ty.llvm_ty(), v.text));
         Val { text: r, ty: v.ty.clone() }
@@ -535,7 +550,7 @@ impl Codegen {
     /// `v.sum()`, `v.min(w)`, `v.lanes_lt(w)`, `m.select(a, b)`, … (`simd::metode`/`metode_p3c`): jenis argumen dulu
     /// (seperti pintu acuan), lalu kalimat yang diputuskan jenis dari definisi acuan atas lajur uji, lalu skalar di-splat
     /// dengan aturan lajur saat jalan.
-    pub(crate) fn metode_vektor(&mut self, v: &Val, nama: &'static str, method: &str, args: &[Expr], _span: Span)
+    pub(crate) fn metode_vektor(&mut self, v: &Val, nama: &'static str, method: &str, args: &[Expr], span: Span)
         -> Result<Val, String> {
         let j = Jenis::dari_nama(nama).expect("nama vektor terdaftar");
         let mut nilai = Vec::with_capacity(args.len());
@@ -557,6 +572,7 @@ impl Codegen {
             else { simd::metode(method, &uji, &ops) };
         if let Some(Err(m)) = cek { return Ok(self.gagal_vektor(&m, hasil_ty)); }
         if simd::METODE_P3C.contains(&method) { return Ok(self.metode_p3c(v, nama, j, method, &nilai, hasil_ty)); }
+        if j.isi != simd::Isi::Pecahan { return Ok(self.metode_bulat(v, nama, j, method, &nilai, hasil_ty)); }
         let vt = super::types::vektor_llvm(nama);
         let lt = vektor_lajur(nama).llvm_ty();
         let intrinsik = |cg: &mut Self, f: &str, n: usize| -> String {
@@ -609,6 +625,288 @@ impl Codegen {
             }
         }
         Ok(Val { text: r, ty: hasil_ty })
+    }
+
+    /// `T::load(xs, i)` (`stdlib::simd::muat`): satu pemeriksaan rentang `i..i+N`, lalu satu `load <N x T>` kalau elemen
+    /// larik sejenis lajurnya; selain itu per lajur lewat `isi_lajur` (aturan `Lajur::tulis` yang sama dengan konstruktor).
+    fn muat_vektor(&mut self, nama: &'static str, j: Jenis, args: &[Expr], span: Span) -> Result<Val, String> {
+        let apa = format!("{}::load", nama);
+        let ty = JrgType::Vektor(nama);
+        let mut nilai = Vec::with_capacity(args.len());
+        for a in args { nilai.push(self.codegen_expr(a, None)?); }
+        if nilai.len() != 2 {
+            let m = crate::interpreter::arity::pesan_kurang(&apa, 2, Some(2), nilai.len(), None);
+            return Ok(self.gagal_vektor(&m, ty));
+        }
+        let Some((p, _)) = self.rentang_larik(&apa, j, &nilai[0], &nilai[1], span)? else { return Ok(self.gagal_kosong(ty)) };
+        let e = self.elemen_larik(&nilai[0].ty).expect("diperiksa rentang_larik");
+        let lajur = vektor_lajur(nama);
+        if e == lajur {
+            let r = self.fresh("vld.");
+            self.emit(format!("{} = load {}, ptr {}, align {}", r, ty.llvm_ty(), p, self.types.alignof(&e)));
+            return Ok(Val { text: r, ty });
+        }
+        let mut acc = "poison".to_string();
+        for k in 0..j.n as usize {
+            let (q, x) = (self.fresh("vlq."), self.fresh("vlx."));
+            self.emit(format!("{} = getelementptr {}, ptr {}, i64 {}", q, e.llvm_ty(), p, k));
+            self.emit(format!("{} = load {}, ptr {}", x, e.llvm_ty(), q));
+            let isi = self.isi_lajur(j, nama, &Ke::Tetap(k), &Val { text: x, ty: e.clone() }, &lajur);
+            let r = self.fresh("vk.");
+            self.emit(format!("{} = insertelement {} {}, {} {}, i64 {}", r, ty.llvm_ty(), acc, lajur.llvm_ty(), isi, k));
+            acc = r;
+        }
+        Ok(Val { text: acc, ty })
+    }
+
+    /// Jenis elemen larik (slice atau larik tetap), `None` kalau bukan larik.
+    fn elemen_larik(&self, t: &JrgType) -> Option<JrgType> {
+        match t { JrgType::Slice(e) | JrgType::Array(e, _) => Some((**e).clone()), _ => None }
+    }
+
+    /// Nilai tiruan sesudah panik (blok mati).
+    fn gagal_kosong(&mut self, ty: JrgType) -> Val {
+        let l = self.fresh_label("vm.mati.");
+        self.start_block(l);
+        let text = if ty.is_float() { "0.0" } else if ty.is_int() || ty == JrgType::Bool { "0" } else { "zeroinitializer" };
+        Val { text: text.into(), ty }
+    }
+
+    /// Pemeriksaan `load`/`store` bersama: larik, indeks `int`, rentang (`simd::rentang_muat`). Menjawab penunjuk ke
+    /// elemen ke-`i` dan `i` (`i64`); `None` kalau yang statis sudah gagal (panik dipancarkan, blok sesudahnya mati).
+    fn rentang_larik(&mut self, apa: &str, j: Jenis, xs: &Val, i: &Val, span: Span) -> Result<Option<(String, String)>, String> {
+        let Some(e) = self.elemen_larik(&xs.ty) else {
+            self.panik(&format!("`{}`: butuh larik, dapat `{}`", apa, xs.ty.nama_typeof()));
+            return Ok(None);
+        };
+        if e == JrgType::Any {
+            return Err(super::galat::tandai(span, format!(
+                "`{}` atas larik bertag (elemen campur) belum didukung backend LLVM — larik sejenis jalan", apa)));
+        }
+        if !i.ty.is_int() {
+            self.panik(&format!("`{}`: indeks harus `int`, dapat `{}`", apa, i.ty.nama_typeof()));
+            return Ok(None);
+        }
+        let (data, len) = self.bagian_koleksi_pub(xs, &e);
+        let iw = self.coerce_longgar(i, &JrgType::I128);
+        let (neg, l128, akhir, lewat) = (self.fresh("vrn."), self.fresh("vrl."), self.fresh("vra."), self.fresh("vrx."));
+        self.emit(format!("{} = icmp slt i128 {}, 0", neg, iw.text));
+        let n = j.n;
+        let (apa_s, it) = (apa.to_string(), iw.clone());
+        self.gagal_bila(&neg, |cg| {
+            let t = simd::pesan_muat_negatif(&apa_s, TANDA[0], n);
+            cg.panik_rakit(&t, &[it.clone(), it.clone(), it]);
+        });
+        self.emit(format!("{} = zext i64 {} to i128", l128, len));
+        self.emit(format!("{} = add i128 {}, {}", akhir, iw.text, n));
+        self.emit(format!("{} = icmp sgt i128 {}, {}", lewat, akhir, l128));
+        let (apa_s, it) = (apa.to_string(), iw.clone());
+        let (av, lv) = (Val { text: akhir, ty: JrgType::I128 }, Val { text: l128, ty: JrgType::I128 });
+        self.gagal_bila(&lewat, |cg| {
+            let t = simd::pesan_muat_rentang(&apa_s, TANDA[0], TANDA[1], TANDA[2]);
+            cg.panik_rakit(&t, &[it, av, lv]);
+        });
+        let (i64v, p) = (self.fresh("vri."), self.fresh("vrp."));
+        self.emit(format!("{} = trunc i128 {} to i64", i64v, iw.text));
+        self.emit(format!("{} = getelementptr {}, ptr {}, i64 {}", p, e.llvm_ty(), data, i64v));
+        Ok(Some((p, i64v)))
+    }
+
+    /// `v.to_array()`: larik lajurnya — bulat sempit jadi `int`, `u64` tetap tak bertanda, penanda jadi `bool`.
+    fn ke_larik(&mut self, v: &Val, nama: &'static str, j: Jenis) -> Val {
+        let lajur = vektor_lajur(nama);
+        let Some(JrgType::Slice(elem)) = tipe_metode_vektor(nama, "to_array", None) else { unreachable!() };
+        let elem = *elem;
+        let n = j.n as usize;
+        let buf = self.buffer_baru(&n.to_string(), &elem);
+        let el = format!("i{}", j.lebar);
+        for k in 0..n {
+            let x = self.fresh("vta.");
+            self.emit(format!("{} = extractelement {} {}, i64 {}", x, v.ty.llvm_ty(), v.text, k));
+            let y = match (&lajur, &elem) {
+                (JrgType::Bool, _) => {
+                    let c = self.fresh("vtb.");
+                    self.emit(format!("{} = icmp ne {} {}, 0", c, el, x));
+                    self.from_i1(&c).text
+                }
+                (a, b) if a == b => x,
+                _ => {
+                    let w = self.fresh("vtw.");
+                    let ext = if j.isi == Isi::Bulat { "sext" } else { "zext" };
+                    self.emit(format!("{} = {} {} {} to {}", w, ext, el, x, elem.llvm_ty()));
+                    w
+                }
+            };
+            let q = self.fresh("vtq.");
+            self.emit(format!("{} = getelementptr {}, ptr {}, i64 {}", q, elem.llvm_ty(), buf, k));
+            self.emit(format!("store {} {}, ptr {}", elem.llvm_ty(), y, q));
+        }
+        self.rakit_slice(&buf, &n.to_string(), &elem)
+    }
+
+    /// `v.store(xs, i)` ditulis ke tempat `sasaran` (lokal yang memegang larik): rentang dan golongan diperiksa untuk
+    /// semua lajur dulu (`simd::nilai_simpan`), lalu `sasaran[i + k] = lajur k` lewat penugasan biasa.
+    pub(crate) fn simpan_vektor(&mut self, v: &Val, nama: &'static str, sasaran: &Expr, xs: &Val, i: &Val, span: Span)
+        -> Result<bool, String> {
+        let j = Jenis::dari_nama(nama).expect("nama vektor terdaftar");
+        let apa = format!("{}.store", nama);
+        if j.isi == Isi::Penanda {
+            self.panik(&format!("`store` atas penanda `{}`", nama));
+            return Ok(false);
+        }
+        let Some((_, i64v)) = self.rentang_larik(&apa, j, xs, i, span)? else { return Ok(false) };
+        let e = self.elemen_larik(&xs.ty).expect("diperiksa rentang_larik");
+        let lajur = vektor_lajur(nama);
+        let cocok = match (j.isi, &e) {
+            (Isi::Bulat | Isi::TakBertanda, t) => t.is_int(),
+            (_, t) if t.is_float() => *t != JrgType::F32 || j.lebar == 32,
+            _ => false,
+        };
+        // Lajur `u64` ke elemen `int` 64 bit: lajur di atas 2^63 tidak muat — celah yang ditolak keras, bukan dibungkus.
+        if cocok && lajur == JrgType::U64 && e != JrgType::U64 {
+            return Err(super::galat::tandai(span, format!(
+                "`{}` ke larik `{}` belum didukung backend LLVM (lajur `u64` di atas 2^63 tidak muat di `int` 64 bit)",
+                apa, e.nama_typeof())));
+        }
+        if !cocok {
+            let t = simd::pesan_simpan_golongan(&apa, TANDA[0], &e.nama_typeof(), j);
+            let iv = Val { text: i64v.clone(), ty: JrgType::lebar_mesin() };
+            self.panik_rakit(&t, &[iv.clone(), iv.clone(), iv]);
+            let l = self.fresh_label("vs.mati.");
+            self.start_block(l);
+            return Ok(false);
+        }
+        for k in 0..j.n as usize {
+            let x = self.fresh("vsx.");
+            self.emit(format!("{} = extractelement {} {}, i64 {}", x, v.ty.llvm_ty(), v.text, k));
+            let lv = Val { text: x, ty: lajur.clone() };
+            let isi = if lajur == e { lv } else { self.coerce_longgar(&lv, &e) };
+            let idx = self.fresh("vsi.");
+            self.emit(format!("{} = add i64 {}, {}", idx, i64v, k));
+            let it = self.spill_to_place(&Val { text: idx, ty: JrgType::int_bawaan() });
+            let ie = self.lokal_sementara(it, JrgType::int_bawaan(), span);
+            let xt = self.spill_to_place(&isi);
+            let xe = self.lokal_sementara(xt, e.clone(), span);
+            let a = AssignStmt { targets: vec![Expr::Index { obj: Box::new(sasaran.clone()), idx: Box::new(ie), span }],
+                op: AssignOp::Eq, values: vec![xe], span, bentuk_f32: std::sync::OnceLock::new() };
+            self.codegen_assign(&a)?;
+        }
+        Ok(true)
+    }
+
+    /// `v.to_array()` / `v.store(xs, i)` di posisi selain `xs = v.store(xs, i)`: larik disalin dulu (nilai tidak pernah
+    /// alias), lalu ditulis lewat `simpan_vektor`.
+    pub(crate) fn metode_larik_vektor(&mut self, v: &Val, nama: &'static str, method: &str, args: &[Expr], span: Span)
+        -> Result<Val, String> {
+        let j = Jenis::dari_nama(nama).expect("nama vektor terdaftar");
+        let mut nilai = Vec::with_capacity(args.len());
+        for a in args { let x = self.codegen_expr(a, None)?; nilai.push(self.ambil_milik(a, x)?); }
+        if method == "to_array" {
+            if !nilai.is_empty() {
+                let m = format!("method `to_array` `{}` butuh 0 argumen, dapat {}", nama, nilai.len());
+                return Ok(self.gagal_vektor(&m, JrgType::Slice(Box::new(JrgType::int_bawaan()))));
+            }
+            return Ok(self.ke_larik(v, nama, j));
+        }
+        let hasil_ty = nilai.first().map_or(JrgType::Slice(Box::new(JrgType::int_bawaan())), |x| x.ty.clone());
+        if j.isi == Isi::Penanda {
+            return Ok(self.gagal_vektor(&format!("`store` atas penanda `{}`", nama), hasil_ty));
+        }
+        if nilai.len() != 2 {
+            let m = format!("method `store` `{}` butuh 2 argumen, dapat {}", nama, nilai.len());
+            return Ok(self.gagal_vektor(&m, hasil_ty));
+        }
+        let tempat = self.spill_to_place(&nilai[0]);
+        let sasaran = self.lokal_sementara(tempat.clone(), hasil_ty.clone(), span);
+        if !self.simpan_vektor(v, nama, &sasaran, &nilai[0], &nilai[1], span)? { return Ok(self.gagal_kosong(hasil_ty)); }
+        Ok(self.load_place(&tempat, &hasil_ty))
+    }
+
+    /// `-v` dan `v.abs()` atas lajur bulat: `MIN` bertanda gagal (`-(MIN)`, `abs(MIN)` di luar lebarnya), lajur tak
+    /// bertanda bukan nol gagal untuk `-`; `abs` tak bertanda = identitas. Kalimat `simd::pesan_luber_lajur_satu`.
+    fn satu_bulat(&mut self, v: &Val, nama: &'static str, j: Jenis, apa: &str) -> Val {
+        let vt = super::types::vektor_llvm(nama);
+        let (n, bertanda) = (j.n as usize, j.isi == simd::Isi::Bulat);
+        if apa == "abs" && !bertanda { return v.clone(); }
+        let el = format!("i{}", j.lebar);
+        let konst = |x: &str| format!("<{}>", vec![format!("{} {}", el, x); n].join(", "));
+        let gagal = self.fresh("vsg.");
+        if bertanda {
+            self.emit(format!("{} = icmp eq {} {}, {}", gagal, vt, v.text, konst(&format!("-{}", 1u128 << (j.lebar - 1)))));
+        } else {
+            self.emit(format!("{} = icmp ne {} {}, zeroinitializer", gagal, vt, v.text));
+        }
+        let (vtk, teks) = (vt.clone(), v.text.clone());
+        let apa_s = apa.to_string();
+        self.gagal_lajur(&gagal, n, |cg, k| {
+            let x = cg.lajur_lebar(&vtk, &teks, k, bertanda);
+            let isi = if apa_s == "-" { format!("-({})", TANDA[1]) } else { format!("abs({})", TANDA[1]) };
+            let t = simd::pesan_luber_lajur_satu(j, TANDA[0], &isi);
+            cg.panik_rakit(&t, &[cg_k(k), x.clone(), x]);
+        });
+        let (neg, r) = (self.fresh("vsn."), self.fresh("vs."));
+        self.emit(format!("{} = sub {} zeroinitializer, {}", neg, vt, v.text));
+        if apa == "-" { return Val { text: neg, ty: v.ty.clone() }; }
+        let c = self.fresh("vsc.");
+        self.emit(format!("{} = icmp slt {} {}, zeroinitializer", c, vt, v.text));
+        self.emit(format!("{} = select <{} x i1> {}, {} {}, {} {}", r, n, c, vt, neg, vt, v.text));
+        Val { text: r, ty: v.ty.clone() }
+    }
+
+    /// Method lajur bulat (`simd::metode_bulat`): `abs`, `min`/`max` per lajur, `sum`/`min_lane`/`max_lane` separuh-lipat
+    /// — `sum` memeriksa luapan tiap langkah dalam urutan acuan (`i32x4(MAX, 1, -5, 0).sum()` tidak gagal).
+    fn metode_bulat(&mut self, v: &Val, nama: &'static str, j: Jenis, method: &str, nilai: &[Val], hasil_ty: JrgType) -> Val {
+        let vt = super::types::vektor_llvm(nama);
+        let bertanda = j.isi == simd::Isi::Bulat;
+        let el = format!("i{}", j.lebar);
+        let pilih = |m: &str| match (m, bertanda) {
+            ("min", true) => "slt", ("min", false) => "ult", (_, true) => "sgt", _ => "ugt",
+        };
+        match method {
+            "abs" => self.satu_bulat(v, nama, j, "abs"),
+            "min" | "max" => {
+                let w = self.sebar(nama, j, &nilai[0]);
+                let (c, r) = (self.fresh("vbm."), self.fresh("vbm."));
+                self.emit(format!("{} = icmp {} {} {}, {}", c, pilih(method), vt, v.text, w));
+                self.emit(format!("{} = select <{} x i1> {}, {} {}, {} {}", r, j.n, c, vt, v.text, vt, w));
+                Val { text: r, ty: hasil_ty }
+            }
+            _ => {
+                let (mut cur, mut n) = (v.text.clone(), j.n as usize);
+                while n > 1 {
+                    let h = n / 2;
+                    let masker = |r: std::ops::Range<usize>| r.map(|i| format!("i32 {}", i)).collect::<Vec<_>>().join(", ");
+                    let (lo, hi, g) = (self.fresh("vrl."), self.fresh("vrh."), self.fresh("vrg."));
+                    let (src, dst) = (format!("<{} x {}>", n, el), format!("<{} x {}>", h, el));
+                    self.emit(format!("{} = shufflevector {} {}, {} poison, <{} x i32> <{}>", lo, src, cur, src, h, masker(0..h)));
+                    self.emit(format!("{} = shufflevector {} {}, {} poison, <{} x i32> <{}>", hi, src, cur, src, h, masker(h..n)));
+                    if method == "sum" {
+                        let f = format!("llvm.{}add.with.overflow.v{}i{}", if bertanda { "s" } else { "u" }, h, j.lebar);
+                        let vi1 = format!("<{} x i1>", h);
+                        self.ensure_extern(&format!("declare {{{}, {}}} @{}({}, {})", dst, vi1, f, dst, dst), &f);
+                        let (hs, ov) = (self.fresh("vbh."), self.fresh("vbo."));
+                        self.emit(format!("{} = call {{{}, {}}} @{}({} {}, {} {})", hs, dst, vi1, f, dst, lo, dst, hi));
+                        self.emit(format!("{} = extractvalue {{{}, {}}} {}, 0", g, dst, vi1, hs));
+                        self.emit(format!("{} = extractvalue {{{}, {}}} {}, 1", ov, dst, vi1, hs));
+                        let (dk, lk, hk) = (dst.clone(), lo.clone(), hi.clone());
+                        self.gagal_lajur(&ov, h, |cg, k| {
+                            let (p, q) = (cg.lajur_lebar(&dk, &lk, k, bertanda), cg.lajur_lebar(&dk, &hk, k, bertanda));
+                            let t = simd::pesan_luber_sum(j, TANDA[1], TANDA[2]);
+                            cg.panik_rakit(&t, &[cg_k(k), p, q]);
+                        });
+                    } else {
+                        let c = self.fresh("vrc.");
+                        self.emit(format!("{} = icmp {} {} {}, {}", c, pilih(if method == "min_lane" { "min" } else { "max" }), dst, lo, hi));
+                        self.emit(format!("{} = select <{} x i1> {}, {} {}, {} {}", g, h, c, dst, lo, dst, hi));
+                    }
+                    cur = g;
+                    n = h;
+                }
+                let r = self.fresh("vbr.");
+                self.emit(format!("{} = extractelement <1 x {}> {}, i64 0", r, el, cur));
+                Val { text: r, ty: hasil_ty }
+            }
+        }
     }
 
     /// `wrap_*`, `lanes_*`, `all`/`any`, `select` (sesudah kalimat statisnya lolos di `metode_vektor`).
@@ -714,6 +1012,11 @@ pub(crate) fn tipe_metode_vektor(nama: &'static str, method: &str, pilih: Option
         "all" | "any" => JrgType::Bool,
         m if m.starts_with("lanes_") => JrgType::Vektor(penanda_untuk(j).unwrap_or(nama)),
         "select" => JrgType::Vektor(pilih?),
+        "to_array" => JrgType::Slice(Box::new(match vektor_lajur(nama) {
+            t if t.is_float() || matches!(t, JrgType::Bool | JrgType::U64) => t,
+            _ => JrgType::int_bawaan(),
+        })),
+        "store" => return None,
         _ => JrgType::Vektor(nama),
     })
 }

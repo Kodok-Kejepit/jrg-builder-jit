@@ -463,6 +463,22 @@ impl Codegen {
                 return Err("assignment: satu target tidak bisa menerima banyak nilai".into());
             }
         }
+        // `xs = v.store(xs, i)`: lajur ditulis ke `xs` di tempat (bentuk yang memindah, linear seperti `arr::push`).
+        if let ([Expr::Ident(x, _)], [Expr::Method { obj, method, args, span }], AssignOp::Eq)
+            = (a.targets.as_slice(), a.values.as_slice(), &a.op) {
+            if method == "store" && args.len() == 2 && matches!(&args[0], Expr::Ident(y, _) if y == x) {
+                if let Some(JrgType::Vektor(n)) = self.peek_expr_type(obj) {
+                    let v = self.codegen_expr(obj, None)?;
+                    let xs = self.codegen_expr(&args[0], None)?;
+                    let i = self.codegen_expr(&args[1], None)?;
+                    let lama = self.span_kini.replace(*span);
+                    let r = self.simpan_vektor(&v, n, &a.targets[0], &xs, &i, *span);
+                    self.span_kini = lama;
+                    r?;
+                    return Ok(());
+                }
+            }
+        }
         // `a = a + [x]`, `a = arr::push(a, x)`, `a += [x]`: ditumbuhkan DI TEMPAT (kapasitas
         // per variabel) — dulu tiap putaran menyalin seluruh array ke alokasi baru.
         // Salin-saat-tulis lokal polos (`codegen_bagi.rs`): sasaran yang masih berbagi penyangga disalin dulu.

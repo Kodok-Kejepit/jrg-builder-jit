@@ -331,6 +331,12 @@ fn stringify_pretty(v: &VmValue, depth: usize, indent: usize) -> Result<String, 
             }
             Ok(format!("[\n{}\n{}]", items.join(",\n"), pad))
         }
+        // Vektor SIMD: larik angka, jadi dijabarkan seperti larik (keputusan Agus 2026-12-10; LLVM menulis hal sama).
+        VmValue::Vektor(w) => {
+            let w = w.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            let larik = VmValue::array((0..w.jenis.n as usize).map(|i| crate::vm::value::skalar_vm(w.baca(i))).collect());
+            stringify_pretty(&larik, depth, indent)
+        }
         // Tuple ditulis seperti larik: dulu tetap rapat (`[1,2]`) di tengah keluaran berindentasi.
         VmValue::Tuple(t) => {
             let isi = crate::vm::value::isi_tuple(t);

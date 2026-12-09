@@ -186,8 +186,12 @@ fn pecahan(s: Skalar) -> f64 {
 fn ke_lajur(jenis: Jenis, x: f64) -> Skalar { if jenis.lebar == 32 { Skalar::F32(x as f32) } else { Skalar::F64(x) } }
 
 fn wajib_pecahan(jenis: Jenis, apa: &str) -> Result<(), String> {
-    if jenis.isi == Isi::Pecahan { return Ok(()); }
-    Err(format!("{} atas `{}`: aritmetika lajur bulat dan penanda belum ada (rencana P3c)", apa, jenis.nama()))
+    match jenis.isi {
+        Isi::Pecahan => Ok(()),
+        Isi::Penanda => Err(format!("{} atas `{}`: penanda bukan bilangan — ia cuma punya `& | ^`, `all`, `any` dan \
+                                     `select`", apa, jenis.nama())),
+        _ => Err(format!("{} atas `{}`: cuma untuk lajur pecahan", apa, jenis.nama())),
+    }
 }
 
 /// Operand sebagai vektor berjenis `jenis` (skalar di-splat dengan aturan lajur).
@@ -222,6 +226,9 @@ pub fn biner(op: Op, a: Operand, b: Operand) -> Result<Lajur, String> {
 
 /// `-v` per lajur.
 pub fn negasi(v: &Lajur) -> Result<Lajur, String> {
+    if matches!(v.jenis.isi, Isi::Bulat | Isi::TakBertanda) {
+        return per_lajur_bulat(v, |x| (x.checked_neg(), format!("-({})", x)));
+    }
     wajib_pecahan(v.jenis, "`-`")?;
     let mut h = Lajur::nol(v.jenis);
     for i in 0..v.jenis.n as usize { h.tulis(i, ke_lajur(v.jenis, -pecahan(v.baca(i))))?; }
@@ -261,6 +268,8 @@ pub fn metode(nama: &str, v: &Lajur, arg: &[Operand]) -> Option<Result<MetodeHas
         Ok(MetodeHasil::Vektor(h))
     };
     let r = match nama {
+        "sum" | "min_lane" | "max_lane" | "abs" | "min" | "max" if matches!(v.jenis.isi, Isi::Bulat | Isi::TakBertanda) =>
+            metode_bulat(nama, v, arg, &jumlah),
         "sum" | "min_lane" | "max_lane" | "abs" | "sqrt" | "min" | "max" | "fma" => (|| {
             wajib_pecahan(v.jenis, &format!("`{}`", nama))?;
             match nama {
@@ -491,3 +500,108 @@ pub fn metode_p3c(nama: &str, v: &Lajur, arg: &[Operand]) -> Option<Result<Metod
 /// Nama method P3c.
 pub const METODE_P3C: &[&str] = &["wrap_add", "wrap_sub", "wrap_mul", "lanes_eq", "lanes_ne", "lanes_lt", "lanes_le",
     "lanes_gt", "lanes_ge", "all", "any", "select"];
+
+// ── Reduksi dan method lajur bulat (aturan skalar 64 bit: luapan gagal keras, tidak pernah membungkus) ─────────
+
+/// Kalimat luapan per lajur untuk operasi satu operand (`-x`, `abs`).
+pub fn pesan_luber_lajur_satu(j: Jenis, i: impl std::fmt::Display, apa: impl std::fmt::Display) -> String {
+    let (lo, hi) = batas(j);
+    format!("lajur ke-{} `{}`: hasil `{}` di luar {}..{}", i, j.nama(), apa, lo, hi)
+}
+
+/// Kalimat luapan hasil antara reduksi `sum` (urutan separuh-lipat, sama dengan LLVM).
+pub fn pesan_luber_sum(j: Jenis, x: impl std::fmt::Display, y: impl std::fmt::Display) -> String {
+    let (lo, hi) = batas(j);
+    format!("`sum` atas `{}`: hasil antara `{} + {}` di luar {}..{}", j.nama(), x, y, lo, hi)
+}
+
+fn per_lajur_bulat(v: &Lajur, f: impl Fn(i128) -> (Option<i128>, String)) -> Result<Lajur, String> {
+    let (lo, hi) = batas(v.jenis);
+    let mut h = Lajur::nol(v.jenis);
+    for i in 0..v.jenis.n as usize {
+        let (r, apa) = f(bulat(v.baca(i)));
+        match r {
+            Some(r) if (lo..=hi).contains(&r) => h.tulis(i, Skalar::Bulat(r))?,
+            _ => return Err(pesan_luber_lajur_satu(v.jenis, i, apa)),
+        }
+    }
+    Ok(h)
+}
+
+fn metode_bulat(nama: &str, v: &Lajur, arg: &[Operand], jumlah: &dyn Fn(usize) -> Result<(), String>)
+    -> Result<MetodeHasil, String> {
+    let n = v.jenis.n as usize;
+    let lipat_bulat = |f: &dyn Fn(i128, i128) -> Result<i128, String>| -> Result<Skalar, String> {
+        let mut x: Vec<i128> = (0..n).map(|i| bulat(v.baca(i))).collect();
+        while x.len() > 1 {
+            let h = x.len() / 2;
+            x = (0..h).map(|i| f(x[i], x[i + h])).collect::<Result<_, _>>()?;
+        }
+        Ok(Skalar::Bulat(x[0]))
+    };
+    match nama {
+        "sum" => {
+            jumlah(0)?;
+            let (lo, hi) = batas(v.jenis);
+            lipat_bulat(&|a, b| Some(a + b).filter(|r| (lo..=hi).contains(r))
+                .ok_or_else(|| pesan_luber_sum(v.jenis, a, b))).map(MetodeHasil::Skalar)
+        }
+        "min_lane" => { jumlah(0)?; lipat_bulat(&|a, b| Ok(a.min(b))).map(MetodeHasil::Skalar) }
+        "max_lane" => { jumlah(0)?; lipat_bulat(&|a, b| Ok(a.max(b))).map(MetodeHasil::Skalar) }
+        "abs" => { jumlah(0)?; per_lajur_bulat(v, |x| (Some(x.abs()), format!("abs({})", x))).map(MetodeHasil::Vektor) }
+        _ => {
+            jumlah(1)?;
+            let w = sebagai_vektor(&arg[0], v.jenis)?;
+            let mut h = Lajur::nol(v.jenis);
+            for i in 0..n {
+                let (a, b) = (bulat(v.baca(i)), bulat(w.baca(i)));
+                h.tulis(i, Skalar::Bulat(if nama == "min" { a.min(b) } else { a.max(b) }))?;
+            }
+            Ok(MetodeHasil::Vektor(h))
+        }
+    }
+}
+
+// ── P3-muat: muat/simpan larik dengan SATU pemeriksaan rentang ─────────────────────────────────────────────
+
+/// Method vektor yang bekerja dengan larik (dilayani stdlib, bukan `metode`).
+pub const METODE_LARIK: &[&str] = &["store", "to_array"];
+
+/// Rentang `i..i+N` untuk `T::load`/`v.store` atas larik sepanjang `len`: indeks negatif DITOLAK (muat lajur tidak
+/// menghitung dari belakang), rentang yang melewati ujung ditolak — satu pemeriksaan untuk N lajur.
+pub fn rentang_muat(j: Jenis, apa: &str, i: i128, len: usize) -> Result<usize, String> {
+    let n = j.n as i128;
+    if i < 0 { return Err(pesan_muat_negatif(apa, i, j.n)); }
+    if i + n > len as i128 { return Err(pesan_muat_rentang(apa, i, i + n, len)); }
+    Ok(i as usize)
+}
+
+/// Kalimat indeks negatif `load`/`store` (juga diisi LLVM saat jalan).
+pub fn pesan_muat_negatif(apa: &str, i: impl fmt::Display, n: u8) -> String {
+    format!("`{}`: indeks {} negatif — muat lajur tidak menghitung dari belakang (tulis `len(xs) - {}` untuk {} elemen \
+             terakhir)", apa, i, n, n)
+}
+
+/// Kalimat rentang `i..akhir` yang melewati ujung larik.
+pub fn pesan_muat_rentang(apa: &str, i: impl fmt::Display, akhir: impl fmt::Display, len: impl fmt::Display) -> String {
+    format!("`{}`: rentang {}..{} di luar larik sepanjang {}", apa, i, akhir, len)
+}
+
+/// Nilai yang ditulis `v.store` ke elemen `idx` larik: menurut GOLONGAN (keputusan Agus 2026-12-11) — lajur bulat ke
+/// elemen `int`, lajur pecahan ke elemen pecahan; `f32xN` ke elemen `float` melebar, `f64xN` ke elemen `f32` ditolak.
+/// `elem` = isi lama elemen itu (`None` kalau bukan angka), `nama_elem` = tipenya untuk kalimat.
+pub fn nilai_simpan(j: Jenis, apa: &str, idx: usize, elem: Option<Skalar>, nama_elem: &str, lajur: Skalar)
+    -> Result<Skalar, String> {
+    match (j.isi, elem) {
+        (Isi::Bulat | Isi::TakBertanda, Some(Skalar::Bulat(_))) => Ok(lajur),
+        (Isi::Pecahan, Some(Skalar::F64(_))) => Ok(Skalar::F64(pecahan(lajur))),
+        (Isi::Pecahan, Some(Skalar::F32(_))) if j.lebar == 32 => Ok(lajur),
+        _ => Err(pesan_simpan_golongan(apa, idx, nama_elem, j)),
+    }
+}
+
+/// Kalimat `store` ke elemen yang golongannya bukan golongan lajur.
+pub fn pesan_simpan_golongan(apa: &str, idx: impl fmt::Display, nama_elem: &str, j: Jenis) -> String {
+    let golongan = match j.isi { Isi::Pecahan if j.lebar == 32 => "f32", Isi::Pecahan => "float", _ => "int" };
+    format!("`{}`: elemen ke-{} `{}`, lajur `{}` — muat dulu ke vektor sejenis", apa, idx, nama_elem, golongan)
+}

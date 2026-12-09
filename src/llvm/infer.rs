@@ -595,6 +595,8 @@ impl Codegen {
                     }
                 }
                 if let Some(JrgType::Vektor(n)) = &ot {
+                    // `v.store(xs, i)` menjawab larik `xs` sendiri.
+                    if method == "store" { return self.tipe_ekspresi(args.first()?, lokal, subst, nama_diri); }
                     return super::codegen_simd::tipe_metode_vektor(n, method, None);
                 }
                 match (method.as_str(), &ot) {

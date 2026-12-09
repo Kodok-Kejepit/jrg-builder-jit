@@ -1161,6 +1161,14 @@ impl Compiler {
         let name = &name.to_string();
         let mut kini = nilai;
         let mut dalam = 0;
+        // `xs = v.store(xs, i)` (P3-muat): larik argumen pertama method `store` dipindahkan, penerimanya tidak boleh
+        // menyebut `xs` — penerima dihitung dulu, lalu `xs` diambil (bukan disalin) sebagai argumen.
+        if let Expr::Method { obj, method, args, .. } = kini {
+            if method == "store" && matches!(args.first(), Some(Expr::Ident(n, _)) if n == name) {
+                let menyebut = |e: &Expr| crate::interpreter::capture::names_mentioned(e).contains(name.as_str());
+                return !menyebut(obj) && !args[1..].iter().any(menyebut);
+            }
+        }
         // `x = f(x, ..)`: argumen pertama dipindahkan (`d = dict::set(d, k, v)`).
         if let Expr::Call { func, args, .. } = kini {
             let menyebut = |e: &Expr| crate::interpreter::capture::names_mentioned(e).contains(name.as_str());

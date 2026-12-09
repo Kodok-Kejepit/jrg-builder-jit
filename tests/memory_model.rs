@@ -617,3 +617,39 @@ fn pop_yang_ditimpa_tetap_linear() {
             kuadratik ~64x)", nama, kecil, besar, rasio);
     }
 }
+
+/// P3-muat: `xs = v.store(xs, i)` memindah larik ke method, dan `T::load(xs, i)` membaca tanpa menyeberangkan larik
+/// lewat jembatan nilai — dua-duanya linear di interpreter. Sebelum jalur asli: 8x n = 54x waktu (1,6 → 88 s).
+#[test]
+fn muat_simpan_vektor_tetap_linear() {
+    let jrgc = std::path::PathBuf::from(env!("CARGO_BIN_EXE_jrgc"));
+    let dir = bersama::dir_unik("jrg-muat-simd");
+    std::fs::create_dir_all(&dir).expect("bikin dir");
+    let file = dir.join("uji.jrg");
+    let tercepat_simd = |src: &str| -> f64 {
+        std::fs::write(&file, src).expect("tulis");
+        let mut best = f64::MAX;
+        for _ in 0..2 {
+            let t = Instant::now();
+            let out = std::process::Command::new(&jrgc).arg(&file).env("JRG_SIMD", "1").output().expect("jrgc");
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            best = best.min(t.elapsed().as_secs_f64());
+        }
+        best
+    };
+    for (nama, badan) in [
+        ("xs = v.store(xs, i)", "xs = v.store(xs, i)"),
+        ("s = s + f64x4::load(xs, i)", "s = s + f64x4::load(xs, i)"),
+    ] {
+        let prog = |n: usize| format!(
+            "package main\npub fn main() {{\n  var xs = arr::fill(0.5, {n})\n  let v = f64x4(1, 2, 3, 4)\n  \
+             var s = f64x4(0, 0, 0, 0)\n  var i = 0\n  while i + 4 <= len(xs) {{ {badan}\n i = i + 4 }}\n  \
+             assert_eq(len(xs), {n})\n}}\n");
+        let kecil = tercepat_simd(&prog(4000));
+        let besar = tercepat_simd(&prog(32000));
+        let rasio = besar / kecil.max(1e-6);
+        assert!(rasio < 24.0, "interpreter: `{}` kuadratik? n=4000 {:.3}s, n=32000 {:.3}s (rasio {:.1}x, ambang 24x)",
+            nama, kecil, besar, rasio);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

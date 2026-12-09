@@ -805,6 +805,10 @@ impl Parser {
 
         let mut dikenal: std::collections::HashSet<String> =
             TIPE_BAWAAN.iter().map(|s| s.to_string()).collect();
+        // Vektor SIMD (P3, `JRG_SIMD=1`): `f32x4` dkk. — juga penanda `m32x4` — sah sebagai anotasi.
+        if crate::simd::simd_sungguhan() {
+            dikenal.extend(crate::simd::SEMUA.iter().map(|(n, _)| n.to_string()));
+        }
         for item in &file.items {
             match item {
                 Item::Struct(sd) => { dikenal.insert(sd.name.clone()); }
