@@ -1,6 +1,5 @@
-// src/llvm/codegen_simd.rs — vektor SIMD di LLVM (`JRG_SIMD=1`): konstruktor, tampil, baca/tulis lajur, `==` (P3a),
-// aritmetika lajur pecahan, negasi, reduksi dan method (P3b).
-// Nilainya `<N x T>` (`types::vektor_llvm`); aturan dan kalimat tiap lajur dari `crate::simd`, satu definisi dengan
+// src/llvm/codegen_simd.rs — vektor SIMD di LLVM (`JRG_SIMD=1`): konstruktor, lajur, `==` (P3a), aritmetika pecahan,
+// reduksi dan method (P3b). Nilainya `<N x T>`; aturan dan kalimat tiap lajur dari `crate::simd`, satu definisi dengan
 // interpreter dan VM. Rancangannya di `dokumentasi/src/llvm/rencana-pecahan-simd.md` (P3).
 
 use super::codegen::{Codegen, Val};
