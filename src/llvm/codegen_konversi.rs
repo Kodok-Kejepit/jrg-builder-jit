@@ -160,6 +160,7 @@ impl Codegen {
             return self.per_tag(v, &hasil, span, alamat, |cg, isi| cg.cast_eksplisit(isi, s, span),
                                 |tipe| k::pesan_tak_bisa_jadi(tipe, s.nama()));
         }
+        if v.ty == JrgType::F128 { return self.cast_dari_f128(v, s, &hasil); }
         let v = if v.ty == JrgType::F32 { self.coerce_longgar(v, &JrgType::F64) } else { v.clone() };
         let t = &v.ty;
         Ok(match s {
@@ -215,6 +216,75 @@ impl Codegen {
                 }
             }
         })
+    }
+
+    /// `f128 as T` (P4.3): ke pecahan dibulatkan sekali; ke bulat dipotong ke arah nol oleh C, NaN/tak hingga/di luar
+    /// 128 bit dan jangkauan sasaran gagal dengan kalimat konversi pecahan — tampilan `f128`-nya cuma di jalur dingin.
+    fn cast_dari_f128(&mut self, v: &Val, s: &Sasaran, hasil: &JrgType) -> Result<Val, String> {
+        let (nama, lebar, repr) = match s {
+            Sasaran::Pecahan => return Ok(self.f128_sempit(v, &JrgType::F64)),
+            Sasaran::Rune => return Ok(self.gagal_pasti(&k::pesan_tak_bisa_jadi("f128", "rune"), hasil)),
+            Sasaran::Bulat { nama, lebar, repr } => (*nama, *lebar, repr.clone()),
+        };
+        let p = self.alloca_raw("f128.", "fp128", Some(16));
+        self.emit(format!("store fp128 {}, ptr {}, align 16", v.text, p));
+        let r = self.alloca_raw("f128i.", "i128", Some(16));
+        self.ensure_extern("declare i32 @jrg_f128_ke_i128_p(ptr, ptr)", "jrg_f128_ke_i128_p");
+        let st = self.fresh("f128k.");
+        self.emit(format!("{} = call i32 @jrg_f128_ke_i128_p(ptr {}, ptr {})", st, r, p));
+        let c = self.bandingkan("ne", "i32", &st, "0");
+        let f = v.clone();
+        self.gagal_bila(&c, |cg| {
+            let c = cg.bandingkan("eq", "i32", &st, "1");
+            cg.gagal_bila(&c, |cg| cg.panik(&k::pesan_nan(nama)));
+            let teks = cg.teks_f128(&f).ok();
+            let cetak = teks.map(Cetak::Teks);
+            let c = cg.bandingkan("eq", "i32", &st, "2");
+            let pesan = |b: bool| if b { k::pesan_tak_hingga(PENANDA, nama) } else { k::pesan_luar_128(PENANDA, nama) };
+            match &cetak {
+                Some(ct) => {
+                    cg.gagal_bila(&c, |cg| cg.panik_sisip(&pesan(true), ct));
+                    cg.panik_sisip(&pesan(false), ct);
+                }
+                None => cg.terminate("unreachable"),
+            }
+        });
+        let iv = Val { text: self.fresh("f128k."), ty: JrgType::I128 };
+        self.emit(format!("{} = load i128, ptr {}, align 16", iv.text, r));
+        // Jangkauan sasaran: diperiksa dulu tanpa teks, kalimatnya (dengan tampilan `f128`) disusun di jalur dingin.
+        let (rlo, rhi) = lebar.jangkauan();
+        let (plo, phi) = jangkauan(&repr);
+        let (alo, ahi) = (rlo.max(plo), rhi.min(phi));
+        let mut buruk = Vec::new();
+        if alo > i128::MIN { buruk.push(self.bandingkan("slt", "i128", &iv.text, &alo.to_string())); }
+        if ahi < i128::MAX { buruk.push(self.bandingkan("sgt", "i128", &iv.text, &ahi.to_string())); }
+        if let Some(b) = self.gabung_atau(&buruk) {
+            let (f, ivv, repr2) = (v.clone(), iv.clone(), repr.clone());
+            self.gagal_bila(&b, |cg| {
+                match cg.teks_f128(&f) {
+                    Ok(t) => cg.periksa_bulat(&ivv, nama, lebar, &repr2, &Cetak::Teks(t), PENANDA, ""),
+                    Err(_) => {}
+                }
+                cg.terminate("unreachable");
+            });
+        }
+        Ok(self.coerce_longgar(&iv, &repr))
+    }
+
+    /// `x as f128` (P4.3): literal pecahan dari teksnya (aturan L), bilangan dinaikkan (bulat dibulatkan), `bool` 0/1.
+    pub(crate) fn cast_ke_f128(&mut self, e: &crate::parser::Expr, span: Span) -> Result<Val, String> {
+        let v = self.codegen_expr(e, Some(&JrgType::F128))?;
+        if v.ty == JrgType::F128 || v.ty.is_numeric() { return Ok(self.coerce_longgar(&v, &JrgType::F128)); }
+        if v.ty == JrgType::Bool {
+            let b = Val { text: v.text.clone(), ty: JrgType::U8 };
+            return Ok(self.coerce_longgar(&b, &JrgType::F128));
+        }
+        if v.ty == JrgType::Str || v.ty == JrgType::Any {
+            let apa = if v.ty == JrgType::Str { "teks `as f128`" } else { "nilai bertag `as f128`" };
+            return Err(super::galat::tandai(span, k::pesan_f128_belum(apa)));
+        }
+        if v.ty == JrgType::Nil { return Ok(self.gagal_pasti(&k::pesan_nil_jadi("f128"), &JrgType::F128)); }
+        Ok(self.gagal_pasti(&k::pesan_tak_bisa_jadi(&v.ty.nama_typeof(), "f128"), &JrgType::F128))
     }
 
     /// Pintu parse bilangan bulat (`str::to_int`, `parse_int`, `.to_int()`).

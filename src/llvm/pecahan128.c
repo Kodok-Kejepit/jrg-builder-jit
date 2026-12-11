@@ -364,3 +364,20 @@ u128 jrg_f128_trunc(u128 a) { return bulatkan(a, 0); }
 u128 jrg_f128_floor(u128 a) { return bulatkan(a, 1); }
 u128 jrg_f128_ceil(u128 a) { return bulatkan(a, 2); }
 u128 jrg_f128_round(u128 a) { return bulatkan(a, 3); }
+
+/* Pintu ABI penunjuk untuk IR LLVM dan Rust: `__int128` lewat nilai berbeda per sasaran (pasangan `i64` di x86_64
+ * SysV, penunjuk di MSVC, `i128` di aarch64/wasm), penunjuk sama di semua sasaran. Badannya fungsi di atas. */
+#define F128_P2(op) void jrg_f128_##op##_p(u128 *r, const u128 *a, const u128 *b) { *r = jrg_f128_##op(*a, *b); }
+#define F128_P1(op) void jrg_f128_##op##_p(u128 *r, const u128 *a) { *r = jrg_f128_##op(*a); }
+F128_P2(add) F128_P2(sub) F128_P2(mul) F128_P2(div)
+F128_P1(sqrt) F128_P1(trunc) F128_P1(floor) F128_P1(ceil) F128_P1(round)
+void jrg_f128_fma_p(u128 *r, const u128 *a, const u128 *b, const u128 *c) { *r = jrg_f128_fma(*a, *b, *c); }
+int jrg_f128_banding_p(const u128 *a, const u128 *b) { return jrg_f128_banding(*a, *b); }
+void jrg_f128_dari_f64_p(u128 *r, double d) { *r = jrg_f128_dari_f64(d); }
+void jrg_f128_dari_f32_p(u128 *r, float f) { *r = jrg_f128_dari_f32(f); }
+void jrg_f128_dari_i128_p(u128 *r, const i128 *v) { *r = jrg_f128_dari_i128(*v); }
+void jrg_f128_dari_u128_p(u128 *r, const u128 *v) { *r = jrg_f128_dari_u128(*v); }
+double jrg_f128_ke_f64_p(const u128 *a) { return jrg_f128_ke_f64(*a); }
+float jrg_f128_ke_f32_p(const u128 *a) { return jrg_f128_ke_f32(*a); }
+/* Status seperti `jrg_f128_ke_i128`; hasil ke `*r`. */
+int jrg_f128_ke_i128_p(i128 *r, const u128 *a) { int s; *r = jrg_f128_ke_i128(*a, &s); return s; }

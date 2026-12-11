@@ -13,6 +13,9 @@ pub enum JrgType {
     I8, I16, I32, I64, I128,
     U8, U16, U32, U64, U128,
     F32, F64,
+    /// Pecahan 128 bit (`JRG_F128=1`, P4.3): `fp128` di IR, tapi TIDAK `is_float()` — tiap operasinya panggilan
+    /// `@jrg_f128_*_p` atas penunjuk (`codegen_f128`), jadi tidak pernah `fadd fp128` atau libgcc.
+    F128,
     /// Satu Unicode scalar.
     Rune,
     /// `nil` — nilai tunggal berukuran nol.
@@ -126,6 +129,7 @@ impl JrgType {
             JrgType::I128| JrgType::U128 => "i128".to_string(),
             JrgType::F32 => "float".to_string(),
             JrgType::F64 => "double".to_string(),
+            JrgType::F128 => "fp128".to_string(),
             // Representasi sama dengan i32; yang beda cuma perilakunya.
             JrgType::Rune => "i32".to_string(),
             // Berukuran nol, sama seperti Unit — tidak ada bit untuk disimpan.
@@ -180,7 +184,7 @@ impl JrgType {
             JrgType::I32 => "i32".into(), JrgType::I64 => "i64".into(), JrgType::I128 => "i128".into(),
             JrgType::U8 => "u8".into(),  JrgType::U16 => "u16".into(),
             JrgType::U32 => "u32".into(), JrgType::U64 => "u64".into(), JrgType::U128 => "u128".into(),
-            JrgType::F32 => "f32".into(), JrgType::F64 => "f64".into(),
+            JrgType::F32 => "f32".into(), JrgType::F64 => "f64".into(), JrgType::F128 => "f128".into(),
             JrgType::Rune => "rune".into(),
             JrgType::Nil => "nil".into(),
             JrgType::Unit => "unit".into(),
@@ -216,7 +220,7 @@ impl JrgType {
             JrgType::I64 => "i64".into(), JrgType::I128 => "i128".into(),
             JrgType::U8 => "u8".into(), JrgType::U16 => "u16".into(), JrgType::U32 => "u32".into(),
             JrgType::U64 => "u64".into(), JrgType::U128 => "u128".into(),
-            JrgType::F32 => "f32".into(), JrgType::F64 => "float".into(),
+            JrgType::F32 => "f32".into(), JrgType::F64 => "float".into(), JrgType::F128 => "f128".into(),
             JrgType::Rune => "rune".into(),
             JrgType::Nil => "nil".into(),
             JrgType::Unit => "()".into(),
@@ -255,6 +259,7 @@ impl JrgType {
             // Keputusan pemilik (rencana pecahan): `f32` tertulis menjawab `f32`, `float` tetap untuk `f64`.
             JrgType::F32 if crate::interpreter::konversi::f32_sungguhan() => "f32".into(),
             JrgType::F32 | JrgType::F64 => "float".into(),
+            JrgType::F128 => "f128".into(),
             JrgType::Rune => "rune".into(),
             JrgType::Nil => "nil".into(),
             JrgType::Str => "string".into(),
@@ -530,6 +535,7 @@ impl TypeTable {
             JrgType::I128 | JrgType::U128 => 16,
             JrgType::F32 => 4,
             JrgType::F64 => 8,
+            JrgType::F128 => 16,
             JrgType::Str | JrgType::Slice(_) | JrgType::Dict(_) => 16,
             // `{ i32 tag, [2 x i64] muatan }`: tag di 0, muatan di 8
             // (dijajarkan 8 supaya `%JrgStr`/`%JrgSlice`/`%JrgDict` yang
@@ -578,6 +584,7 @@ impl TypeTable {
             JrgType::I128 | JrgType::U128 => 16,
             JrgType::F32 => 4,
             JrgType::F64 => 8,
+            JrgType::F128 => 16,
             JrgType::Str | JrgType::Slice(_) | JrgType::Dict(_) => 8,
             JrgType::Any | JrgType::DictCampur(_) => 8,
             JrgType::Array(elem, _) => self.alignof(elem),
@@ -658,7 +665,7 @@ mod uji_int_bawaan {
             ("codegen.rs", 1), ("codegen_access.rs", 2), ("codegen_agregat.rs", 1), ("codegen_any.rs", 14),
             ("codegen_arr.rs", 3), ("codegen_builtins.rs", 19), ("codegen_eq.rs", 5), ("codegen_expr.rs", 13),
             ("codegen_kanvas.rs", 4), ("codegen_konversi.rs", 7), ("codegen_pattern.rs", 3), ("codegen_stmt.rs", 2),
-            ("mod.rs", 1), ("sema.rs", 4), ("types.rs", TYPES_F64),
+            ("mod.rs", 1), ("sema.rs", 3), ("types.rs", TYPES_F64),
         ];
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/llvm");
         let mut beda = Vec::new();

@@ -281,7 +281,7 @@ pub fn resolve_prim(p: &PrimTy) -> JrgType {
         // `f32` di JRG anotasi, bukan tempat penyimpanan: acuannya memegang
         // `f64`, dan yang membulatkan ke 32 bit cuma batas FFI.
         PrimTy::F32 => if crate::interpreter::konversi::f32_sungguhan() { JrgType::F32 } else { JrgType::F64 }, PrimTy::F64 => JrgType::F64,
-        PrimTy::F128 => JrgType::F64, // narrowed; f128 has no dedicated codegen path in v1
+        PrimTy::F128 => JrgType::F128,
         PrimTy::C64 => JrgType::F32,  PrimTy::C128 => JrgType::F64, // placeholders; complex numbers unsupported (flagged where actually used)
         PrimTy::Bool => JrgType::Bool,
         PrimTy::Byte => JrgType::U8,

@@ -83,6 +83,19 @@ pub fn f32_sungguhan() -> bool {
     *S.get_or_init(|| std::env::var("JRG_F32").map_or(true, |v| v != "0"))
 }
 
+static F128_MESIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Jalur native (`--emit-llvm`/`--emit-wasm`/`--bebas`/`--apk`) menyatakan diri SEBELUM mengurai: cuma ia yang punya
+/// `f128` (P4.3). Interpreter dan VM tetap menolak dengan kalimat P0 sampai P4.4, alih-alih menghitungnya 64 bit.
+pub fn izinkan_f128_mesin() { F128_MESIN.store(true, std::sync::atomic::Ordering::Relaxed) }
+
+/// `f128` boleh ditulis: sakelar `JRG_F128=1` (mati bawaan sampai P4.5) DAN mesinnya punya `f128`.
+pub fn f128_diterima() -> bool {
+    static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *S.get_or_init(|| std::env::var("JRG_F128").is_ok_and(|v| v == "1"))
+        && F128_MESIN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// `int` ke `f32`, dibulatkan ke terdekat (Prinsip 5) — sama dengan `sitofp … to float` di LLVM.
 pub fn bulat_ke_f32(n: i128) -> f32 { n as f32 }
 
@@ -269,9 +282,19 @@ pub fn f32_ke_float(v: &Value) -> Value {
 
 /// Bilangan bulat di titik N bertipe `f32` yang tidak terwakili tepat (keputusan Agus 2026-12-08): gagal keras, satu
 /// kalimat untuk tiga mesin. `hasil` = tampilan `f32` terdekatnya (`16777216.0`).
-pub fn pesan_bulat_tak_tepat_f32(nilai: &str, hasil: &str) -> String {
-    format!("bilangan bulat `{}` tidak terwakili tepat di `f32` (terdekat `{}`) — tempat bertipe `f32` tidak \
-             membulatkan bilangan bulat diam-diam\n  bantuan: tulis `x as f32` kalau pembulatan memang dimaui", nilai, hasil)
+pub fn pesan_bulat_tak_tepat_f32(nilai: &str, hasil: &str) -> String { pesan_bulat_tak_tepat(nilai, hasil, "f32") }
+
+/// Keluarga `pesan_bulat_tak_tepat_f32` per lebar pecahan (`f32`, `f128`): satu kalimat, nama tipenya parameter.
+pub fn pesan_bulat_tak_tepat(nilai: &str, hasil: &str, tipe: &str) -> String {
+    format!("bilangan bulat `{}` tidak terwakili tepat di `{}` (terdekat `{}`) — tempat bertipe `{}` tidak \
+             membulatkan bilangan bulat diam-diam\n  bantuan: tulis `x as {}` kalau pembulatan memang dimaui",
+            nilai, tipe, hasil, tipe, tipe)
+}
+
+/// Operasi atau tempat yang `f128`-nya belum dipasang (P4.3): ditolak keras, tidak pernah dihitung lewat `float`.
+pub fn pesan_f128_belum(apa: &str) -> String {
+    format!("`{}` belum ada untuk `f128` — menghitungnya lewat `float` 64 bit diam-diam akan memberi digit yang salah\n  \
+             bantuan: tulis `x as float` kalau 53 bit cukup", apa)
 }
 
 /// Literal pecahan ke `f32`, dibulatkan SEKALI dari teks desimalnya (`parse::<f32>` membulatkan tepat ke terdekat).

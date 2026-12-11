@@ -231,6 +231,7 @@ impl Codegen {
                 self.ensure_extern("declare void @jrg_print_f32(float, i32)", "jrg_print_f32");
                 self.emit(format!("call void @jrg_print_f32(float {}, i32 {})", v.text, se));
             }
+            JrgType::F128 => self.cetak_f128(v, &se.to_string()),
             JrgType::F64 => {
                 self.ensure_extern("declare void @jrg_print_f64(double, i32)", "jrg_print_f64");
                 self.emit(format!("call void @jrg_print_f64(double {}, i32 {})", v.text, se));
@@ -283,6 +284,7 @@ impl Codegen {
         if self.lewat_bantu(&v.ty) { return Ok(self.tampil_lewat_bantu(v)); }
         match &v.ty {
             JrgType::Str => Ok(v.clone()),
+            JrgType::F128 => self.teks_f128(v),
             JrgType::Fn(..) => Ok(self.tampilan_fungsi(v)),
             JrgType::Sinkron(k) => Ok(self.intern_string(if *k { "<mutex>" } else { "<atomic>" })),
             JrgType::Alamat => {
@@ -711,6 +713,7 @@ impl Codegen {
             JrgType::Bool | JrgType::Rune => self.do_cast(v, &JrgType::Str, Span { lo: crate::lexer::BytePos(0), hi: crate::lexer::BytePos(0), file_id: 0 }),
             t if t.is_numeric() => self.do_cast(v, &JrgType::Str, Span { lo: crate::lexer::BytePos(0), hi: crate::lexer::BytePos(0), file_id: 0 }),
             JrgType::Str => Ok(v.clone()),
+            JrgType::F128 => self.teks_f128(v),
             JrgType::Fn(..) => Ok(self.tampilan_fungsi(v)),
             JrgType::Array(_, _) | JrgType::Slice(_) | JrgType::Tuple(_) | JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Unit | JrgType::Dict(_)
             | JrgType::Any | JrgType::DictCampur(_) | JrgType::Sinkron(_) | JrgType::Chan(_) | JrgType::Masa(..)

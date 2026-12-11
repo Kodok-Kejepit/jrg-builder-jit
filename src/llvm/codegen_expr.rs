@@ -71,6 +71,23 @@ fn pohon_literal_lebar(e: &Expr) -> bool {
     pohon(e, &mut lebar) && lebar
 }
 
+/// Aturan L untuk ekspresi KONSTAN (keputusan Agus 2026-12-12): pohon literal bulat/pecahan dengan `+ - * /` dan
+/// prefiks `-` yang memuat sedikitnya satu literal pecahan. `Some(true)` = memuat pecahan, `Some(false)` = cuma bulat.
+pub(crate) fn pohon_pecahan_konstan(e: &Expr) -> Option<bool> {
+    match e {
+        Expr::Literal(LitKind::Float(..), _) => Some(true),
+        Expr::Literal(LitKind::Int(..), _) => Some(false),
+        Expr::Unary { op: UnaryOp::Neg, expr, .. } => pohon_pecahan_konstan(expr),
+        Expr::Binary { op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div, lhs, rhs, .. } =>
+            Some(pohon_pecahan_konstan(lhs)? | pohon_pecahan_konstan(rhs)?),
+        _ => None,
+    }
+}
+
+/// Lebar yang memakai aturan L ekspresi konstan di LLVM. `f32` menyusul bersama sisi acuan (P4.4), supaya tiga
+/// mesin berganti arti bersamaan.
+fn lebar_aturan_l(t: &JrgType) -> bool { *t == JrgType::F128 }
+
 /// Eksponen bulat negatif yang DITULIS (`2 ** -1`): hasilnya pecahan, seperti di dua mesin
 /// lain, dan tipenya bisa diputuskan saat kompilasi karena tandanya terlihat di sumber.
 pub(crate) fn eksponen_negatif_tertulis(e: &Expr) -> Option<f64> {
@@ -145,6 +162,14 @@ impl Codegen {
                 let rv = self.codegen_expr(rhs, expected)?;
                 self.gabung_biner_nilai(op, lv, Some(lhs), rv, Some(rhs), true, *span)
             }
+            Expr::Binary { op, lhs, rhs, span, .. }
+                if expected.is_some_and(lebar_aturan_l) && pohon_pecahan_konstan(expr) == Some(true) => {
+                // Dihitung di lebar tempatnya dari teks tiap literal; sub-pohon yang cuma bulat tetap aritmetika bulat.
+                let w = |e: &Expr| if pohon_pecahan_konstan(e) == Some(true) { expected } else { None };
+                let lv = self.codegen_expr(lhs, w(lhs))?;
+                let rv = self.codegen_expr(rhs, w(rhs))?;
+                self.gabung_biner_nilai(op, lv, Some(lhs), rv, Some(rhs), true, *span)
+            }
             Expr::Binary { op, lhs, rhs, span, .. } => self.codegen_binary(op, lhs, rhs, *span),
             Expr::Ternary { cond, then, else_, span } => self.codegen_ternary(cond, then, else_, expected, *span),
             Expr::Pipe { lhs, rhs, span } => self.codegen_pipe(lhs, rhs, expected, *span),
@@ -208,6 +233,9 @@ impl Codegen {
 
     fn codegen_literal(&mut self, lit: &LitKind, expected: Option<&JrgType>, _span: Span) -> Result<Val, String> {
         match lit {
+            // Tempat `f128`: diturunkan selebar `i128` lalu masuk aturan bulat-tepat `f128` (`koersi_f128`).
+            LitKind::Int(v, _) if expected == Some(&JrgType::F128) && *v <= i128::MAX as u128 =>
+                Ok(Val { text: v.to_string(), ty: JrgType::I128 }),
             LitKind::Int(v, _) => {
                 // Literal bulat tetap bulat di tempat bertipe pecahan, seperti di dua mesin lain;
                 // tempat yang menyimpannya menolak (`pesan_ganti_jenis`), aritmetika mempromosikannya.
@@ -226,6 +254,8 @@ impl Codegen {
                     Ok(Val { text: v.to_string(), ty })
                 }
             }
+            LitKind::Float(v, label) if expected == Some(&JrgType::F128) =>
+                Ok(Val { text: super::codegen_f128::literal_f128(*v, label.teks.as_deref()), ty: JrgType::F128 }),
             LitKind::Float(v, label) => {
                 let ty = match expected {
                     Some(t) if t.is_float() => t.clone(),
@@ -310,6 +340,7 @@ impl Codegen {
                     return Ok(h);
                 }
                 if let JrgType::Vektor(n) = v.ty { return Ok(self.negasi_vektor(&v, n)); }
+                if v.ty == JrgType::F128 { return Ok(self.negasi_f128(&v)); }
                 if v.ty.is_float() {
                     let r = self.fresh("neg.");
                     self.emit(format!(
@@ -828,6 +859,12 @@ impl Codegen {
             let r = self.coerce(&rv, &JrgType::Any);
             (l, r)
         } else { (lv, rv) };
+
+        // `f128` lawan bilangan apa pun: aritmetika dan bandingan lewat C (`codegen_f128`), sisi lain dinaikkan.
+        let angka = |t: &JrgType| t.is_numeric() || *t == JrgType::F128;
+        if (lv.ty == JrgType::F128 || rv.ty == JrgType::F128) && angka(&lv.ty) && angka(&rv.ty) {
+            return self.biner_f128(op, &lv, &rv, span);
+        }
 
         // Dua array yang cuma beda PANJANG (atau array lawan slice) tetap terbanding: sebagai slice.
         let sebagai_slice = |t: &JrgType| match t {
@@ -2197,6 +2234,7 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
                 _ => None,
             };
             let sasaran = self.resolve_type_pub(ty).ok();
+            if sasaran == Some(JrgType::F128) { return self.cast_ke_f128(e, span); }
             // Rencana pecahan N6: `x as f32` menyempit; literal pecahan dibulatkan SEKALI dari teksnya (aturan L).
             if sasaran == Some(JrgType::F32) {
                 if let Expr::Literal(lit @ LitKind::Float(..), _) = e {
@@ -2248,6 +2286,9 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
         if v.ty.is_numeric() && *target == JrgType::Str {
             return self.num_to_str(v);
         }
+        if v.ty == JrgType::F128 && *target == JrgType::Str { return self.teks_f128(v); }
+        if v.ty == JrgType::F128 && target.is_float() { return Ok(self.f128_sempit(v, target)); }
+        if *target == JrgType::F128 && v.ty.is_numeric() { return Ok(self.coerce_longgar(v, target)); }
         if v.ty == JrgType::Bool && *target == JrgType::Str {
             return self.bool_to_str(v);
         }
@@ -2323,6 +2364,7 @@ salin:\n  %awal = phi i64 [%k, %tanda], [%k2, %minus]\n  %n = sub i64 20, %awal\
     }
 
     fn num_to_str(&mut self, v: &Val) -> Result<Val, String> {
+        if v.ty == JrgType::F128 { return self.teks_f128(v); }
         let outp = self.alloca_raw("nsp.", "ptr", None);
         let outl = self.alloca_raw("nsl.", "i64", None);
         match &v.ty {

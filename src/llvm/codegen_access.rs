@@ -30,7 +30,6 @@ impl Codegen {
     /// Bulat ke tempat `f32` (keputusan 2026-12-08): `sitofp`, lalu dibalik dan dibandingkan — beda (atau di luar
     /// jangkauan tipenya) gagal keras saat jalan dengan kalimat bersama `pesan_bulat_tak_tepat_f32`.
     fn bulat_ke_f32(&mut self, v: &Val) -> Val {
-        use crate::interpreter::konversi::pesan_bulat_tak_tepat_f32 as pesan;
         // Literal yang pasti tepat tanpa pemeriksaan; selain itu diperiksa SAAT JALAN, juga yang pasti gagal — waktu
         // gagalnya sama dengan acuan (keluaran sebelumnya tetap tercetak), pengoptimal melipat sisanya.
         if let Ok(n) = v.text.parse::<i128>() {
@@ -49,24 +48,7 @@ impl Codegen {
         self.emit(format!("{} = icmp ne {} {}, {}", beda, v.ty.llvm_ty(), balik, v.text));
         self.emit(format!("{} = or i1 {}, {}", gagal, lewat, beda));
         let (vv, ff) = (v.clone(), f.clone());
-        let nol = Span { lo: crate::lexer::BytePos(0), hi: crate::lexer::BytePos(0), file_id: 0 };
-        self.gagal_bila(&gagal, |cg| {
-            let pola = pesan("\u{E003}", "\u{E004}");
-            let (pre, sisa) = pola.split_once('\u{E003}').unwrap_or((&pola, ""));
-            let (tengah, suf) = sisa.split_once('\u{E004}').unwrap_or((sisa, ""));
-            let isi = (|| {
-                let a = cg.do_cast(&vv, &JrgType::Str, nol)?;
-                let t = cg.intern_string(tengah);
-                let b = cg.do_cast(&ff, &JrgType::Str, nol)?;
-                let x = cg.str_concat(&a, &t)?;
-                cg.str_concat(&x, &b)
-            })();
-            match isi {
-                Ok(isi) => cg.panik_sisip(&format!("{}{}{}", pre, super::codegen_konversi::PENANDA, suf),
-                    &super::codegen_konversi::Cetak::Teks(isi)),
-                Err(_) => cg.panik(&pesan("?", "?")),
-            }
-        });
+        self.gagal_bila(&gagal, |cg| cg.panik_bulat_tak_tepat(&vv, &ff, "f32"));
         f
     }
 
@@ -138,6 +120,9 @@ impl Codegen {
 
     pub fn coerce(&mut self, v: &Val, target: &JrgType) -> Val {
         if v.ty == *target { return v.clone(); }
+        if v.ty == JrgType::F128 || *target == JrgType::F128 {
+            if let Some(r) = self.koersi_f128(v, target) { return r; }
+        }
         if *target == JrgType::Unit { return Val::unit(); }
         // Masuk-kotak adalah sebuah KOERSI, bukan operasi yang harus ditulis di tiap
         // situs: sebuah `i64` yang menuju tempat bertipe campur memang berarti …

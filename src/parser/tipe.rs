@@ -130,7 +130,7 @@ impl Parser {
                 };
                 if let Some(p) = prim {
                     self.advance();
-                    if matches!(p, PrimTy::F128) {
+                    if matches!(p, PrimTy::F128) && !crate::interpreter::konversi::f128_diterima() {
                         return Err(ParseError { msg: crate::interpreter::konversi::pesan_f128_belum_ada(),
                                                 span: self.merge_span(lo) });
                     }

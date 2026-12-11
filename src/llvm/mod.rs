@@ -6,6 +6,7 @@ pub mod sema;
 pub mod codegen;
 mod codegen_fungsi;
 mod codegen_simd;
+mod codegen_f128;
 mod codegen_desk;
 mod codegen_gabung;
 mod codegen_stmt;
@@ -873,7 +874,7 @@ fn objek_c_runtime(clang: &Path, bendera: &Option<Vec<String>>, verbose: bool) -
 }
 
 const SUMBER_C_RUNTIME: &str = concat!(include_str!("primitif.c"), "\n", include_str!("lebar_tabel.h"), include_str!("lebar.c"), "\n",
-    include_str!("korutin.c"), "\n", include_str!("jaga_stack.c"), "\n", include_str!("ryu.c"), "\n", include_str!("pecahan.c"));
+    include_str!("korutin.c"), "\n", include_str!("jaga_stack.c"), "\n", include_str!("ryu.c"), "\n", include_str!("pecahan.c"), "\n", include_str!("pecahan128.c"));
 
 /// Sumber penjaga stack, ditulis ke berkas sementara milik pemanggilan ini saja (tes
 /// mengompilasi banyak program sekaligus, jadi namanya memuat pid dan nomor urut).

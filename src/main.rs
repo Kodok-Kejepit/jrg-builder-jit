@@ -343,6 +343,8 @@ fn run_sumber(nama: &str, src: String, dir: PathBuf, cli: &Cli) -> Result<(), Ve
         jrgc::ecetak_t!("[jrgc] lexing: {}", nama);
     }
 
+    if cli.emit_llvm || cli.apk.is_some() || cli.emit_wasm || cli.bebas { interpreter::konversi::izinkan_f128_mesin(); }
+
     // 2. Lexing
     let tokens = pipa::lex_dilaporkan(&sf, &source_map).ok_or_else(Vec::new)?;
 

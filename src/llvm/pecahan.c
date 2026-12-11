@@ -572,3 +572,6 @@ u64 jrg_tampil_f32_bd(float v, char *p) {
     if (be == 0xff) return (u64)khusus(tanda, f != 0, p);
     return (u64)tampil_umum(tanda, be ? f | (1u << 23) : f, be ? be - 150 : -149, 23, -149, p);
 }
+
+/* ABI penunjuk (lihat pecahan128.c): pola bit dibaca dari `*bit`. */
+u64 jrg_tampil_f128_p(const u128 *bit, char *p) { return jrg_tampil_f128(*bit, p); }

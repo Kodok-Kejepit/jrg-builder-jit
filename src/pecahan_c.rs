@@ -8,7 +8,7 @@ extern "C" {
     fn jrgc_urai_f64(s: *const u8, n: u64, h: *mut f64) -> i32;
     fn jrgc_urai_f32(s: *const u8, n: u64, h: *mut f32) -> i32;
     fn jrgc_urai_f128(s: *const u8, n: u64, h: *mut u128) -> i32;
-    fn jrgc_tampil_f128(bit: u128, p: *mut u8) -> u64;
+    fn jrgc_tampil_f128_p(bit: *const u128, p: *mut u8) -> u64;
 }
 
 /// Penyangga terbesar `jrgc_tampil_f128` (subnormal terkecil ditulis posisional: ±5 000 karakter).
@@ -34,7 +34,7 @@ pub fn tampil_f32(v: f32) -> String {
 /// Pola bit `f128` sebagai teks: bulat tepat + `.0`, selain itu digit terpendek yang bolak-balik.
 pub fn tampil_f128(bit: u128) -> String {
     let mut b = vec![0u8; TAMPIL_F128_MAKS];
-    let n = unsafe { jrgc_tampil_f128(bit, b.as_mut_ptr()) };
+    let n = unsafe { jrgc_tampil_f128_p(&bit, b.as_mut_ptr()) };
     teks(&b, n)
 }
 

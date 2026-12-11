@@ -765,6 +765,24 @@ extern "C" {
     fn jrg_tampil_f32(v: f32, p: *mut u8) -> u64;
     fn jrg_desimal_f64(v: f64, nd: i32, p: *mut u8) -> u64;
     fn jrg_urai_f64(s: *const u8, n: u64, h: *mut f64) -> i32;
+    fn jrg_tampil_f128_p(bit: *const u128, p: *mut u8) -> u64;
+}
+
+/// `f128` (pola bit di `*p`, P4.3) sebagai teks — satu pintu C yang sama dengan acuan (`src/pecahan_c.rs`).
+fn format_f128_jrg(p: *const u128) -> String {
+    let mut b = [0u8; 5040];
+    let n = unsafe { jrg_tampil_f128_p(p, b.as_mut_ptr()) };
+    teks_c(&b, n)
+}
+
+#[no_mangle]
+pub extern "C" fn jrg_print_f128(p: *const u128, to_stderr: i32) {
+    write_out(&format_f128_jrg(p), to_stderr);
+}
+
+#[no_mangle]
+pub extern "C" fn jrg_f128_to_str(p: *const u128, out_ptr: *mut *const u8, out_len: *mut i64) {
+    unsafe { emit_string(format_f128_jrg(p), out_ptr, out_len) };
 }
 
 fn teks_c(b: &[u8], n: u64) -> String {
