@@ -463,6 +463,7 @@ pub fn str_center<T, I>(v: T, lebar: int, isi: I = " ") -> string {
 // Argumen angka `math::`: `x as float` menerima `bool` dan teks, acuannya tidak.
 fn _angka<A>(nama: string, x: A) -> float {
     let t = typeof(x)
+    if t == "f128" { lapis::f128_belum(nama) }
     if t != "int" && t != "float" { panik(nama + ": butuh angka, dapat `" + t + "`") }
     return x as float
 }
@@ -477,6 +478,7 @@ pub fn math_degrees<A>(x: A) -> float { return _angka("math::degrees", x) * (180
 pub fn math_radians<A>(x: A) -> float { return _angka("math::radians", x) * (math::PI / 180.0) }
 
 pub fn math_is_finite<A>(x: A) -> bool {
+    if typeof(x) == "f128" { return !math::is_nan(x) && !math::is_inf(x) }
     let v = _angka("math::is_finite", x)
     return v - v == 0.0
 }

@@ -2438,6 +2438,12 @@ salin:\n  %awal = phi i64 [%k, %tanda], [%k2, %minus]\n  %n = sub i64 20, %awal\
                     "call void @jrg_i64_to_str_desimal(i64 {}, i64 {}, ptr {}, ptr {})",
                     i.text, n, outp, outl));
             }
+            JrgType::F128 => {
+                let p = self.alloca_raw("f128.", "fp128", Some(16));
+                self.emit(format!("store fp128 {}, ptr {}, align 16", v.text, p));
+                self.ensure_extern("declare void @jrg_f128_to_str_desimal(ptr, i64, ptr, ptr)", "jrg_f128_to_str_desimal");
+                self.emit(format!("call void @jrg_f128_to_str_desimal(ptr {}, i64 {}, ptr {}, ptr {})", p, n, outp, outl));
+            }
             // Nilai bertag: golongannya dibaca saat jalan, kalimat gagalnya sama dengan acuan.
             JrgType::Any => return self.str_desimal_bertag(v, n, span),
             other => return Err(format!(

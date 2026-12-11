@@ -129,6 +129,9 @@ impl Codegen {
             // Kunci privat sebuah struct ditolak dengan kalimat `v.f` — cuma untuk `lapis.jrg` (`json::get`/`has`).
             "lapis::tolak_privat" if args.len() == 2 && self.unit_lapis == Some(self.unit_kini) =>
                 self.lapis_tolak_privat(args, span),
+            // `math::` lapis atas `f128` yang belum ada: kalimat `pesan_f128_belum` — cuma untuk `lapis.jrg`.
+            "lapis::f128_belum" if args.len() == 1 && self.unit_lapis == Some(self.unit_kini) =>
+                self.lapis_f128_belum(&args[0]),
             // Sumber acak mentah (63 bit, tak negatif) — cuma untuk `lapis.jrg`.
             "lapis::acak" if args.is_empty() && self.unit_lapis == Some(self.unit_kini) => {
                 self.ensure_extern("declare i64 @jrg_acak63()", "jrg_acak63");
@@ -1175,7 +1178,9 @@ impl Codegen {
     fn builtin_abs(&mut self, args: &[Expr], span: Span) -> Result<Val, String> {
         if args.len() != 1 { return Err(format!("[{}:{}] `abs` butuh 1 argumen", span.lo.0, span.hi.0)); }
         // Yang bukan angka dulu dijawab apa adanya: `math::abs(true)` = `true`.
-        let v = self.angka_math(&args[0], "math::abs", span)?;
+        let v = self.codegen_expr(&args[0], None)?;
+        if v.ty == JrgType::F128 { return Ok(self.abs_f128(&v)); }
+        let v = self.angka_cek(v, "math::abs", span)?;
         if v.ty.is_float() {
             Ok(self.emit_float_intrinsic1("fabs", &v))
         } else if v.ty.is_signed_int() {
@@ -1202,6 +1207,7 @@ impl Codegen {
     fn builtin_libm1(&mut self, args: &[Expr], fname: &str, span: Span) -> Result<Val, String> {
         if args.len() != 1 { return Err(format!("[{}:{}] `{}` butuh 1 argumen", span.lo.0, span.hi.0, fname)); }
         let v0 = self.codegen_expr(&args[0], Some(&JrgType::F64))?;
+        if v0.ty == JrgType::F128 { return self.math1_f128(fname, &v0, span); }
         let v = self.coerce_longgar(&v0, &JrgType::F64);
         let intrinsic = match fname {
             "sqrt" => Some("sqrt"),
@@ -1238,8 +1244,11 @@ impl Codegen {
     fn builtin_libm2(&mut self, args: &[Expr], fname: &str, span: Span) -> Result<Val, String> {
         if args.len() != 2 { return Err(format!("[{}:{}] `{}` butuh 2 argumen", span.lo.0, span.hi.0, fname)); }
         let a0 = self.codegen_expr(&args[0], Some(&JrgType::F64))?;
-        let a = self.coerce_longgar(&a0, &JrgType::F64);
         let b0 = self.codegen_expr(&args[1], Some(&JrgType::F64))?;
+        if a0.ty == JrgType::F128 || b0.ty == JrgType::F128 {
+            return Err(super::galat::tandai(span, k_f128(&format!("math::{}", fname))));
+        }
+        let a = self.coerce_longgar(&a0, &JrgType::F64);
         let b = self.coerce_longgar(&b0, &JrgType::F64);
         self.ensure_extern(&format!("declare double @{}(double, double)", fname), fname);
         let r = self.fresh("libm2.");
@@ -1272,6 +1281,7 @@ impl Codegen {
     }
 
     fn angka_cek(&mut self, v: Val, nama: &str, span: Span) -> Result<Val, String> {
+        if v.ty == JrgType::F128 { return Err(super::galat::tandai(span, k_f128(nama))); }
         if !v.ty.is_numeric() && v.ty != JrgType::Never {
             return Err(super::galat::tandai(span, format!(
                 "{}: butuh angka, dapat `{}`", nama, v.ty.nama_typeof())));
@@ -1287,10 +1297,11 @@ impl Codegen {
         if args.len() != 2 { return Err(format!("[{}:{}] `{}` butuh 2 argumen", span.lo.0, span.hi.0, nama)); }
         let bertag = |cg: &mut Self, e: &Expr| -> Result<Val, String> {
             let v = cg.codegen_expr(e, None)?;
-            if v.ty == JrgType::Any { Ok(v) } else { cg.angka_cek(v, nama, span) }
+            if v.ty == JrgType::Any || v.ty == JrgType::F128 { Ok(v) } else { cg.angka_cek(v, nama, span) }
         };
         let a = bertag(self, &args[0])?;
         let b = bertag(self, &args[1])?;
+        if a.ty == JrgType::F128 || b.ty == JrgType::F128 { return self.minmax_f128(&a, &b, want_min, nama, span); }
         // Nilai bertag: pembanding umum yang sama dengan `<`/`>` (`a < b $ a : b`), hasilnya argumen aslinya.
         if a.ty == JrgType::Any || b.ty == JrgType::Any {
             let op = if want_min { BinaryOp::Lt } else { BinaryOp::Gt };
@@ -1407,6 +1418,7 @@ impl Codegen {
     fn builtin_is_nan(&mut self, args: &[Expr], span: Span) -> Result<Val, String> {
         if args.len() != 1 { return Err(format!("[{}:{}] `math::is_nan` butuh 1 argumen", span.lo.0, span.hi.0)); }
         let v0 = self.codegen_expr(&args[0], Some(&JrgType::F64))?;
+        if v0.ty == JrgType::F128 { return Ok(self.kelas_f128(&v0, true)); }
         let v = self.coerce_longgar(&v0, &JrgType::F64);
         let r = self.fresh("isnan.");
         self.emit(format!(
@@ -1421,6 +1433,7 @@ impl Codegen {
     fn builtin_is_inf(&mut self, args: &[Expr], span: Span) -> Result<Val, String> {
         if args.len() != 1 { return Err(format!("[{}:{}] `math::is_inf` butuh 1 argumen", span.lo.0, span.hi.0)); }
         let v0 = self.codegen_expr(&args[0], Some(&JrgType::F64))?;
+        if v0.ty == JrgType::F128 { return Ok(self.kelas_f128(&v0, false)); }
         let v = self.coerce_longgar(&v0, &JrgType::F64);
         self.ensure_extern(
             "declare double @llvm.fabs.f64(double)",
@@ -2313,3 +2326,18 @@ runtime:
   ret void
 }
 ";
+
+/// Kalimat penolakan `math::` atas `f128` yang belum (atau tidak akan) dipasang.
+fn k_f128(nama: &str) -> String { crate::interpreter::konversi::pesan_f128_belum(nama) }
+
+impl Codegen {
+    /// `lapis::f128_belum(nama)`: gagal saat jalan dengan kalimat `pesan_f128_belum` — cuma untuk `lapis.jrg`.
+    fn lapis_f128_belum(&mut self, e: &Expr) -> Result<Val, String> {
+        let nama = self.codegen_expr(e, Some(&JrgType::Str))?;
+        let pesan = k_f128(super::codegen_konversi::PENANDA);
+        self.panik_sisip(&pesan, &super::codegen_konversi::Cetak::Teks(nama));
+        let lanjut = self.fresh_label("sesudah_panik.");
+        self.start_block(lanjut);
+        Ok(Val { text: "undef".into(), ty: JrgType::Never })
+    }
+}

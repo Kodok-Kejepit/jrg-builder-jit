@@ -766,6 +766,7 @@ extern "C" {
     fn jrg_desimal_f64(v: f64, nd: i32, p: *mut u8) -> u64;
     fn jrg_urai_f64(s: *const u8, n: u64, h: *mut f64) -> i32;
     fn jrg_tampil_f128_p(bit: *const u128, p: *mut u8) -> u64;
+    fn jrg_desimal_f128_p(bit: *const u128, nd: i32, p: *mut u8) -> u64;
 }
 
 /// `f128` (pola bit di `*p`, P4.3) sebagai teks — satu pintu C yang sama dengan acuan (`src/pecahan_c.rs`).
@@ -1284,6 +1285,19 @@ pub extern "C" fn jrg_f64_to_str_desimal(
         format_f64_jrg(v)
     };
     unsafe { emit_string(teks, out_ptr, out_len) };
+}
+
+/// `{:.N}` atas `f128` (pola bit di `*p`): C menulis paling banyak 16 500 desimal (nilai tepat punya paling banyak
+/// 16 494), sisanya nol ditempel; tak hingga dan NaN ditulis seperti tampilan biasa.
+#[no_mangle]
+pub extern "C" fn jrg_f128_to_str_desimal(p: *const u128, n: i64, out_ptr: *mut *const u8, out_len: *mut i64) {
+    const N_MAKS: usize = 16500;
+    let n = n.max(0) as usize;
+    let mut b = alloc::vec![0u8; N_MAKS + 4940];
+    let k = unsafe { jrg_desimal_f128_p(p, n.min(N_MAKS) as i32, b.as_mut_ptr()) };
+    let mut t = teks_c(&b, k);
+    if t.contains('.') { for _ in N_MAKS..n { t.push('0'); } }
+    unsafe { emit_string(t, out_ptr, out_len) };
 }
 
 /// `{:.N}` untuk `int`. Nol ditempel, bukan dilewatkan `f64`:

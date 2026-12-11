@@ -35,6 +35,8 @@ done
 # Yang ikut: lisensi dan satu halaman cara mulai. Biner tanpa lisensi di
 # dalamnya memaksa orang mencarinya, dan sebagian tidak akan mencari.
 cp LICENSE "$keluar/$nama/" 2>/dev/null || true
+# Ryu (BSL-1.0) ikut tiap biner lewat runtime C tertanam sejak P4.2.
+cp src/llvm/LISENSI-ryu.txt "$keluar/$nama/"
 cp README.md "$keluar/$nama/" 2>/dev/null || true
 
 cd "$keluar"

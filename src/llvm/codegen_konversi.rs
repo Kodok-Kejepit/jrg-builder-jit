@@ -222,7 +222,7 @@ impl Codegen {
     /// 128 bit dan jangkauan sasaran gagal dengan kalimat konversi pecahan — tampilan `f128`-nya cuma di jalur dingin.
     fn cast_dari_f128(&mut self, v: &Val, s: &Sasaran, hasil: &JrgType) -> Result<Val, String> {
         let (nama, lebar, repr) = match s {
-            Sasaran::Pecahan => return Ok(self.f128_sempit(v, &JrgType::F64)),
+            Sasaran::Pecahan => return Ok(self.f128_sempit(v, &JrgType::pecahan_bawaan())),
             Sasaran::Rune => return Ok(self.gagal_pasti(&k::pesan_tak_bisa_jadi("f128", "rune"), hasil)),
             Sasaran::Bulat { nama, lebar, repr } => (*nama, *lebar, repr.clone()),
         };

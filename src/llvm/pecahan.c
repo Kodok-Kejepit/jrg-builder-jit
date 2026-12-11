@@ -575,3 +575,62 @@ u64 jrg_tampil_f32_bd(float v, char *p) {
 
 /* ABI penunjuk (lihat pecahan128.c): pola bit dibaca dari `*bit`. */
 u64 jrg_tampil_f128_p(const u128 *bit, char *p) { return jrg_tampil_f128(*bit, p); }
+
+/* `{:.N}` atas `f128`: aturan `jrg_desimal_f64` (nilai tepat m·2^e × 10^N, dibagi 2^-e, setengah-genap; nol negatif
+ * bertanda), digit langsung ke penyangga pemanggil. N <= JRG_DESIMAL_F128_N_MAKS (sesudahnya selalu nol: nilai tepat
+ * paling banyak 16 494 desimal); penyangga paling sedikit JRG_DESIMAL_F128_MAKS. */
+#define JRG_DESIMAL_F128_N_MAKS 16500
+#define JRG_DESIMAL_F128_MAKS (JRG_DESIMAL_F128_N_MAKS + 4940)
+#define BN_DESIMAL 1800
+u64 jrg_desimal_f128_p(const u128 *bitp, int nd, char *p) {
+    u128 bit = *bitp;
+    int tanda = (int)(bit >> 127), be = (int)((bit >> 112) & 0x7fff);
+    u128 f = bit & (((u128)1 << 112) - 1);
+    if (be == 0x7fff) return (u64)khusus(tanda, f != 0, p);
+    int n = 0;
+    if (tanda) p[n++] = '-';
+    u128 m = be ? f | ((u128)1 << 112) : f;
+    int e = be ? be - 16495 : -16494;
+    char *dg = p + n;
+    int L;
+    BN(q, BN_DESIMAL);
+    if (!m) { dg[0] = '0'; L = 1; for (int i = 0; i < nd; i++) dg[L++] = '0'; }
+    else if (e >= 0) {
+        bn_u128(&q, m);
+        bn_kiri(&q, e);
+        L = bn_digit(&q, dg);
+        for (int i = 0; i < nd; i++) dg[L++] = '0';
+    } else {
+        bn_u128(&q, m);
+        bn_pangkat10(&q, nd);
+        int k = -e, limb = k / 32, bit32 = k % 32, ls = (k - 1) / 32;
+        u32 sb = (u32)1 << ((k - 1) % 32), di = ls < q.n ? q.d[ls] : 0;
+        int atas = (di & sb) != 0, bawah = (di & (sb - 1)) != 0;
+        for (int i = 0; i < ls && i < q.n && !bawah; i++) bawah = q.d[i] != 0;
+        int rn = 0;
+        for (int i = limb; i < q.n; i++) {
+            u32 lo = q.d[i] >> bit32, hi = (bit32 && i + 1 < q.n) ? q.d[i + 1] << (32 - bit32) : 0;
+            q.d[rn++] = lo | hi;
+        }
+        q.n = rn;
+        while (q.n && !q.d[q.n - 1]) q.n--;
+        if ((atas && bawah) || (atas && !bawah && q.n && (q.d[0] & 1))) {
+            int i = 0;
+            while (i < q.n && ++q.d[i] == 0) i++;
+            if (i == q.n) q.d[q.n++] = 1;
+        }
+        L = bn_digit(&q, dg);
+        if (L < nd + 1) {
+            int g = nd + 1 - L;
+            for (int i = L - 1; i >= 0; i--) dg[i + g] = dg[i];
+            for (int i = 0; i < g; i++) dg[i] = '0';
+            L += g;
+        }
+    }
+    if (nd) {
+        for (int i = L - 1; i >= L - nd; i--) dg[i + 1] = dg[i];
+        dg[L - nd] = '.';
+        L++;
+    }
+    return (u64)(n + L);
+}

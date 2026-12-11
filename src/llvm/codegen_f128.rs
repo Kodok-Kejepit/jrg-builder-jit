@@ -254,4 +254,57 @@ impl Codegen {
             Err(_) => self.panik(&k::pesan_bulat_tak_tepat("?", "?", tipe)),
         }
     }
+
+    fn bit_f128(&mut self, v: &Val) -> String {
+        let i = self.fresh("f128i.");
+        self.emit(format!("{} = bitcast fp128 {} to i128", i, v.text));
+        i
+    }
+
+    /// `math::abs` tepat: bit tanda dinolkan.
+    pub(crate) fn abs_f128(&mut self, v: &Val) -> Val {
+        let (i, r) = (self.bit_f128(v), self.fresh("f128a."));
+        let x = self.fresh("f128a.");
+        self.emit(format!("{} = and i128 {}, {}", x, i, i128::MAX));
+        self.emit(format!("{} = bitcast i128 {} to fp128", r, x));
+        Val { text: r, ty: JrgType::F128 }
+    }
+
+    /// `math::is_nan` (`nan` = benar) dan `math::is_inf` dari pola bit: eksponen penuh, mantisa bukan/nol.
+    pub(crate) fn kelas_f128(&mut self, v: &Val, nan: bool) -> Val {
+        let i = self.bit_f128(v);
+        let (m, h) = (self.fresh("f128k."), self.fresh("f128k."));
+        self.emit(format!("{} = and i128 {}, {}", m, i, i128::MAX));
+        let inf = 0x7fffu128 << 112;
+        self.emit(format!("{} = icmp {} i128 {}, {}", h, if nan { "ugt" } else { "eq" }, m, inf));
+        self.from_i1(&h)
+    }
+
+    /// `math::min`/`max` atas dua `f128`, rumus acuan `a < b $ a : b` (NaN ikut apa adanya). Campur jenis ditolak:
+    /// acuan menjawab argumen ASLINYA, dan `f128` belum punya bentuk bertag.
+    pub(crate) fn minmax_f128(&mut self, a: &Val, b: &Val, min: bool, nama: &str, span: Span) -> Result<Val, String> {
+        if a.ty != b.ty {
+            let apa = format!("{}` atas `{}` dan `{}", nama, a.ty.nama_typeof(), b.ty.nama_typeof());
+            return Err(super::galat::tandai(span, k::pesan_f128_belum(&apa)));
+        }
+        let c = self.banding_f128(a, b);
+        let (p, r) = (self.fresh("f128m."), self.fresh("f128m."));
+        self.emit(format!("{} = icmp eq i32 {}, {}", p, c, if min { -1 } else { 1 }));
+        self.emit(format!("{} = select i1 {}, fp128 {}, fp128 {}", r, p, a.text, b.text));
+        Ok(Val { text: r, ty: JrgType::F128 })
+    }
+
+    /// `math::` satu argumen atas `f128`: yang tepat (sqrt, pembulatan) lewat C; transendental ditolak keras.
+    pub(crate) fn math1_f128(&mut self, fname: &str, v: &Val, span: Span) -> Result<Val, String> {
+        if !matches!(fname, "sqrt" | "floor" | "ceil" | "round" | "trunc") {
+            let jrg = if fname == "log" { "ln" } else { fname };
+            return Err(super::galat::tandai(span, k::pesan_f128_belum(&format!("math::{}", jrg))));
+        }
+        let f = format!("jrg_f128_{}_p", fname);
+        let p = self.tempat_f128(v);
+        let keluar = self.alloca_raw("f128.", "fp128", Some(16));
+        self.ensure_extern(&format!("declare void @{}(ptr, ptr)", f), &f);
+        self.emit(format!("call void @{}(ptr {}, ptr {})", f, keluar, p));
+        Ok(self.muat_f128(&keluar))
+    }
 }

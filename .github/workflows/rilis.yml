@@ -136,6 +136,7 @@ jobs:
           cp target/${{ matrix.target }}/release/jrgc "dist/$nama/"
           cp target/${{ matrix.target }}/release/jrgm "dist/$nama/"
           cp LICENSE README.md pustaka/* "dist/$nama/"
+          cp src/llvm/LISENSI-ryu.txt "dist/$nama/"
           (cd dist && tar czf "$nama.tar.gz" "$nama")
           (cd dist && shasum -a 256 "$nama.tar.gz" > "$nama.tar.gz.sha256")
 
@@ -148,6 +149,7 @@ jobs:
           cp target/${{ matrix.target }}/release/jrgc.exe "dist/$nama/"
           cp target/${{ matrix.target }}/release/jrgm.exe "dist/$nama/"
           cp LICENSE README.md pustaka/* "dist/$nama/"
+          cp src/llvm/LISENSI-ryu.txt "dist/$nama/"
           (cd dist && 7z a "$nama.zip" "$nama" > /dev/null)
           (cd dist && sha256sum "$nama.zip" > "$nama.zip.sha256")
 

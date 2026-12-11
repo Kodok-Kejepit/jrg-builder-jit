@@ -9,6 +9,8 @@ const SUMBER: [&str; 3] = ["src/llvm/ryu.c", "src/llvm/pecahan.c", "src/llvm/pec
 fn nama_ekspor(c: &str) -> Vec<String> {
     let mut v = Vec::new();
     for baris in c.lines() {
+        // Nama hasil penyambungan token tidak terlihat pemindai ini, jadi tidak diganti `jrgc_` (simbol ganda di wasm).
+        assert!(!(baris.contains("##") && baris.contains("jrg_")), "nama `jrg_` dari makro `##`: {baris}");
         if baris.starts_with(char::is_whitespace) || baris.starts_with("static") || baris.starts_with("/*") { continue; }
         if let Some(i) = baris.find(" jrg_") {
             let nama: String = baris[i + 1..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
