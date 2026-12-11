@@ -42,6 +42,10 @@ cranelift-jit      = { version = "=0.137.1", optional = true }
 cranelift-module   = { version = "=0.137.1", optional = true }
 cranelift-native   = { version = "=0.137.1", optional = true }
 
+[build-dependencies]
+# Cuma untuk `build.rs`: C pecahan (`src/llvm/pecahan*.c`, `ryu.c`) yang sama dengan runtime LLVM.
+cc = "1"
+
 [features]
 # Jendela ikut bawaan: minifb memuat X11/Wayland saat JALAN (`dlopen`), jadi build tetap tanpa
 # pustaka sistem; kanvas cuma membuka jendela kalau programnya minta mode `"tab"`.

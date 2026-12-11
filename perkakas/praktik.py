@@ -18,7 +18,7 @@ def masukan():
         for p in sorted((AKAR / dasar).rglob("*")):
             if p.is_file() and "target" not in p.relative_to(AKAR).parts:
                 yield p
-    for f in ("Cargo.toml", "Cargo.lock", "perkakas/bangun_praktik.sh"):
+    for f in ("Cargo.toml", "Cargo.lock", "build.rs", "perkakas/bangun_praktik.sh"):
         yield AKAR / f
 
 
