@@ -406,7 +406,8 @@ fn bangun_abi(ir_path: &Path, kerja: &Path, abi: &Abi, alat: &Alat, opsi: &OpsiA
              "mengompilasi IR program", verbose)?;
     let c = d.join("pengantar.c");
     std::fs::write(&c, concat!(include_str!("primitif.c"), "\n", include_str!("lebar_tabel.h"), include_str!("lebar.c"), "\n", include_str!("korutin.c"), "\n",
-                               include_str!("jaga_stack.c"), "\n", include_str!("android.c")))
+                               include_str!("jaga_stack.c"), "\n", include_str!("android.c"),
+                               "\n", include_str!("ryu.c"), "\n", include_str!("pecahan.c")))
         .map_err(|e| format!("gagal menulis {}: {}", c.display(), e))?;
     let mut objek = vec![obj];
     for (sumber, nama) in [(c, "pengantar.o"), (alat.glue.join("android_native_app_glue.c"), "glue.o")] {

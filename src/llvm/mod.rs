@@ -873,7 +873,7 @@ fn objek_c_runtime(clang: &Path, bendera: &Option<Vec<String>>, verbose: bool) -
 }
 
 const SUMBER_C_RUNTIME: &str = concat!(include_str!("primitif.c"), "\n", include_str!("lebar_tabel.h"), include_str!("lebar.c"), "\n",
-    include_str!("korutin.c"), "\n", include_str!("jaga_stack.c"));
+    include_str!("korutin.c"), "\n", include_str!("jaga_stack.c"), "\n", include_str!("ryu.c"), "\n", include_str!("pecahan.c"));
 
 /// Sumber penjaga stack, ditulis ke berkas sementara milik pemanggilan ini saja (tes
 /// mengompilasi banyak program sekaligus, jadi namanya memuat pid dan nomor urut).
