@@ -14,6 +14,9 @@ pub const TAG_RUNE: i32 = 4;
 /// `f32` (rencana pecahan aturan T): payload BIT `f64` dari nilai tepatnya, jadi pembaca nilai memperlakukannya seperti
 /// `TAG_FLOAT`; cuma tampil, `typeof` dan hasil `f32 op f32` yang membedakan. Dipakai hanya kalau `f32_sungguhan()`.
 pub const TAG_F32: i32 = 13;
+/// `f128` (P4.3, keputusan Agus 2026-12-12): pola bit 128-nya utuh di payload; bertag atau telanjang aturannya sama —
+/// campuran bilangan dengan `f128` dinaikkan ke `f128` (`Codegen::pakai_f128_bertag`). Cuma ada kalau `f128_diterima()`.
+pub const TAG_F128: i32 = 14;
 pub const TAG_STR: i32 = 5;
 pub const TAG_SLICE: i32 = 6;
 pub const TAG_DICT: i32 = 7;
@@ -36,6 +39,7 @@ pub fn tag_untuk(t: &JrgType) -> Option<i32> {
         JrgType::Struct(_) | JrgType::Enum(_) | JrgType::Fn(..) | JrgType::Chan(_) | JrgType::Masa(..) | JrgType::Sinkron(_) | JrgType::Alamat => TAG_BURAM,
         JrgType::Tuple(_) | JrgType::Vektor(_) => TAG_BURAM,
         JrgType::F32 if crate::interpreter::konversi::f32_sungguhan() => TAG_F32,
+        JrgType::F128 => TAG_F128,
         t if t.is_float() => TAG_FLOAT,
         t if t.is_int() => TAG_INT,
         _ => return None,
@@ -115,7 +119,7 @@ pub fn isi_buram(t: &JrgType) -> Option<JrgType> {
     // Juga yang buramnya lebih dalam (`[[Some(1)]]`): dulu terlukis tanpa nomor tipe, jadi `json::` dan
     // kawan-kawan harus lewat jembatan, yang tidak ada di kernel `--bebas`.
     // Isi yang deskriptornya tidak muat 24 bit (lebih dari 6 lapis, AGI-20261120-20) juga dikotak per elemen.
-    let dalam = |e: &JrgType| tag_untuk(e) == Some(TAG_BURAM) || isi_buram(e).is_some()
+    let dalam = |e: &JrgType| matches!(tag_untuk(e), Some(TAG_BURAM | TAG_F128)) || isi_buram(e).is_some()
         || lukis(&luruh(e)).is_some_and(|(_, n)| n > 24);
     match t {
         JrgType::Slice(e) | JrgType::Array(e, _) if dalam(e) => Some(JrgType::Slice(Box::new(JrgType::Any))),
@@ -211,11 +215,12 @@ impl Codegen {
         let l = |cg: &mut Codegen, s: &str| cg.fresh_label(s);
         let (ya, tidak, bool_, bulat, pecah, panjang, usai) = (l(self, "anyb.ya."), l(self, "anyb.tidak."),
             l(self, "anyb.bool."), l(self, "anyb.int."), l(self, "anyb.float."), l(self, "anyb.len."), l(self, "anyb.usai."));
+        let f128 = self.fresh_label("anyb.f128.");
         self.terminate(format!(
             "switch i32 {}, label %{} [ i32 {}, label %{} i32 {}, label %{} i32 {}, label %{} i32 {}, label %{} \
              i32 {}, label %{} i32 {}, label %{} i32 {}, label %{} i32 {}, label %{}{} ]",
             g, ya, TAG_NIL, tidak, TAG_UNIT, tidak, TAG_BOOL, bool_, TAG_INT, bulat, TAG_FLOAT, pecah,
-            TAG_STR, panjang, TAG_SLICE, panjang, TAG_DICT, panjang, kasus_f32(&pecah)));
+            TAG_STR, panjang, TAG_SLICE, panjang, TAG_DICT, panjang, kasus_f32(&pecah) + &kasus_f128(&f128)));
         let simpan = |cg: &mut Codegen, isi: &str, usai: &str| {
             cg.emit(format!("store i1 {}, ptr {}", isi, hasil));
             cg.terminate(format!("br label %{}", usai));
@@ -231,6 +236,15 @@ impl Codegen {
             self.emit(format!("{} = load {}, ptr {}", x, muat, mp));
             let c = self.fresh("anybc.");
             self.emit(format!("{} = {}", c, banding.replace("{}", &x)));
+            simpan(self, &c, &usai);
+        }
+        if crate::interpreter::konversi::f128_diterima() {
+            self.start_block(f128);
+            let x = self.fresh("anybx.");
+            self.emit(format!("{} = load fp128, ptr {}, align 8", x, mp));
+            let b = self.benar_f128(&Val { text: x, ty: JrgType::F128 });
+            let c = self.fresh("anybc.");
+            self.emit(format!("{} = icmp ne i8 {}, 0", c, b.text));
             simpan(self, &c, &usai);
         }
         self.start_block(panjang);
@@ -333,6 +347,10 @@ impl Codegen {
         if tag == TAG_INT && matches!(v.ty, JrgType::U64 | JrgType::I128 | JrgType::U128) {
             return self.kotak_bulat_lebar(v, span);
         }
+        if tag == TAG_F128 {
+            self.emit(format!("store fp128 {}, ptr {}, align 8", v.text, mp));
+            return Ok(self.load_place(&slot, &JrgType::Any));
+        }
         let nilai = match tag {
             TAG_INT => self.coerce_longgar(v, &JrgType::int_bawaan()),
             TAG_FLOAT | TAG_F32 => self.coerce_longgar(v, &JrgType::F64),
@@ -414,6 +432,12 @@ impl Codegen {
         match tujuan {
             JrgType::Nil => Ok(Val { text: "zeroinitializer".into(), ty: JrgType::Nil }),
             JrgType::Unit => Ok(Val::unit()),
+            // Payload cuma sejajar 8; `fp128` tanpa `align` dianggap 16 (`movaps` gagal).
+            JrgType::F128 => {
+                let r = self.fresh("anyv.");
+                self.emit(format!("{} = load fp128, ptr {}, align 8", r, mp));
+                Ok(Val { text: r, ty: JrgType::F128 })
+            }
             _ => {
                 let lebar = match tag_untuk(tujuan) {
                     Some(TAG_INT) => JrgType::int_bawaan(),
@@ -866,6 +890,7 @@ impl Codegen {
         let l_int = self.fresh_label("anyd.int.");
         let l_flt = self.fresh_label("anyd.flt.");
         let l_f32 = self.fresh_label("anyd.f32.");
+        let l_f128 = self.fresh_label("anyd.f128.");
         let l_rune = self.fresh_label("anyd.rune.");
         let l_str = self.fresh_label("anyd.str.");
         let l_tolak = self.fresh_label("anyd.tolak.");
@@ -880,13 +905,15 @@ impl Codegen {
             tag.text, l_tolak,
             TAG_NIL, l_nil, TAG_BOOL, l_bool, TAG_INT, l_int,
             TAG_FLOAT, l_flt, TAG_RUNE, l_rune, TAG_STR, l_str,
-            TAG_UNIT, l_unit, TAG_SLICE, l_agr, TAG_DICT, l_agr, TAG_BURAM, l_bur, kasus_f32(&l_f32)));
+            TAG_UNIT, l_unit, TAG_SLICE, l_agr, TAG_DICT, l_agr, TAG_BURAM, l_bur,
+            kasus_f32(&l_f32) + &kasus_f128(&l_f128)));
 
         let mut daftar = vec![
             (l_nil, JrgType::Nil), (l_bool, JrgType::Bool), (l_int, JrgType::int_bawaan()),
             (l_flt, JrgType::F64), (l_rune, JrgType::Rune), (l_str, JrgType::Str),
         ];
         if crate::interpreter::konversi::f32_sungguhan() { daftar.push((l_f32, JrgType::F32)); }
+        if crate::interpreter::konversi::f128_diterima() { daftar.push((l_f128, JrgType::F128)); }
         for (lbl, ty) in daftar {
             self.start_block(lbl);
             let isi = self.buka_any(v, &ty, span)?;
@@ -1000,6 +1027,7 @@ impl Codegen {
         ];
         let mut golongan = golongan;
         if crate::interpreter::konversi::f32_sungguhan() { golongan.push((TAG_F32, JrgType::F32)); }
+        if crate::interpreter::konversi::f128_diterima() { golongan.push((TAG_F128, JrgType::F128)); }
         let label: Vec<String> = golongan.iter()
             .map(|(t, _)| self.fresh_label(&format!("anyty.{}.", t)))
             .collect();
@@ -1060,6 +1088,19 @@ impl Codegen {
         let l_flt = self.fresh_label("aany.flt.");
         let l_int = self.fresh_label("aany.int.");
         let l_tolak = self.fresh_label("aany.tolak.");
+        use crate::parser::BinaryOp as Op;
+        let hitung = matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem | Op::Pow);
+        if let Some(q) = if hitung { self.pakai_f128_bertag(&l, &r, &lt, &rt) } else { None } {
+            let (ya, lanjut) = (self.fresh_label("aany.f128."), self.fresh_label("aany.bkn128."));
+            self.terminate(format!("br i1 {}, label %{}, label %{}", q, ya, lanjut));
+            self.start_block(ya);
+            if let Some(h) = self.biner_any_f128(op, &l, &r, &lt, &rt, span)? {
+                let kh = self.kotak_any(&h, span)?;
+                self.emit(format!("store %JrgAny {}, ptr {}", kh.text, slot));
+                self.terminate(format!("br label %{}", gab));
+            }
+            self.start_block(lanjut);
+        }
 
         // String menang lebih dulu, di sisi mana pun ia berada: `"n=" + 5`
         // dan `5 + "=n"` dua-duanya penggabungan — diukur di acuannya.
@@ -1325,6 +1366,16 @@ impl Codegen {
         let b_flt = self.fresh_label("uany.flt.");
         let b_int = self.fresh_label("uany.int.");
         let b_tolak = self.fresh_label("uany.tolak.");
+        if let Some(q) = self.pakai_f128_bertag(&l, &r, &lt, &rt) {
+            let (ya, lanjut) = (self.fresh_label("uany.f128."), self.fresh_label("uany.bkn128."));
+            self.terminate(format!("br i1 {}, label %{}, label %{}", q, ya, lanjut));
+            self.start_block(ya);
+            if let Some(h) = self.biner_any_f128(op, &l, &r, &lt, &rt, span)? {
+                self.emit(format!("store i8 {}, ptr {}", h.text, slot));
+                self.terminate(format!("br label %{}", gab));
+            }
+            self.start_block(lanjut);
+        }
 
         let ls = self.fresh("uanyls.");
         self.emit(format!("{} = icmp eq i32 {}, {}", ls, lt.text, TAG_STR));
@@ -1414,6 +1465,11 @@ impl Codegen {
         self.start_block(gab);
         Ok(self.load_place(&slot, &JrgType::Bool))
     }
+}
+
+/// Kasus `switch` untuk `TAG_F128` — kosong selama `f128` mati (IR tetap).
+pub(crate) fn kasus_f128(label: &str) -> String {
+    if crate::interpreter::konversi::f128_diterima() { format!(" i32 {}, label %{}", TAG_F128, label) } else { String::new() }
 }
 
 /// Kasus `switch` tambahan untuk `TAG_F32` ke label yang sama dengan pecahan — kosong selama sakelar mati (IR tetap).

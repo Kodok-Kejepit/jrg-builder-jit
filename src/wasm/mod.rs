@@ -188,7 +188,7 @@ fn ensure_wasm_rt(verbose: bool) -> Result<PathBuf, String> {
         for e in isi.flatten() {
             let p = e.path();
             if p.is_dir() { terbaru(&p, kini); continue; }
-            if p.extension().is_some_and(|x| x == "rs") {
+            if p.extension().is_some_and(|x| x == "rs" || x == "c") {
                 if let Ok(t) = e.metadata().and_then(|m| m.modified()) { if t > *kini { *kini = t; } }
             }
         }
@@ -201,6 +201,7 @@ fn ensure_wasm_rt(verbose: bool) -> Result<PathBuf, String> {
             for d in [akar.join("src"), induk.join("runtime").join("src"), induk.join("jembatan").join("src"), induk.join("src")] {
                 terbaru(&d, &mut kini);
             }
+            if let Ok(b) = std::fs::metadata(induk.join("build.rs")).and_then(|m| m.modified()) { if b > kini { kini = b; } }
             kini > t
         }
     };

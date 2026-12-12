@@ -627,7 +627,8 @@ pub fn ensure_jembatan_untuk(verbose: bool, sasaran: Option<(&str, &Path, &Path)
         for e in isi.flatten() {
             let p = e.path();
             if p.is_dir() { terbaru(&p, kini); continue; }
-            if p.extension().map_or(false, |x| x == "rs") {
+            // `.c` juga: C pecahan masuk crate `jrgc` lewat `build.rs` (P4.2b), jadi basi kalau cuma C-nya berubah.
+            if p.extension().is_some_and(|x| x == "rs" || x == "c") {
                 if let Ok(t) = e.metadata().and_then(|m| m.modified()) { if t > *kini { *kini = t; } }
             }
         }
@@ -638,6 +639,9 @@ pub fn ensure_jembatan_untuk(verbose: bool, sasaran: Option<(&str, &Path, &Path)
             let mut kini = SystemTime::UNIX_EPOCH;
             terbaru(&dir.join("src"), &mut kini);
             terbaru(&dir.parent().unwrap_or(&dir).join("src"), &mut kini);
+            if let Ok(b) = std::fs::metadata(dir.parent().unwrap_or(&dir).join("build.rs")).and_then(|m| m.modified()) {
+                if b > kini { kini = b; }
+            }
             kini > t
         }
     };

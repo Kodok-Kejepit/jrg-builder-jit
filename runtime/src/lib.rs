@@ -3521,6 +3521,9 @@ pub(crate) mod json_llvm {
                 return None;
             }
             0 | 8 => Json::Null,
+            // `f128` (tag 14): digit terpendek `f128` menyusul (butuh angka mentah di `json_inti`); bukan lewat `f64`.
+            14 => gagal("`json::stringify` belum ada untuk `f128` — menghitungnya lewat `float` 64 bit diam-diam akan \
+                memberi digit yang salah\n  bantuan: tulis `x as float` kalau 53 bit cukup".to_string()),
             _ => gagal("nilai ini (struct, tuple, enum, fungsi, atau handle) tidak punya padanan JSON di backend `--emit-llvm`".to_string()),
         })
     }

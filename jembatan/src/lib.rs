@@ -187,6 +187,8 @@ unsafe fn turun(a: &KotakAny, k: &Kait, tumpuk: &mut Vec<Rakit>, simpan: &mut Ve
             simpan.push(o);
             return r;
         }
+        // `f128` (tag 14): VM belum punya pecahan 128 bit (P4.4); lewat `f64` diam-diam memberi digit yang salah.
+        14 => return Err(pola.replace('\u{1}', "f128")),
         // Struct/tuple/enum/fungsi milik program: tidak punya bentuk di sisi `jrgc`.
         _ => return Err(PESAN_MILIK_PROGRAM.to_string()),
     }))

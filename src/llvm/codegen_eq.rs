@@ -156,6 +156,23 @@ impl Codegen {
                 putus(self, lt, gt);
                 Ok(())
             }
+            // `f128`: pembanding C (-1/0/1, 2 = NaN tak terbanding — batal seperti `float`).
+            JrgType::F128 => {
+                let (a, b) = (Val { text: l.to_string(), ty: JrgType::F128 }, Val { text: r.to_string(), ty: JrgType::F128 });
+                let c = self.banding_f128(&a, &b);
+                let nan = self.fresh("bkn.");
+                self.emit(format!("{} = icmp eq i32 {}, 2", nan, c));
+                let (gagal, lanjut) = (self.fresh_label("bk.nan."), self.fresh_label("bk.ok."));
+                self.terminate(format!("br i1 {}, label %{}, label %{}, !prof !0", nan, gagal, lanjut));
+                self.start_block(gagal);
+                self.panik(&crate::interpreter::pesan_banding("f128", "f128"));
+                self.start_block(lanjut);
+                let (lt, gt) = (self.fresh("bkl."), self.fresh("bkg."));
+                self.emit(format!("{} = icmp eq i32 {}, -1", lt, c));
+                self.emit(format!("{} = icmp eq i32 {}, 1", gt, c));
+                putus(self, lt, gt);
+                Ok(())
+            }
             t if t.is_float() => {
                 // NaN tidak terbanding: pembandingannya batal, seperti di dua mesin lain.
                 let nan = self.fresh("bkn.");
@@ -321,6 +338,13 @@ impl Codegen {
         match ty {
             // `() == ()` selalu benar, dan tidak ada bit apa pun untuk dibandingkan.
             JrgType::Unit | JrgType::Nil => Ok(()),
+            // Elemen/field `f128`: `==` telanjang yang sama (NaN tidak sama dengan apa pun).
+            JrgType::F128 => {
+                let (l, r) = (Val { text: lval.into(), ty: JrgType::F128 }, Val { text: rval.into(), ty: JrgType::F128 });
+                let h = self.biner_f128(&crate::parser::BinaryOp::Eq, &l, &r, span)?;
+                self.dan_ke_slot(slot, &h);
+                Ok(())
+            }
             JrgType::Vektor(n) => {
                 let c = self.sama_vektor_i1(n, lval, rval);
                 let b = self.from_i1(&c);
@@ -387,6 +411,17 @@ impl Codegen {
                 let lt = self.tag_any(&Val { text: lval.to_string(), ty: JrgType::Any });
                 let rt = self.tag_any(&Val { text: rval.to_string(), ty: JrgType::Any });
                 let l_gab = self.fresh_label("anyeq.gab.");
+                let (l0, r0) = (Val { text: lval.to_string(), ty: JrgType::Any }, Val { text: rval.to_string(), ty: JrgType::Any });
+                if let Some(q) = self.pakai_f128_bertag(&l0, &r0, &lt, &rt) {
+                    let (ya, lanjut) = (self.fresh_label("anyeq.f128."), self.fresh_label("anyeq.bkn128."));
+                    self.terminate(format!("br i1 {}, label %{}, label %{}", q, ya, lanjut));
+                    self.start_block(ya);
+                    if let Some(h) = self.biner_any_f128(&crate::parser::BinaryOp::Eq, &l0, &r0, &lt, &rt, span)? {
+                        self.dan_ke_slot(slot, &h);
+                        self.terminate(format!("br label %{}", l_gab));
+                    }
+                    self.start_block(lanjut);
+                }
                 // Bulat lawan pecahan: tagnya beda tapi nilainya terbanding, seperti di dua mesin lain.
                 let mut angka = Vec::new();
                 for (nilai, tag) in [(lval, &lt.text), (rval, &rt.text)] {

@@ -2999,3 +2999,53 @@ fn simd_p3a_sama_dengan_acuan_di_llvm() {
     let galat = String::from_utf8_lossy(&o.stderr);
     assert!(!o.status.success() && galat.contains("f32x4"), "JRG_SIMD=0: {}", galat);
 }
+
+/// `f128` di LLVM (P4.3, di balik `JRG_F128=1`; acuan menyusul di P4.4): angka di bawah diturunkan dari libquadmath
+/// (`strtoflt128`/`quadmath_snprintf`, bit demi bit), yang belum dipasang gagal keras, tanpa sakelar ditolak parser.
+#[test]
+fn f128_di_llvm_tepat_dan_menolak_keras() {
+    if !ada_clang() { eprintln!("lewati: clang tidak ada"); return; }
+    let jalan = |src: &str, sakelar: &str| {
+        let dir = dir_uji("f128");
+        let file = dir.join("uji.jrg");
+        std::fs::write(&file, src).expect("tulis sumber");
+        let o = Command::new(jrgc()).arg(&file).arg("--emit-llvm").arg("-o").arg(dir.join("uji.bin"))
+            .env("JRG_F128", sakelar).env("JRG_SOPAN", "1").env("JRG_BAHASA", "id").output().expect("jalankan jrgc");
+        let _ = std::fs::remove_dir_all(&dir);
+        (String::from_utf8_lossy(&o.stdout).to_string(), String::from_utf8_lossy(&o.stderr).to_string(), o.status.success())
+    };
+    let (k, g, ok) = jalan("pub fn main() {\n    let a: f128 = 0.1\n    let b: f128 = 0.2\n    wok(a + b, a * 3, -a)\n\
+        let q: f128 = 1.0 / 3.0\n    wok(q, \"{:.30}\".format(q), typeof(q))\n    var s: f128 = 0.0\n\
+        for i in 0..10 { s += 0.1 }\n    wok(s, s < 1.0, a == 0.1, a as float)\n\
+        let d: f128 = 2.0\n    wok(math::sqrt(d), math::floor(-2.5 as f128), math::round(-0.5 as f128))\n\
+        let z: f128 = 0.0\n    wok(d / z, math::is_nan(z / z), math::min(d, z / z))\n\
+        let n: f128 = 12345678901234567890\n    wok(n, n as i128, [a, d])\n\
+        var c = [\"x\", a, 3, 1.5]\n    wok(c, typeof(c[1]), c[1] + c[2], c[1] * c[3], c[1] == 0.1, c[1] < c[2])\n\
+        let t: []f128 = [d, a, -3.0]\n    wok(arr::sort(t), arr::max(t), [a] < [d], (a, 1) == (a, 1), arr::sort([d, 1, a]))\n}\n", "1");
+    assert!(ok, "f128 gagal:\n{}", g);
+    assert_eq!(k, "0.30000000000000000000000000000000004 0.30000000000000000000000000000000004 -0.1\n\
+        0.3333333333333333333333333333333333 0.333333333333333333333333333333 f128\n\
+        0.9999999999999999999999999999999999 true true 0.1\n\
+        1.414213562373095048801688724209698 -3.0 -1.0\n\
+        inf true NaN\n\
+        12345678901234567890.0 12345678901234567890 [0.1, 2.0]\n\
+        [x, 0.1, 3, 1.5] f128 3.1 0.15000000000000000000000000000000002 true true\n\
+        [-3.0, 0.1, 2.0] 2.0 true true [0.1, 1, 2.0]\n");
+    for (src, kalimat) in [
+        ("let a: f128 = 2.0\n    wok(a % a)", "`%` belum ada untuk `f128`"),
+        ("let a: f128 = 2.0\n    wok(math::sin(a))", "`math::sin` belum ada untuk `f128`"),
+        ("let a: f128 = 2.0\n    var c = [a, \"s\"]\n    wok(c[0] % c[0])", "`%` belum ada untuk `f128`"),
+        ("let a: f128 = 2.0\n    var c = [a, \"s\"]\n    let x: float = c[0]",
+         "nilai bertipe `f128` tidak bisa mengisi tempat yang bertipe `float`"),
+        ("let a: f128 = 2.0\n    var c = [a, \"s\"]\n    wok(arr::sort(c))", "tidak bisa membandingkan `string` dengan `f128`"),
+        ("let z: f128 = 0.0\n    wok(arr::sort([z / z, z]))", "tidak bisa membandingkan `f128` dengan `f128`"),
+        ("let a: f128 = 2.0\n    let b: float = a", "nilai `f128` masuk ke tempat yang bertipe `float`"),
+        ("let n: i128 = 100000000000000000000000000000000001\n    let t: f128 = n",
+         "tidak terwakili tepat di `f128` (terdekat `100000000000000000000000000000000000.0`)"),
+    ] {
+        let (_, g, ok) = jalan(&format!("pub fn main() {{\n    {}\n}}\n", src), "1");
+        assert!(!ok && g.contains(kalimat), "harus gagal menyebut {:?}:\n{}", kalimat, g);
+    }
+    let (_, g, ok) = jalan("pub fn main() {\n    let a: f128 = 0.1\n    wok(a)\n}\n", "0");
+    assert!(!ok && g.contains("tipe `f128` belum ada"), "tanpa sakelar: {}", g);
+}

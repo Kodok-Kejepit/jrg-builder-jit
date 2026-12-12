@@ -366,10 +366,21 @@ JrgAny *jrg_jawa_daftar(const int64_t *isi, int64_t n) {
 
 static const char *const JRG_NAMA_TAG[] = { "nil", "bool", "int", "float", "rune", "string", "array", "dict", "unit" };
 
+// `f128` bertag (tag 14, pola bit di payload): pembanding dan pelebar di `pecahan128.c`, satu satuan terjemahan.
+int jrg_f128_banding(unsigned __int128 a, unsigned __int128 b);
+unsigned __int128 jrg_f128_dari_f64(double d);
+unsigned __int128 jrg_f128_dari_i128(__int128 v);
+static unsigned __int128 jrg_any_f128(const JrgAny *a) {
+    unsigned __int128 r;
+    if ((a->tag & 255) == 14) { memcpy(&r, &a->isi, sizeof r); return r; }
+    return a->tag == 2 ? jrg_f128_dari_i128(a->isi.i) : jrg_f128_dari_f64(a->isi.f);
+}
+
 // Golongan yang saling terbanding: 1 angka, 2 bool, 3 rune, 4 teks; 0 tidak terbanding.
 static int jrg_any_golongan(const JrgAny *a) {
     switch (a->tag) {
         case 2: return 1;
+        case 14: return (jrg_any_f128(a) << 1 >> 1) > ((unsigned __int128)0x7fff << 112) ? 0 : 1;  // NaN tak terbanding
         case 3: case 13: return a->isi.f != a->isi.f ? 0 : 1;  // 13 = `f32`, payload `double` tepatnya
         case 1: return 2;
         case 4: return 3;
@@ -396,6 +407,8 @@ static int jrg_any_banding(const JrgAny *a, const JrgAny *b) {
         case 5: return jrg_peta_banding(a->isi.s.ptr, a->isi.s.len, b->isi.s.ptr, b->isi.s.len);
         default: break;
     }
+    // Campuran dengan `f128` dinaikkan ke `f128` (aturan telanjang); NaN sudah disaring golongan.
+    if (a->tag == 14 || b->tag == 14) { int32_t r = jrg_f128_banding(jrg_any_f128(a), jrg_any_f128(b)); return r == 2 ? 0 : r; }
     if (a->tag == 2 && b->tag == 2) return (a->isi.i > b->isi.i) - (a->isi.i < b->isi.i);
     if (a->tag == 2) { int32_t r = jrg_banding_if(a->isi.i, b->isi.f); return r == 2 ? 0 : r; }
     if (b->tag == 2) { int32_t r = jrg_banding_if(b->isi.i, a->isi.f); return r == 2 ? 0 : -r; }
@@ -410,7 +423,7 @@ static void jrg_any_tak_sebanding(const char *pola, int64_t pl, const JrgAny *ki
     for (int64_t i = 0; i < pl && n < 480; i++) {
         if (pola[i] == 1 || pola[i] == 2) {
             int32_t t = (pola[i] == 1 ? kiri->tag : kanan->tag) & 255;
-            const char *nama = t <= 8 ? JRG_NAMA_TAG[t] : t == 13 ? "f32" : "nilai";
+            const char *nama = t <= 8 ? JRG_NAMA_TAG[t] : t == 13 ? "f32" : t == 14 ? "f128" : "nilai";
             for (; *nama && n < 500; nama++) pesan[n++] = *nama;
         } else {
             pesan[n++] = pola[i];
@@ -752,7 +765,7 @@ void jrg_evak_any(JrgAny *a0, void (*buram)(int32_t, void *)) {
         if (j == JRG_L_ANY) {
             JrgAny *k = p;
             switch (k->tag & 255) {
-                case 0: case 1: case 2: case 3: case 4: case 8: case 13: break;
+                case 0: case 1: case 2: case 3: case 4: case 8: case 13: case 14: break;
                 case 5: k->isi.s.ptr = (const char *)jrg_evak_salin(k->isi.s.ptr, k->isi.s.len); break;
                 case 6: case 7: jrg_lukis_dorong(&kerja, 0, jrg_any_lukis(k), &k->isi, 0); break;
                 case 10: buram(k->tag, &k->isi); break;
@@ -875,7 +888,7 @@ void jrg_any_ubah(const JrgAny *a, int32_t kata, JrgAny *hasil, const char *pola
         if (pola[i] != 1) { pesan[n++] = pola[i]; continue; }
         if (dari != 0) { n = jrg_lukis_nama(dari, pesan, n, 600); continue; }
         int32_t t = a->tag & 255;
-        const char *nama = t <= 8 ? JRG_NAMA_TAG[t] : t == 13 ? "f32" : "nilai";
+        const char *nama = t <= 8 ? JRG_NAMA_TAG[t] : t == 13 ? "f32" : t == 14 ? "f128" : "nilai";
         for (; *nama && n < 600; nama++) pesan[n++] = *nama;
     }
     jrg_panic((const unsigned char *)pesan, n);

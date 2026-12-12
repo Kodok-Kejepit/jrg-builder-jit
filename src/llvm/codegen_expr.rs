@@ -603,7 +603,14 @@ impl Codegen {
         let (c, r) = (self.fresh("litk."), self.fresh("litk."));
         self.emit(format!("{} = icmp eq i32 {}, {}", c, tag.text, super::codegen_any::TAG_F32));
         self.emit(format!("{} = select i1 {}, %JrgAny {}, %JrgAny {}", r, c, k32.text, k64.text));
-        Ok(Val { text: r, ty: JrgType::Any })
+        if !crate::interpreter::konversi::f128_diterima() { return Ok(Val { text: r, ty: JrgType::Any }); }
+        // `f128` lawan: literalnya dibaca 128 bit dari teksnya, seperti telanjang.
+        let c128 = Val { text: super::codegen_f128::literal_f128(f, teks.as_deref()), ty: JrgType::F128 };
+        let k128 = self.kotak_any(&c128, span)?;
+        let (q, r2) = (self.fresh("litk."), self.fresh("litk."));
+        self.emit(format!("{} = icmp eq i32 {}, {}", q, tag.text, super::codegen_any::TAG_F128));
+        self.emit(format!("{} = select i1 {}, %JrgAny {}, %JrgAny {}", r2, q, k128.text, r));
+        Ok(Val { text: r2, ty: JrgType::Any })
     }
 
     pub(crate) fn bandingkan_eq_literal(&mut self, lv: Val, lit: &LitKind, span: Span) -> Result<Val, String> {

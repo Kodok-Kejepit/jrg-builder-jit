@@ -7,6 +7,7 @@ use super::types::JrgType;
 use crate::interpreter::konversi as k;
 use crate::lexer::Span;
 use crate::parser::BinaryOp;
+use super::codegen_any::{TAG_F128, TAG_F32, TAG_FLOAT, TAG_INT};
 
 /// Bit tanda `f128` sebagai konstanta `i128` IR (bertanda).
 const BIT_TANDA: &str = "-170141183460469231731687303715884105728";
@@ -92,7 +93,7 @@ impl Codegen {
     }
 
     /// Urutan dua `f128` dari C: -1, 0, 1, atau 2 kalau ada NaN.
-    fn banding_f128(&mut self, a: &Val, b: &Val) -> String {
+    pub(crate) fn banding_f128(&mut self, a: &Val, b: &Val) -> String {
         let (pa, pb) = (self.tempat_f128(a), self.tempat_f128(b));
         self.ensure_extern("declare i32 @jrg_f128_banding_p(ptr, ptr)", "jrg_f128_banding_p");
         let c = self.fresh("f128c.");
@@ -149,7 +150,7 @@ impl Codegen {
     }
 
     /// Kebenaran seperti pecahan lain: nol (±0) dan NaN salah, selain itu benar.
-    fn benar_f128(&mut self, v: &Val) -> Val {
+    pub(crate) fn benar_f128(&mut self, v: &Val) -> Val {
         let nol = Val { text: konstanta_f128(0), ty: JrgType::F128 };
         let c = self.banding_f128(v, &nol);
         let (a, h) = (self.fresh("f128t."), self.fresh("f128t."));
@@ -181,9 +182,10 @@ impl Codegen {
             Val { text: "undef".to_string(), ty: target.clone() }
         };
         if v.ty == JrgType::Never { return None; }
-        if *target == JrgType::Any || v.ty == JrgType::Any {
-            return Some(tolak(self, k::pesan_f128_belum("nilai bertag")));
-        }
+        // Tempat bertag (`TAG_F128`): masuk dikotak; keluar ke `f128` cuma dari kotak `f128`, diperiksa saat jalan seperti
+        // `float` (`buka_terperiksa`).
+        if *target == JrgType::Any { return None; }
+        if v.ty == JrgType::Any { return self.buka_terperiksa(v, target); }
         if v.ty == JrgType::F128 {
             return Some(match target {
                 // Pintu `float` lain (`math::` dsb.) yang memakai koersi longgar TIDAK menyempitkan diam-diam.
@@ -306,5 +308,61 @@ impl Codegen {
         self.ensure_extern(&format!("declare void @{}(ptr, ptr)", f), &f);
         self.emit(format!("call void @{}(ptr {}, ptr {})", f, keluar, p));
         Ok(self.muat_f128(&keluar))
+    }
+}
+
+impl Codegen {
+    /// `i1`: dua kotak bilangan (bulat, pecahan, `i128` buram, `f128`) dengan paling sedikit satu `f128` — jalurnya
+    /// dinaikkan ke `f128` dengan aturan telanjang (keputusan Agus 2026-12-12). `None` selama `f128` mati (IR tetap).
+    pub(crate) fn pakai_f128_bertag(&mut self, l: &Val, r: &Val, lt: &Val, rt: &Val) -> Option<String> {
+        if !k::f128_diterima() { return None; }
+        let mut bagian = Vec::new();
+        for (v, t) in [(l, lt), (r, rt)] {
+            let n = self.kotak_bilangan(v, t);
+            let (q, b) = (self.fresh("anyq."), self.fresh("anyq."));
+            self.emit(format!("{} = icmp eq i32 {}, {}", q, t.text, TAG_F128));
+            self.emit(format!("{} = or i1 {}, {}", b, n, q));
+            bagian.push((q, b));
+        }
+        let (a, b, h) = (self.fresh("anyq."), self.fresh("anyq."), self.fresh("anyq."));
+        self.emit(format!("{} = and i1 {}, {}", a, bagian[0].1, bagian[1].1));
+        self.emit(format!("{} = or i1 {}, {}", b, bagian[0].0, bagian[1].0));
+        self.emit(format!("{} = and i1 {}, {}", h, a, b));
+        Some(h)
+    }
+
+    /// Isi kotak bilangan sebagai `f128` (prasyarat `pakai_f128_bertag`): pecahan melebar tepat, bulat 64 bit tepat,
+    /// `i128` buram harus tepat (kalimat `pesan_bulat_tak_tepat`).
+    pub(crate) fn any_ke_f128(&mut self, v: &Val, tag: &Val, span: Span) -> Result<Val, String> {
+        let slot = self.alloca_raw("anyf128.", "fp128", Some(16));
+        let l = |cg: &mut Codegen, s: &str| cg.fresh_label(s);
+        let (l14, lflt, lint, llbr, gab) =
+            (l(self, "akf.f128."), l(self, "akf.flt."), l(self, "akf.int."), l(self, "akf.lbr."), l(self, "akf.gab."));
+        self.terminate(format!("switch i32 {}, label %{} [ i32 {}, label %{} i32 {}, label %{} i32 {}, label %{} \
+             i32 {}, label %{} ]", tag.text, llbr, TAG_F128, l14, TAG_FLOAT, lflt, TAG_F32, lflt, TAG_INT, lint));
+        for (blok, ty) in [(l14, JrgType::F128), (lflt, JrgType::pecahan_bawaan()), (lint, JrgType::int_bawaan()), (llbr, JrgType::I128)] {
+            self.start_block(blok);
+            let x = self.buka_any(v, &ty, span)?;
+            let f = if ty == JrgType::I128 { self.bulat_ke_f128_tepat(&x) } else { self.ke_f128(&x).expect("bilangan") };
+            self.emit(format!("store fp128 {}, ptr {}, align 16", f.text, slot));
+            self.terminate(format!("br label %{}", gab));
+        }
+        self.start_block(gab);
+        Ok(self.muat_f128(&slot))
+    }
+
+    /// `op` atas dua kotak yang dinaikkan ke `f128` (`pakai_f128_bertag`): `+ - * /` dan bandingan seperti telanjang,
+    /// `%`/`**` gagal keras saat jalan dengan kalimat yang sama. `None` = blok sudah ditutup oleh kegagalan.
+    pub(crate) fn biner_any_f128(&mut self, op: &BinaryOp, l: &Val, r: &Val, lt: &Val, rt: &Val, span: Span)
+        -> Result<Option<Val>, String>
+    {
+        let (a, b) = (self.any_ke_f128(l, lt, span)?, self.any_ke_f128(r, rt, span)?);
+        match op {
+            BinaryOp::Rem | BinaryOp::Pow => {
+                self.panik(&k::pesan_f128_belum(if *op == BinaryOp::Rem { "%" } else { "**" }));
+                Ok(None)
+            }
+            _ => self.biner_f128(op, &a, &b, span).map(Some),
+        }
     }
 }

@@ -9,6 +9,7 @@ extern "C" {
     fn jrgc_urai_f32(s: *const u8, n: u64, h: *mut f32) -> i32;
     fn jrgc_urai_f128(s: *const u8, n: u64, h: *mut u128) -> i32;
     fn jrgc_tampil_f128_p(bit: *const u128, p: *mut u8) -> u64;
+    fn jrgc_desimal_f128_p(bit: *const u128, nd: i32, p: *mut u8) -> u64;
 }
 
 /// Penyangga terbesar `jrgc_tampil_f128` (subnormal terkecil ditulis posisional: ±5 000 karakter).
@@ -36,6 +37,17 @@ pub fn tampil_f128(bit: u128) -> String {
     let mut b = vec![0u8; TAMPIL_F128_MAKS];
     let n = unsafe { jrgc_tampil_f128_p(&bit, b.as_mut_ptr()) };
     teks(&b, n)
+}
+
+/// `{:.N}` atas pola bit `f128`: nilai tepat dibulatkan setengah-genap ke N desimal (padanan `jrg_f128_to_str_desimal`
+/// runtime LLVM); C menulis paling banyak 16 500 desimal, sisanya nol. Tak hingga dan NaN seperti tampilan biasa.
+pub fn desimal_f128(bit: u128, n: usize) -> String {
+    const N_MAKS: usize = 16500;
+    let mut b = vec![0u8; N_MAKS + 4940];
+    let k = unsafe { jrgc_desimal_f128_p(&bit, n.min(N_MAKS) as i32, b.as_mut_ptr()) };
+    let mut t = teks(&b, k);
+    if t.contains('.') { t.extend(std::iter::repeat_n('0', n.saturating_sub(N_MAKS))); }
+    t
 }
 
 /// Tata bahasa `str::parse::<f64>`; `None` = bukan bilangan.
@@ -75,5 +87,10 @@ mod tests {
         assert_eq!(tampil_f128(0x3ffb999999999999999999999999999a), "0.1");
         assert_eq!(tampil_f128(0xc0004000000000000000000000000000), "-2.5");
         assert_eq!(tampil_f128(0x4000921fb54442d18469898cc51701b8), "3.1415926535897932384626433832795028");
+        // `quadmath_snprintf("%.*Qf")`
+        assert_eq!(desimal_f128(0x3ffb999999999999999999999999999a, 3), "0.100");
+        assert_eq!(desimal_f128(0xc0004000000000000000000000000000, 0), "-2");
+        assert_eq!(desimal_f128(0x3ffd5555555555555555555555555555, 40), "0.3333333333333333333333333333333333172839");
+        assert_eq!(desimal_f128(0x7fff0000000000000000000000000000, 2), "inf");
     }
 }
