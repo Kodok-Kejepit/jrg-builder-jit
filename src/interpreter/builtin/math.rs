@@ -45,12 +45,35 @@ impl Interpreter {
         })
     }
 
+    /// `math::` atas `f128` (P4.4), satu aturan dengan LLVM (`codegen_f128::math1_f128`/`minmax_f128`): yang tepat
+    /// lewat `crate::f128`, sisanya ditolak keras — tidak pernah dihitung di `float` diam-diam.
+    #[cold]
+    #[inline(never)]
+    fn math_f128(kind: &NativeFnKind, args: &[Value]) -> EvalResult {
+        use NativeFnKind::*;
+        let (nama, n, bentuk) = bentuk_math(kind);
+        if args.len() != n { return runtime_err!("{}", pesan_math_argumen(nama, n, bentuk, args.len())); }
+        let gagal = |m: String| Signal::RuntimeError(RuntimeError::new(m));
+        match (kind, args) {
+            (MathAbs | MathSqrt | MathFloor | MathCeil | MathRound | MathTrunc, [Value::F128(a)]) =>
+                crate::f128::math1(nama.trim_start_matches("math::"), *a).map(Value::F128).map_err(gagal),
+            (MathIsNan, [Value::F128(a)]) => Ok(Value::Bool(crate::f128::is_nan(*a))),
+            (MathIsInf, [Value::F128(a)]) => Ok(Value::Bool(crate::f128::is_inf(*a))),
+            (MathMin | MathMax, [Value::F128(a), Value::F128(b)]) =>
+                Ok(Value::F128(crate::f128::min_max(*a, *b, matches!(kind, MathMin)))),
+            (MathMin | MathMax, [a, b]) => runtime_err!("{}", crate::interpreter::konversi::pesan_f128_belum(
+                &format!("{}` atas `{}` dan `{}", nama, a.type_name(), b.type_name()))),
+            _ => runtime_err!("{}", crate::interpreter::konversi::pesan_f128_belum(nama)),
+        }
+    }
+
     /// Satu implementasi `math::` untuk DUA mesin: `--vm` mencapainya lewat
     /// jembatan nilai, jadi jawaban, penolakan, dan kalimatnya tidak bisa …
     pub(crate) fn dispatch_math_lepas(kind: &NativeFnKind, args: &[Value]) -> EvalResult {
         use NativeFnKind::*;
         // Aturan M pecahan (P1.0): argumen `f32` dihitung lewat `float` tepat lalu hasil pecahannya disempitkan —
         // kecuali ada argumen `float` (seperti aturan A). Pintu VM sampai di sini lewat jembatan nilai.
+        if args.iter().any(|a| matches!(a, Value::F128(_))) { return Self::math_f128(kind, args); }
         if args.iter().any(|a| matches!(a, Value::F32(_))) {
             let sempit = !args.iter().any(|a| matches!(a, Value::Float(_)));
             let lebar: Vec<Value> = args.iter().map(crate::interpreter::konversi::f32_ke_float).collect();

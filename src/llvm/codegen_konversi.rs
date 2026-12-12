@@ -672,6 +672,7 @@ impl Codegen {
         // Nama tipenya dirakit di jalur gagal saja: jalur panas cuma satu pembandingan tag.
         let kotak = v.clone();
         let bulat = tujuan.is_int();
+        let tujuan_pecah = tujuan.is_float().then(|| tujuan.nama_typeof());
         let tag_v = t.text.clone();
         self.gagal_bila(&c, |cg| {
             // Titipan `jrgc` (tag 9) menuju bulat cuma mungkin bilangan di luar 64 bit: sebut itu, bukan "`int` ke `int`".
@@ -693,6 +694,13 @@ impl Codegen {
                 });
                 cg.gagal_bila(&titipan, |cg| cg.panik("bilangan bulat ini tidak muat di 64 bit backend `--emit-llvm` \
                     (dua mesin lain menyimpannya di 128 bit)"));
+            }
+            // Kotak `f128` ke tempat pecahan lain: kalimat menyempit bersama tiga mesin.
+            if tujuan_pecah.is_some() && crate::interpreter::konversi::f128_diterima() {
+                let q = cg.fresh("bkt.");
+                cg.emit(format!("{} = icmp eq i32 {}, {}", q, tag_v, super::codegen_any::TAG_F128));
+                let ke = tujuan_pecah.clone().unwrap_or_default();
+                cg.gagal_bila(&q, |cg| cg.panik(&crate::interpreter::konversi::pesan_f128_menyempit(&ke)));
             }
             match cg.typeof_any(&kotak) {
                 Ok(nama) => cg.panik_sisip(&pesan, &Cetak::Teks(nama)),

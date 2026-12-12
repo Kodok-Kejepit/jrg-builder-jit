@@ -433,6 +433,8 @@ impl Codegen {
                     self.emit(format!("{} = load i64, ptr {}", w, mp));
                     self.emit(format!("{} = icmp eq i32 {}, {}", bulat, tag, super::codegen_any::TAG_INT));
                     self.emit(format!("{} = icmp eq i32 {}, {}", pecah, tag, super::codegen_any::TAG_FLOAT));
+                    // `f32` disimpan melebar sebagai `double`: ikut golongan pecahan (melebar tepat), seperti acuan.
+                    let pecah = self.tag_pecahan(&Val { text: tag.clone(), ty: JrgType::I32 }, pecah);
                     self.emit(format!("{} = sitofp i64 {} to double", fi, w));
                     self.emit(format!("{} = bitcast i64 {} to double", ff, w));
                     self.emit(format!("{} = select i1 {}, double {}, double {}", d, bulat, fi, ff));
@@ -499,6 +501,14 @@ impl Codegen {
                 self.dan_ke_slot(slot, &fs8);
                 self.terminate(format!("br label %{}", l_gab));
                 self.start_block(l_biasa);
+                let l_flt = self.fresh_label("anyeq.flt.");
+                if crate::interpreter::konversi::f32_sungguhan() {
+                    // Dua pecahan beda lebar (`f32` lawan `float`): nilainya yang dibandingkan, bukan tagnya.
+                    let (dua, lanjut) = (self.fresh("aqdp."), self.fresh_label("anyeq.bkndp."));
+                    self.emit(format!("{} = and i1 {}, {}", dua, angka[0].1, angka[1].1));
+                    self.terminate(format!("br i1 {}, label %{}, label %{}", dua, l_flt, lanjut));
+                    self.start_block(lanjut);
+                }
                 let sama_tag = self.fresh("anyeqt.");
                 self.emit(format!("{} = icmp eq i32 {}, {}", sama_tag, lt.text, rt.text));
                 let st8 = self.from_i1(&sama_tag);
@@ -513,7 +523,6 @@ impl Codegen {
                 let l_bur = self.fresh_label("anyeq.bur.");
                 let l_str = self.fresh_label("anyeq.str.");
                 let l_num = self.fresh_label("anyeq.num.");
-                let l_flt = self.fresh_label("anyeq.flt.");
                 let l_tolak = self.fresh_label("anyeq.tolak.");
                 let l_tit = self.fresh_label("anyeq.tit.");
                 self.terminate(format!(

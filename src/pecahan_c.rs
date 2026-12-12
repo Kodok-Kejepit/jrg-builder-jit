@@ -9,7 +9,6 @@ extern "C" {
     fn jrgc_urai_f32(s: *const u8, n: u64, h: *mut f32) -> i32;
     fn jrgc_urai_f128(s: *const u8, n: u64, h: *mut u128) -> i32;
     fn jrgc_tampil_f128_p(bit: *const u128, p: *mut u8) -> u64;
-    fn jrgc_desimal_f128_p(bit: *const u128, nd: i32, p: *mut u8) -> u64;
 }
 
 /// Penyangga terbesar `jrgc_tampil_f128` (subnormal terkecil ditulis posisional: ±5 000 karakter).
@@ -39,17 +38,6 @@ pub fn tampil_f128(bit: u128) -> String {
     teks(&b, n)
 }
 
-/// `{:.N}` atas pola bit `f128`: nilai tepat dibulatkan setengah-genap ke N desimal (padanan `jrg_f128_to_str_desimal`
-/// runtime LLVM); C menulis paling banyak 16 500 desimal, sisanya nol. Tak hingga dan NaN seperti tampilan biasa.
-pub fn desimal_f128(bit: u128, n: usize) -> String {
-    const N_MAKS: usize = 16500;
-    let mut b = vec![0u8; N_MAKS + 4940];
-    let k = unsafe { jrgc_desimal_f128_p(&bit, n.min(N_MAKS) as i32, b.as_mut_ptr()) };
-    let mut t = teks(&b, k);
-    if t.contains('.') { t.extend(std::iter::repeat_n('0', n.saturating_sub(N_MAKS))); }
-    t
-}
-
 /// Tata bahasa `str::parse::<f64>`; `None` = bukan bilangan.
 pub fn urai_f64(t: &str) -> Option<f64> {
     let mut h = 0f64;
@@ -65,6 +53,83 @@ pub fn urai_f32(t: &str) -> Option<f32> {
 pub fn urai_f128(t: &str) -> Option<u128> {
     let mut h = 0u128;
     (unsafe { jrgc_urai_f128(t.as_ptr(), t.len() as u64, &mut h) } == 0).then_some(h)
+}
+
+extern "C" {
+    fn jrgc_f128_add_p(r: *mut u128, a: *const u128, b: *const u128);
+    fn jrgc_f128_sub_p(r: *mut u128, a: *const u128, b: *const u128);
+    fn jrgc_f128_mul_p(r: *mut u128, a: *const u128, b: *const u128);
+    fn jrgc_f128_div_p(r: *mut u128, a: *const u128, b: *const u128);
+    fn jrgc_f128_sqrt_p(r: *mut u128, a: *const u128);
+    fn jrgc_f128_trunc_p(r: *mut u128, a: *const u128);
+    fn jrgc_f128_floor_p(r: *mut u128, a: *const u128);
+    fn jrgc_f128_ceil_p(r: *mut u128, a: *const u128);
+    fn jrgc_f128_round_p(r: *mut u128, a: *const u128);
+    fn jrgc_f128_banding_p(a: *const u128, b: *const u128) -> i32;
+    fn jrgc_f128_dari_f64_p(r: *mut u128, d: f64);
+    fn jrgc_f128_dari_f32_p(r: *mut u128, f: f32);
+    fn jrgc_f128_dari_i128_p(r: *mut u128, v: *const i128);
+    fn jrgc_f128_ke_f64_p(a: *const u128) -> f64;
+    fn jrgc_f128_ke_f32_p(a: *const u128) -> f32;
+    fn jrgc_f128_ke_i128_p(r: *mut i128, a: *const u128) -> i32;
+    fn jrgc_desimal_f128_p(bit: *const u128, nd: i32, p: *mut u8) -> u64;
+}
+
+/// Operasi biner `f128` atas pola bit lewat C (ABI penunjuk, sama dengan LLVM): `+ - * /`.
+pub fn f128_biner(op: char, a: u128, b: u128) -> u128 {
+    let mut r = 0u128;
+    unsafe {
+        match op {
+            '+' => jrgc_f128_add_p(&mut r, &a, &b),
+            '-' => jrgc_f128_sub_p(&mut r, &a, &b),
+            '*' => jrgc_f128_mul_p(&mut r, &a, &b),
+            _ => jrgc_f128_div_p(&mut r, &a, &b),
+        }
+    }
+    r
+}
+
+/// `math::` tepat satu argumen atas `f128` (`sqrt floor ceil round trunc`); `None` untuk nama lain.
+pub fn f128_math1(nama: &str, a: u128) -> Option<u128> {
+    let mut r = 0u128;
+    unsafe {
+        match nama {
+            "sqrt" => jrgc_f128_sqrt_p(&mut r, &a),
+            "floor" => jrgc_f128_floor_p(&mut r, &a),
+            "ceil" => jrgc_f128_ceil_p(&mut r, &a),
+            "round" => jrgc_f128_round_p(&mut r, &a),
+            "trunc" => jrgc_f128_trunc_p(&mut r, &a),
+            _ => return None,
+        }
+    }
+    Some(r)
+}
+
+/// Urutan dua `f128`: -1, 0, 1, atau 2 kalau ada NaN.
+pub fn f128_banding(a: u128, b: u128) -> i32 { unsafe { jrgc_f128_banding_p(&a, &b) } }
+
+pub fn f128_dari_f64(d: f64) -> u128 { let mut r = 0; unsafe { jrgc_f128_dari_f64_p(&mut r, d) }; r }
+pub fn f128_dari_f32(f: f32) -> u128 { let mut r = 0; unsafe { jrgc_f128_dari_f32_p(&mut r, f) }; r }
+/// Bulat ke `f128`, dibulatkan ke terdekat-genap di atas 113 bit.
+pub fn f128_dari_i128(v: i128) -> u128 { let mut r = 0; unsafe { jrgc_f128_dari_i128_p(&mut r, &v) }; r }
+pub fn f128_ke_f64(a: u128) -> f64 { unsafe { jrgc_f128_ke_f64_p(&a) } }
+pub fn f128_ke_f32(a: u128) -> f32 { unsafe { jrgc_f128_ke_f32_p(&a) } }
+/// Dipotong ke arah nol; status 0 sah, 1 NaN, 2 tak hingga, 3 di luar 128 bit.
+pub fn f128_ke_i128(a: u128) -> (i128, i32) {
+    let mut r = 0i128;
+    let s = unsafe { jrgc_f128_ke_i128_p(&mut r, &a) };
+    (r, s)
+}
+
+/// `{:.N}` atas `f128`: nilai tepat dibulatkan setengah-genap (`jrg_desimal_f128_p`, N paling banyak 16 500).
+/// Sesudah 16 500 desimal nilai tepatnya selalu nol, jadi sisanya ditempel (aturan runtime LLVM yang sama).
+pub fn desimal_f128(bit: u128, n: usize) -> String {
+    const N_MAKS: usize = 16_500;
+    let mut b = vec![0u8; N_MAKS + 4940];
+    let k = unsafe { jrgc_desimal_f128_p(&bit, n.min(N_MAKS) as i32, b.as_mut_ptr()) };
+    let mut t = teks(&b, k);
+    if t.contains('.') { for _ in N_MAKS..n { t.push('0'); } }
+    t
 }
 
 #[cfg(test)]

@@ -10600,3 +10600,53 @@ fn bulat_lawan_pecahan_dibandingkan_tepat() {
         assert!(h.sukses && h.keluaran == BANDING_BULAT_PECAHAN_HARAP, "vm={}:\n{}", vm, h.keluaran);
     }
 }
+
+/// `f128` di dua mesin acuan (P4.4): program yang sama dengan `f128_di_llvm_tepat_dan_menolak_keras` menjawab
+/// byte-identik dengan LLVM, dan penolakannya berkalimat sama. Larik campur (`["x", a]`) SAH di acuan — yang
+/// menolaknya cuma LLVM, selama `f128` bertag belum dipasang di sana.
+#[test]
+fn f128_di_acuan_sama_dengan_llvm() {
+    let jalan = |src: &str, sakelar: &str, mesin: &[&str]| {
+        let dir = std::env::temp_dir().join(format!("jrg_f128_{}_{}", std::process::id(), mesin.len()));
+        std::fs::create_dir_all(&dir).expect("buat direktori");
+        let file = dir.join("uji.jrg");
+        std::fs::write(&file, src).expect("tulis sumber");
+        let o = Command::new(jrgc()).arg(&file).args(mesin)
+            .env("JRG_F128", sakelar).env("JRG_SOPAN", "1").env("JRG_BAHASA", "id").output().expect("jalankan jrgc");
+        let _ = std::fs::remove_dir_all(&dir);
+        (String::from_utf8_lossy(&o.stdout).to_string(), String::from_utf8_lossy(&o.stderr).to_string(), o.status.success())
+    };
+    for mesin in [&[][..], &["--vm"][..]] {
+        let (k, g, ok) = jalan("pub fn main() {\n    let a: f128 = 0.1\n    let b: f128 = 0.2\n    wok(a + b, a * 3, -a)\n\
+            let q: f128 = 1.0 / 3.0\n    wok(q, \"{:.30}\".format(q), typeof(q))\n    var s: f128 = 0.0\n\
+            for i in 0..10 { s += 0.1 }\n    wok(s, s < 1.0, a == 0.1, a as float)\n\
+            let d: f128 = 2.0\n    wok(math::sqrt(d), math::floor(-2.5 as f128), math::round(-0.5 as f128))\n\
+            let z: f128 = 0.0\n    wok(d / z, math::is_nan(z / z), math::min(d, z / z))\n\
+            let n: f128 = 12345678901234567890\n    wok(n, n as i128, [a, d])\n\
+            wok([\"x\", a], json::stringify([a, d]), a as f32, (1.0 + 2 / 3) as f128, d > 1, -z)\n}\n", "1", mesin);
+        assert!(ok, "f128 gagal di {:?}:\n{}", mesin, g);
+        assert_eq!(k, "0.30000000000000000000000000000000004 0.30000000000000000000000000000000004 -0.1\n\
+            0.3333333333333333333333333333333333 0.333333333333333333333333333333 f128\n\
+            0.9999999999999999999999999999999999 true true 0.1\n\
+            1.414213562373095048801688724209698 -3.0 -1.0\n\
+            inf true NaN\n\
+            12345678901234567890.0 12345678901234567890 [0.1, 2.0]\n\
+            [x, 0.1] [0.1,2.0] 0.1 1.0 true -0.0\n", "mesin {:?}", mesin);
+        for (src, kalimat) in [
+            ("let a: f128 = 2.0\n    wok(a % a)", "`%` belum ada untuk `f128`"),
+            ("let a: f128 = 2.0\n    wok(math::sin(a))", "`math::sin` belum ada untuk `f128`"),
+            ("let a: f128 = 2.0\n    let b: float = a", "nilai `f128` masuk ke tempat yang bertipe `float`"),
+            ("let a: f128 = 2.0\n    let b: f32 = a", "nilai `f128` masuk ke tempat yang bertipe `f32`"),
+            ("let n: i128 = 100000000000000000000000000000000001\n    let t: f128 = n",
+             "tidak terwakili tepat di `f128` (terdekat `100000000000000000000000000000000000.0`)"),
+            ("let z: f128 = 0.0\n    wok((z / z) as int)", "NaN"),
+            ("wok(\"0.1\" as f128)", "`teks `as f128`` belum ada untuk `f128`"),
+            ("let z: f128 = 0.0\n    wok(json::stringify(1.0 as f128 / z))", "tidak punya padanan di JSON"),
+        ] {
+            let (k, g, ok) = jalan(&format!("pub fn main() {{\n    {}\n}}\n", src), "1", mesin);
+            assert!(!ok && g.contains(kalimat), "{:?} harus gagal menyebut {:?}:\n{}{}", mesin, kalimat, k, g);
+        }
+        let (_, g, ok) = jalan("pub fn main() {\n    let a: f128 = 0.1\n    wok(a)\n}\n", "0", mesin);
+        assert!(!ok && g.contains("tipe `f128` belum ada"), "tanpa sakelar {:?}: {}", mesin, g);
+    }
+}

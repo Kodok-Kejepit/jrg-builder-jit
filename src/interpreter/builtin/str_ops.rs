@@ -385,6 +385,9 @@ impl Interpreter {
                 // yang biasa supaya satu nilai tidak punya dua nama.
                 format!("{}", v)
             }),
+            // `f128` lewat C yang sama dengan LLVM: nilai tepat dibulatkan setengah-genap; inf/NaN seperti tampilan biasa.
+            Value::F128(a) => Ok(if crate::f128::is_nan(*a) || crate::f128::is_inf(*a) { format!("{}", v) }
+                                 else { crate::f128::desimal(*a, n) }),
             Value::Int(i) => Ok(if n == 0 {
                 format!("{}", i)
             } else {

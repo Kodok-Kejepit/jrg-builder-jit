@@ -46,6 +46,7 @@ impl Interpreter {
                         crate::interpreter::pesan_neg_min()))),
                 Value::Float(f) => Ok(Value::Float(-f)),
                 Value::F32(f) => Ok(Value::F32(-f)),
+                Value::F128(f) => Ok(Value::F128(crate::f128::neg(f))),
                 Value::Vektor(x) => crate::simd::negasi(&x).map(|h| Value::Vektor(std::sync::Arc::new(h)))
                     .map_err(|m| Signal::RuntimeError(RuntimeError::new(m))),
                 _ => runtime_err!("{}", crate::interpreter::pesan_op_unary("-", &v.type_name())),
@@ -150,6 +151,21 @@ impl Interpreter {
         }
     }
 
+    /// Operator dengan sedikitnya satu sisi `f128` (P4.4): sisi lain bilangan apa pun dinaikkan (`crate::f128`), lengan
+    /// cadangan — jalur `int`/`float` tidak membayar apa pun.
+    pub(crate) fn f128_biner(&self, op: BinaryOp, a: Value, b: Value) -> EvalResult {
+        if let Some((x, y)) = crate::interpreter::konversi::pasangan_f128(&a, &b) {
+            match crate::f128::biner(&op, x, y) {
+                Some(Ok(crate::f128::Hasil::F128(r))) => return Ok(Value::F128(r)),
+                Some(Ok(crate::f128::Hasil::Bool(r))) => return Ok(Value::Bool(r)),
+                Some(Err(m)) => return runtime_err!("{}", m),
+                None => {}
+            }
+        }
+        runtime_err!("{}", crate::interpreter::pesan_op_biner(crate::interpreter::operator::simbol_biner(&op),
+            &a.type_name(), &b.type_name()))
+    }
+
     /// Pesan seragam untuk integer yang kelewat besar — kalimatnya milik bersama.
     pub(crate) fn overflow_err(op: &str, x: i128, y: i128) -> Signal {
         Signal::RuntimeError(RuntimeError::new(crate::interpreter::pesan_luber(op, x, y)))
@@ -174,6 +190,7 @@ impl Interpreter {
             // `.concat()` yang sudah ada, cuma lewat operator.
             (Value::Array(mut x), Value::Array(y)) => { x.extend(y); Ok(Value::Array(x)) }
             (l, r) if matches!(l, Value::Vektor(_)) || matches!(r, Value::Vektor(_)) => self.simd_biner(BinaryOp::Add, l, r),
+            (l, r) if matches!(l, Value::F128(_)) || matches!(r, Value::F128(_)) => self.f128_biner(BinaryOp::Add, l, r),
             (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Add, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "+", &l.type_name(), &r.type_name())),
@@ -187,6 +204,7 @@ impl Interpreter {
             (Value::Int(x),   Value::Float(y)) => Ok(Value::Float(x as f64 - y)),
             (Value::Float(x), Value::Int(y))   => Ok(Value::Float(x - y as f64)),
             (l, r) if matches!(l, Value::Vektor(_)) || matches!(r, Value::Vektor(_)) => self.simd_biner(BinaryOp::Sub, l, r),
+            (l, r) if matches!(l, Value::F128(_)) || matches!(r, Value::F128(_)) => self.f128_biner(BinaryOp::Sub, l, r),
             (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Sub, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "-", &l.type_name(), &r.type_name())),
@@ -205,6 +223,7 @@ impl Interpreter {
             (Value::Str(s),   Value::Int(n))   => Self::v_repeat_str(&s, n),
             (Value::Int(n),   Value::Str(s))   => Self::v_repeat_str(&s, n),
             (l, r) if matches!(l, Value::Vektor(_)) || matches!(r, Value::Vektor(_)) => self.simd_biner(BinaryOp::Mul, l, r),
+            (l, r) if matches!(l, Value::F128(_)) || matches!(r, Value::F128(_)) => self.f128_biner(BinaryOp::Mul, l, r),
             (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Mul, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "*", &l.type_name(), &r.type_name())),
@@ -232,6 +251,7 @@ impl Interpreter {
             (Value::Int(x),   Value::Float(y)) => Ok(Value::Float(x as f64 / y)),
             (Value::Float(x), Value::Int(y))   => Ok(Value::Float(x / y as f64)),
             (l, r) if matches!(l, Value::Vektor(_)) || matches!(r, Value::Vektor(_)) => self.simd_biner(BinaryOp::Div, l, r),
+            (l, r) if matches!(l, Value::F128(_)) || matches!(r, Value::F128(_)) => self.f128_biner(BinaryOp::Div, l, r),
             (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Div, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "/", &l.type_name(), &r.type_name())),
@@ -252,6 +272,7 @@ impl Interpreter {
             (Value::Int(x),   Value::Float(y)) => Ok(Value::Float(x as f64 % y)),
             (Value::Float(x), Value::Int(y))   => Ok(Value::Float(x % y as f64)),
             (l, r) if matches!(l, Value::Vektor(_)) || matches!(r, Value::Vektor(_)) => self.simd_biner(BinaryOp::Rem, l, r),
+            (l, r) if matches!(l, Value::F128(_)) || matches!(r, Value::F128(_)) => self.f128_biner(BinaryOp::Rem, l, r),
             (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Rem, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "%", &l.type_name(), &r.type_name())),
@@ -267,6 +288,7 @@ impl Interpreter {
             (Value::Float(x), Value::Float(y)) => Ok(Value::Float(x.powf(y))),
             (Value::Int(x),   Value::Float(y)) => Ok(Value::Float((x as f64).powf(y))),
             (Value::Float(x), Value::Int(y))   => Ok(Value::Float(Self::pangkat_bulat(x, y))),
+            (l, r) if matches!(l, Value::F128(_)) || matches!(r, Value::F128(_)) => self.f128_biner(BinaryOp::Pow, l, r),
             (l, r) if matches!(l, Value::F32(_)) || matches!(r, Value::F32(_)) => self.f32_aritmetika(BinaryOp::Pow, l, r),
             (l, r) => runtime_err!("{}", crate::interpreter::pesan_op_biner(
                 "**", &l.type_name(), &r.type_name())),
@@ -392,6 +414,8 @@ impl Interpreter {
                 }
                 Some(x.len().cmp(&y.len()))
             }
+            (Value::F128(_), _) | (_, Value::F128(_)) => crate::interpreter::konversi::pasangan_f128(a, b)
+                .and_then(|(x, y)| crate::f128::urutan(x, y)),
             // `f32` lewat nilai tepatnya (P1.0 M) — lengan cadangan, jalur lain tidak membayar.
             (Value::F32(_), _) | (_, Value::F32(_)) => {
                 use crate::interpreter::konversi::f32_ke_float as ke;
@@ -627,6 +651,10 @@ impl Interpreter {
                     },
                     _ => Some((va == "Some").cmp(&(vb == "Some"))),
                 },
+            (Value::F128(_), _) | (_, Value::F128(_)) if crate::interpreter::konversi::pasangan_f128(&a, &b).is_some() => {
+                let (x, y) = crate::interpreter::konversi::pasangan_f128(&a, &b).expect("diperiksa");
+                crate::f128::urutan(x, y)
+            }
             (Value::F32(_), _) | (_, Value::F32(_)) => {
                 use crate::interpreter::konversi::f32_ke_float as ke;
                 return Self::banding_lepas(ke(&a), ke(&b), ord, or_eq);
@@ -742,6 +770,8 @@ impl Interpreter {
             (Value::Nd(a),      Value::Nd(b))      => a == b,
             (Value::Vektor(a),  Value::Vektor(b))  => a.sama(b),
 
+            (Value::F128(_), _) | (_, Value::F128(_)) => crate::interpreter::konversi::pasangan_f128(a, b)
+                .is_some_and(|(x, y)| crate::f128::sama(x, y)),
             // `f32` lewat nilai tepatnya — lengan cadangan, jalur lain tidak membayar.
             (Value::F32(_), _) | (_, Value::F32(_)) => {
                 use crate::interpreter::konversi::f32_ke_float as ke;

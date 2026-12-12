@@ -1506,6 +1506,14 @@ impl Compiler {
                 return Ok(());
             }
         }
+        // Aturan L ekspresi konstan, sama dengan `sempitkan_ekspr` interpreter.
+        if k::anotasi_f128(t) {
+            if let Some(f) = crate::f128::nilai_konstan(e) {
+                let ci = self.chunk.add_constant(VmValue::F128(f));
+                self.chunk.emit_arg(OpCode::Const, ci);
+                return Ok(());
+            }
+        }
         if let (Expr::Array { elems, .. }, Some(el)) = (e, k::elemen_anotasi(t)) {
             for (i, x) in elems.iter().enumerate() { self.dgn_temp(i, |c| c.kompil_bentuk(x, el, pemanggil, sp))?; }
             self.chunk.emit_arg(OpCode::BuildArray, elems.len() as u32);
@@ -1736,6 +1744,7 @@ pub(crate) fn sasaran_cast(ty: &TypeExpr) -> Option<SasaranCast> {
             }
             Some(SasaranCast::Builtin(match p {
                 PrimTy::F32 if k::f32_sungguhan() => "__jadi_f32",
+                PrimTy::F128 if k::f128_diterima() => "__jadi_f128",
                 PrimTy::F32 | PrimTy::F64 | PrimTy::F128 => "float",
                 PrimTy::Bool => "bool",
                 PrimTy::Str | PrimTy::String_ => "str",

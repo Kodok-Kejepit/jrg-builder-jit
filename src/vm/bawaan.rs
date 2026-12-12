@@ -327,6 +327,7 @@ impl Vm {
                 Some(Int(n))   => Ok(Float(*n as f64)),
                 Some(Float(f)) => Ok(Float(*f)),
                 Some(F32(f))   => Ok(Float(*f as f64)),
+                Some(F128(x))  => Ok(Float(crate::f128::ke_f64(*x))),
                 Some(Bool(b))  => Ok(Float(*b as u8 as f64)),
                 Some(Str(s))   => Ok(Float(k::teks_ke_float(s)?)),
                 Some(Nil)      => Err(k::pesan_nil_jadi("float")),
@@ -339,6 +340,7 @@ impl Vm {
             use crate::interpreter::konversi as k;
             match a.get(0) {
                 Some(F32(f))   => Ok(F32(*f)),
+                Some(F128(x))  => Ok(F32(crate::f128::ke_f32(*x))),
                 Some(Float(f)) => Ok(F32(*f as f32)),
                 Some(Int(n))   => Ok(F32(k::bulat_ke_f32(*n))),
                 Some(Bool(b))  => Ok(F32(*b as u8 as f32)),
@@ -346,6 +348,22 @@ impl Vm {
                 Some(Nil)      => Err(k::pesan_nil_jadi("f32")),
                 Some(lain)     => Err(k::pesan_tak_bisa_jadi(&lain.type_name_penuh(), "f32")),
                 None           => Err(crate::interpreter::pesan_butuh_nilai("f32()")),
+            }
+        });
+        // `x as f128` (P4.4) — padanan `Interpreter::cast_f128`, kalimat yang sama.
+        self.def("__jadi_f128", |a| {
+            use crate::interpreter::konversi as k;
+            use crate::f128::{naik, Angka};
+            match a.get(0) {
+                Some(F128(x))  => Ok(F128(*x)),
+                Some(Float(f)) => Ok(F128(naik(Angka::Pecahan(*f)))),
+                Some(F32(f))   => Ok(F128(naik(Angka::F32(*f)))),
+                Some(Int(n))   => Ok(F128(naik(Angka::Bulat(*n)))),
+                Some(Bool(b))  => Ok(F128(naik(Angka::Bulat(*b as i128)))),
+                Some(Str(_))   => Err(k::pesan_f128_belum("teks `as f128`")),
+                Some(Nil)      => Err(k::pesan_nil_jadi("f128")),
+                Some(lain)     => Err(k::pesan_tak_bisa_jadi(&lain.type_name_penuh(), "f128")),
+                None           => Err(crate::interpreter::pesan_butuh_nilai("f128()")),
             }
         });
         // Tanpa argumen DITOLAK, seperti `int()` — dulu `""` di sini, "nil" di acuan.

@@ -3021,7 +3021,8 @@ fn f128_di_llvm_tepat_dan_menolak_keras() {
         let z: f128 = 0.0\n    wok(d / z, math::is_nan(z / z), math::min(d, z / z))\n\
         let n: f128 = 12345678901234567890\n    wok(n, n as i128, [a, d])\n\
         var c = [\"x\", a, 3, 1.5]\n    wok(c, typeof(c[1]), c[1] + c[2], c[1] * c[3], c[1] == 0.1, c[1] < c[2])\n\
-        let t: []f128 = [d, a, -3.0]\n    wok(arr::sort(t), arr::max(t), [a] < [d], (a, 1) == (a, 1), arr::sort([d, 1, a]))\n}\n", "1");
+        let t: []f128 = [d, a, -3.0]\n    wok(arr::sort(t), arr::max(t), [a] < [d], (a, 1) == (a, 1), arr::sort([d, 1, a]))\n\
+        wok(json::stringify(q), json::stringify(c), json::stringify({\"k\": [a, d]}), json::parse(json::stringify(a)))\n}\n", "1");
     assert!(ok, "f128 gagal:\n{}", g);
     assert_eq!(k, "0.30000000000000000000000000000000004 0.30000000000000000000000000000000004 -0.1\n\
         0.3333333333333333333333333333333333 0.333333333333333333333333333333 f128\n\
@@ -3030,16 +3031,18 @@ fn f128_di_llvm_tepat_dan_menolak_keras() {
         inf true NaN\n\
         12345678901234567890.0 12345678901234567890 [0.1, 2.0]\n\
         [x, 0.1, 3, 1.5] f128 3.1 0.15000000000000000000000000000000002 true true\n\
-        [-3.0, 0.1, 2.0] 2.0 true true [0.1, 1, 2.0]\n");
+        [-3.0, 0.1, 2.0] 2.0 true true [0.1, 1, 2.0]\n\
+        0.3333333333333333333333333333333333 [\"x\",0.1,3,1.5] {\"k\":[0.1,2.0]} 0.1\n");
     for (src, kalimat) in [
         ("let a: f128 = 2.0\n    wok(a % a)", "`%` belum ada untuk `f128`"),
         ("let a: f128 = 2.0\n    wok(math::sin(a))", "`math::sin` belum ada untuk `f128`"),
         ("let a: f128 = 2.0\n    var c = [a, \"s\"]\n    wok(c[0] % c[0])", "`%` belum ada untuk `f128`"),
         ("let a: f128 = 2.0\n    var c = [a, \"s\"]\n    let x: float = c[0]",
-         "nilai bertipe `f128` tidak bisa mengisi tempat yang bertipe `float`"),
+         "nilai `f128` masuk ke tempat yang bertipe `float` — pecahan 128 bit tidak disempitkan diam-diam"),
         ("let a: f128 = 2.0\n    var c = [a, \"s\"]\n    wok(arr::sort(c))", "tidak bisa membandingkan `string` dengan `f128`"),
         ("let z: f128 = 0.0\n    wok(arr::sort([z / z, z]))", "tidak bisa membandingkan `f128` dengan `f128`"),
-        ("let a: f128 = 2.0\n    let b: float = a", "nilai `f128` masuk ke tempat yang bertipe `float`"),
+        ("let z: f128 = 0.0\n    wok(json::stringify([z / z]))", "`NaN` tidak punya padanan di JSON"),
+        ("let a: f128 = 2.0\n    let b: float = a", "nilai `f128` masuk ke tempat yang bertipe `float` — pecahan 128 bit tidak disempitkan diam-diam"),
         ("let n: i128 = 100000000000000000000000000000000001\n    let t: f128 = n",
          "tidak terwakili tepat di `f128` (terdekat `100000000000000000000000000000000000.0`)"),
     ] {
@@ -3048,4 +3051,22 @@ fn f128_di_llvm_tepat_dan_menolak_keras() {
     }
     let (_, g, ok) = jalan("pub fn main() {\n    let a: f128 = 0.1\n    wok(a)\n}\n", "0");
     assert!(!ok && g.contains("tipe `f128` belum ada"), "tanpa sakelar: {}", g);
+}
+
+/// **Aturan L tidak menembus ke isi wadah** (keputusan Agus 2026-12-12, `DIAGNOSTICS.md` #1408): `[x] == [0.1]` atas
+/// `f32` membandingkan dengan `float` 0.1 seperti acuan; isi beda lebar dilebarkan per elemen; kotak `f32` lawan
+/// `float` dibandingkan nilainya. Dulu LLVM menjawab `(x, 1) == (0.1, 1)` true dan `[x] == [y]` menyempitkan `y`.
+#[test]
+fn pecahan_sempit_di_wadah_sama_dengan_acuan() {
+    if !ada_clang() { eprintln!("lewati: clang tidak ada"); return; }
+    let src = "package main\npub fn main() {\n    let x: f32 = 0.1\n    let h: f32 = 0.5\n    let y: float = 0.1\n\
+        let g: float = 0.5\n    let t: f32 = 2.0\n\
+        wok([x] == [0.1], [x, 1] == [0.1, 1], (x, 1) == (0.1, 1), x == 0.1, [x] == [y], [h] == [g], (h, 1) == (g, 1))\n\
+        wok([x] < [0.2], [h] < [y], [t] == [2], (t, 0.5) == (2, 0.5), [t, 0.5] == [2, 0.5])\n\
+        var c = [x, h, \"s\"]\n    wok(c[0] == y, c[1] == 0.5, c[1] == g, c[1] == 1, c[0] == c[0], [c[1]] == [0.5])\n}\n";
+    let (i, l) = (jalankan_interp(src), jalankan_llvm(src));
+    assert!(i.sukses, "acuan gagal:\n{}", i.galat);
+    assert!(l.sukses, "LLVM gagal:\n{}", l.galat);
+    assert_eq!(i.keluaran, l.keluaran, "acuan dan LLVM beda");
+    assert_eq!(i.keluaran, "false false false true false true true\ntrue false true true true\nfalse true true false true true");
 }

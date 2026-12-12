@@ -23,15 +23,8 @@ pub fn literal_f128(v: f64, teks: Option<&str>) -> String {
     konstanta_f128(crate::pecahan_c::urai_f128(&t).unwrap_or_else(|| panic!("literal pecahan `{t}` tak terurai C")))
 }
 
-/// Pola bit `f128` sebuah bulat yang TEPAT terwakili (bit pentingnya paling banyak 113); `None` kalau tidak.
-pub fn bit_bulat_tepat(n: i128) -> Option<u128> {
-    let m = n.unsigned_abs();
-    if m == 0 { return Some(if n < 0 { 1 << 127 } else { 0 }); }
-    let puncak = 127 - m.leading_zeros();
-    if puncak - m.trailing_zeros() >= 113 { return None; }
-    let mantisa = if puncak <= 112 { m << (112 - puncak) } else { m >> (puncak - 112) } & ((1u128 << 112) - 1);
-    Some(((n < 0) as u128) << 127 | ((16383 + puncak) as u128) << 112 | mantisa)
-}
+/// Satu definisi dengan acuan (`crate::f128`).
+pub use crate::f128::bit_bulat_tepat;
 
 impl Codegen {
     fn tempat_f128(&mut self, v: &Val) -> String {
@@ -190,6 +183,8 @@ impl Codegen {
             return Some(match target {
                 // Pintu `float` lain (`math::` dsb.) yang memakai koersi longgar TIDAK menyempitkan diam-diam.
                 JrgType::Bool if self.koersi_longgar => self.benar_f128(v),
+                // Ke pecahan lain: kalimat bersama tiga mesin (`konversi::pesan_f128_menyempit`).
+                t if t.is_float() => tolak(self, crate::interpreter::konversi::pesan_f128_menyempit(&t.nama_typeof())),
                 _ => tolak(self, super::codegen_access::pesan_ganti_jenis("f128", &target.nama_typeof())),
             });
         }

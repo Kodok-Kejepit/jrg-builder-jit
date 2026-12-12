@@ -11,6 +11,7 @@ pub mod json_inti;
 pub mod simd;
 pub mod kutip_inti;
 pub mod pecahan_c;
+pub mod f128;
 pub mod kripto_inti;
 pub mod kripto_cepat;
 pub mod kompres;

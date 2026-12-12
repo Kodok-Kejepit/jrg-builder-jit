@@ -13,6 +13,8 @@ pub enum Json {
     Bool(bool),
     Int(i128),
     Float(f64),
+    /// Angka yang teksnya sudah final (digit terpendek `f128`); cuma dibuat penyandi, tidak pernah oleh `urai`.
+    Angka(String),
     Str(String),
     Arr(Vec<Json>),
     /// Pasangan dalam urutan tulis; kunci kembar sudah ditolak `objek`.
@@ -313,6 +315,7 @@ pub fn tulis(j: &Json, indent: Option<usize>, dalam: usize) -> Result<String, St
             Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             Json::Int(n) => out.push_str(&n.to_string()),
             Json::Float(f) => out.push_str(&sandi_pecahan(*f).ok_or_else(|| pesan_tak_bisa(&format!("{}", f), JALAN_PECAHAN))?),
+            Json::Angka(t) => out.push_str(t),
             Json::Str(s) => out.push_str(&sandi_teks(s)),
             Json::Arr(a) if a.is_empty() => out.push_str("[]"),
             Json::Obj(o) if o.is_empty() => out.push_str("{}"),

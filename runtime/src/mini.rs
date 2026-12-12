@@ -193,6 +193,7 @@ fn json_decode(a: &[NilaiK]) -> Option<Result<Keluar, String>> {
             Json::Bool(b) => NilaiK::Bool(*b),
             Json::Int(n) => NilaiK::Int(*n),
             Json::Float(f) => NilaiK::Float(*f),
+            Json::Angka(t) => return ke(&json_inti::urai(t).ok()?),
             Json::Str(t) => NilaiK::Str(t.clone()),
             Json::Arr(x) => NilaiK::Larik { isi: x.iter().map(ke).collect::<Option<Vec<_>>>()?, tampil: String::new() },
             Json::Obj(_) => return None,

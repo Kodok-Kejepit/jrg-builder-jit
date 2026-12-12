@@ -187,8 +187,8 @@ unsafe fn turun(a: &KotakAny, k: &Kait, tumpuk: &mut Vec<Rakit>, simpan: &mut Ve
             simpan.push(o);
             return r;
         }
-        // `f128` (tag 14): VM belum punya pecahan 128 bit (P4.4); lewat `f64` diam-diam memberi digit yang salah.
-        14 => return Err(pola.replace('\u{1}', "f128")),
+        // `f128` (tag 14): pola bit di payload, sama dengan `VmValue::F128` (P4.4).
+        14 => VmValue::F128((a.a as u128) | ((a.b as u128) << 64)),
         // Struct/tuple/enum/fungsi milik program: tidak punya bentuk di sisi `jrgc`.
         _ => return Err(PESAN_MILIK_PROGRAM.to_string()),
     }))
@@ -394,6 +394,7 @@ unsafe fn ke_any(akar: &VmValue, k: &Kait) -> KotakAny {
             },
             VmValue::Float(f) => kotak(3, f.to_bits(), 0),
             VmValue::F32(f) => kotak(13, (*f as f64).to_bits(), 0),
+            VmValue::F128(x) => kotak(14, *x as u64, (*x >> 64) as u64),
             VmValue::Rune(c) => kotak(4, *c as u64, 0),
             VmValue::Str(s) => { let (p, n) = bocorkan(s); kotak(5, p, n) }
             VmValue::Array(a) => {

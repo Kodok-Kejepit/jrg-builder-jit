@@ -106,6 +106,8 @@ pub fn json_nilai(j: &Json) -> NilaiK {
         Json::Bool(b) => NilaiK::Bool(*b),
         Json::Int(n) => NilaiK::Int(*n),
         Json::Float(f) => NilaiK::Float(*f),
+        // Cuma dibuat penyandi; teksnya angka JSON sah.
+        Json::Angka(t) => json_nilai(&json_inti::urai(t).expect("Json::Angka berisi angka JSON sah")),
         Json::Str(t) => NilaiK::Str(t.clone()),
         Json::Arr(a) => NilaiK::Larik { isi: a.iter().map(json_nilai).collect(), tampil: String::new() },
         Json::Obj(o) => NilaiK::Struktur {

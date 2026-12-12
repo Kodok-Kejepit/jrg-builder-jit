@@ -29,6 +29,7 @@ impl Interpreter {
     pub(crate) fn eval_cast(&self, v: Value, ty: &TypeExpr) -> EvalResult {
         use crate::interpreter::konversi as k;
         let gagal = |e: String| Signal::RuntimeError(RuntimeError::new(e));
+        if let Some(h) = Self::cast_f128(&v, ty) { return h.map_err(gagal); }
         // `f32` (cuma ada di bawah `JRG_F32=1`): sasaran `f32` menyempit (N6, P1.0); sasaran lain memakai nilai tepatnya.
         if k::f32_sungguhan() && matches!(ty, TypeExpr::Primitive(PrimTy::F32))
             || matches!(ty, TypeExpr::Named(n) if k::f32_sungguhan() && n.name == "f32") {
@@ -94,6 +95,46 @@ impl Interpreter {
             },
             lain => runtime_err!("{}", k::pesan_sasaran_cast_tak_sah(&nama_tipe_sasaran(lain))),
         }
+    }
+
+    /// `as` yang menyentuh `f128` (P4.4), satu aturan dengan LLVM (`codegen_konversi::cast_*_f128`): dari `f128` ke
+    /// pecahan dibulatkan sekali, ke bulat dipotong lewat C dan diperiksa; ke `f128` bilangan dinaikkan, `bool` 0/1.
+    /// `None` = cast ini tidak menyentuh `f128`.
+    #[cold]
+    #[inline(never)]
+    fn cast_f128(v: &Value, ty: &TypeExpr) -> Option<Result<Value, String>> {
+        use crate::interpreter::konversi as k;
+        use crate::f128::{naik, Angka};
+        let prim = match ty {
+            TypeExpr::Primitive(p) => p.clone(),
+            TypeExpr::Named(n) if n.args.is_empty() => crate::parser::prim_dari_nama(&n.name)?,
+            _ => return None,
+        };
+        if let Value::F128(a) = v {
+            let a = *a;
+            if let Some((nama, lebar)) = k::sasaran_bulat(&prim) {
+                return Some(crate::f128::ke_bulat(a, nama, lebar).map(Value::Int));
+            }
+            return Some(Ok(match prim {
+                PrimTy::F128 => Value::F128(a),
+                PrimTy::F32 if k::f32_sungguhan() => Value::F32(crate::f128::ke_f32(a)),
+                PrimTy::F32 | PrimTy::F64 => Value::Float(crate::f128::ke_f64(a)),
+                PrimTy::Bool => Value::Bool(crate::f128::benar(a)),
+                PrimTy::Str | PrimTy::String_ => Value::teks(crate::f128::tampil(a)),
+                PrimTy::Rune => return Some(Err(k::pesan_tak_bisa_jadi("f128", "rune"))),
+                _ => return None,
+            }));
+        }
+        if !matches!(prim, PrimTy::F128) { return None; }
+        Some(match v {
+            Value::Float(f) => Ok(Value::F128(naik(Angka::Pecahan(*f)))),
+            Value::F32(f) => Ok(Value::F128(naik(Angka::F32(*f)))),
+            Value::Int(n) => Ok(Value::F128(naik(Angka::Bulat(*n)))),
+            Value::Bool(b) => Ok(Value::F128(naik(Angka::Bulat(*b as i128)))),
+            Value::Str(_) => Err(k::pesan_f128_belum("teks `as f128`")),
+            Value::Nil => Err(k::pesan_nil_jadi("f128")),
+            lain => Err(k::pesan_tak_bisa_jadi(&lain.type_name(), "f128")),
+        })
     }
 
     /// Nama field yang DIDEKLARASIKAN sebuah struct, termasuk warisannya — atau

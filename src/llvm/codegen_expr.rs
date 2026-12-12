@@ -71,18 +71,8 @@ fn pohon_literal_lebar(e: &Expr) -> bool {
     pohon(e, &mut lebar) && lebar
 }
 
-/// Aturan L untuk ekspresi KONSTAN (keputusan Agus 2026-12-12): pohon literal bulat/pecahan dengan `+ - * /` dan
-/// prefiks `-` yang memuat sedikitnya satu literal pecahan. `Some(true)` = memuat pecahan, `Some(false)` = cuma bulat.
-pub(crate) fn pohon_pecahan_konstan(e: &Expr) -> Option<bool> {
-    match e {
-        Expr::Literal(LitKind::Float(..), _) => Some(true),
-        Expr::Literal(LitKind::Int(..), _) => Some(false),
-        Expr::Unary { op: UnaryOp::Neg, expr, .. } => pohon_pecahan_konstan(expr),
-        Expr::Binary { op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div, lhs, rhs, .. } =>
-            Some(pohon_pecahan_konstan(lhs)? | pohon_pecahan_konstan(rhs)?),
-        _ => None,
-    }
-}
+/// Aturan L ekspresi konstan — satu definisi dengan acuan (`crate::f128`).
+pub(crate) use crate::f128::pohon_pecahan_konstan;
 
 /// Lebar yang memakai aturan L ekspresi konstan di LLVM. `f32` menyusul bersama sisi acuan (P4.4), supaya tiga
 /// mesin berganti arti bersamaan.
@@ -409,7 +399,7 @@ impl Codegen {
     }
 
     /// Petunjuk tipe untuk sisi KEDUA, dari tipe nyata sisi pertama.
-    fn petunjuk_biner(ty: &JrgType) -> Option<JrgType> {
+    pub(crate) fn petunjuk_biner(ty: &JrgType) -> Option<JrgType> {
         // `nil` dan `()` tidak pernah memaksa tipe sisi lain (`kosong() == 6`).
         if matches!(ty, JrgType::Nil | JrgType::Unit) {
             return None;
@@ -492,7 +482,7 @@ impl Codegen {
         let (lv, rv) = if lhs_malleable && !rhs_malleable {
             let rv = self.codegen_expr(rhs, None)?;
             let h = Self::petunjuk_biner(&rv.ty);
-            let h = h.filter(|t| !Self::literal_larik_lain(op, lhs, t));
+            let h = h.filter(|t| !Self::literal_larik_lain(op, lhs, t)).and_then(|t| isi_tanpa_lebar_pecahan(&t, lhs));
             let lv = self.codegen_expr(lhs, h.as_ref())?;
             let lv = self.koersi_dengan_lawan(op, lhs, lv, &rv.ty, h.is_some());
             (lv, rv)
@@ -502,7 +492,8 @@ impl Codegen {
             let lv = if (Self::punya_penunjuk(&lv.ty) || self.isi_dalam_perlu_salin(&lv.ty))
                 && self.akar_var_modul(lhs) && self.bisa_menulis_modul(rhs) { self.salin_dalam(&lv) } else { lv };
             let h = Self::petunjuk_biner(&lv.ty);
-            let h = h.filter(|t| !Self::literal_larik_lain(op, rhs, t) && !self.elemen_bertanda_ke_tak_bertanda(op, rhs, t));
+            let h = h.filter(|t| !Self::literal_larik_lain(op, rhs, t) && !self.elemen_bertanda_ke_tak_bertanda(op, rhs, t))
+                .and_then(|t| isi_tanpa_lebar_pecahan(&t, rhs));
             let rv = self.codegen_expr(rhs, h.as_ref())?;
             let rv = if rhs_malleable {
                 self.koersi_dengan_lawan(op, rhs, rv, &lv.ty, h.is_some())
@@ -873,6 +864,12 @@ impl Codegen {
             return self.biner_f128(op, &lv, &rv, span);
         }
 
+        // Dua tuple yang cuma beda lebar bilangan isinya (`(f32, int)` lawan `(float, int)`): dilebarkan per elemen.
+        let (lv, rv) = match Self::lebar_bersama(&lv.ty, &rv.ty) {
+            Some(t @ JrgType::Tuple(_)) if matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le
+                | BinaryOp::Gt | BinaryOp::Ge) => (self.lebarkan_tuple(&lv, &t), self.lebarkan_tuple(&rv, &t)),
+            _ => (lv, rv),
+        };
         // Dua array yang cuma beda PANJANG (atau array lawan slice) tetap terbanding: sebagai slice.
         let sebagai_slice = |t: &JrgType| match t {
             JrgType::Array(e, _) | JrgType::Slice(e) => Some(JrgType::Slice(Box::new(super::codegen_any::luruh(e)))),
@@ -884,9 +881,9 @@ impl Codegen {
             // Elemen bulat beda lebar/tanda (`[]uint` lawan `[]int`): dilebarkan per elemen ke tipe yang memuat keduanya,
             // seperti operator banding atas dua bulat; jalur kotak di bawah menolak `u64` di atas 2^63.
             (Some(a), Some(b)) if matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge)
-                && elemen(&a).zip(elemen(&b)).and_then(|(x, y)| Self::int_bersama(&x, &y)).is_some() => {
+                && elemen(&a).zip(elemen(&b)).and_then(|(x, y)| Self::lebar_bersama(&x, &y)).is_some() => {
                 let (ea, eb) = (elemen(&a).unwrap(), elemen(&b).unwrap());
-                let t = Self::int_bersama(&ea, &eb).unwrap();
+                let t = Self::lebar_bersama(&ea, &eb).unwrap();
                 let (la, rb) = (self.coerce_longgar(&lv, &a), self.coerce_longgar(&rv, &b));
                 match (self.ubah_tiap_elemen(&la, &ea, &t), self.ubah_tiap_elemen(&rb, &eb, &t)) {
                     (Some(x), Some(y)) => (x, y),
@@ -1504,6 +1501,38 @@ runtime:\n  %r = call i64 @jrg_upow_u64(i64 %b, i64 %e) cold\n  ret i64 %r\n}\n"
             return Ok(self.coerce_longgar(&out, &lv.ty));
         }
         Err(format!("operator `**` tidak berlaku untuk tipe `{}`", lv.ty))
+    }
+
+    /// Bulat beda lebar (`int_bersama`), atau pecahan beda lebar: yang lebih lebar (`f32` < `float` < `f128`), seperti
+    /// operator banding atas dua pecahan telanjang. Tuple: per elemen.
+    pub(crate) fn lebar_bersama(a: &JrgType, b: &JrgType) -> Option<JrgType> {
+        let pecah = |t: &JrgType| match t { JrgType::F32 => Some(0), JrgType::F128 => Some(2), t if t.is_float() => Some(1), _ => None };
+        if let JrgType::Tuple(xs) = a {
+            let JrgType::Tuple(ys) = b else { return None };
+            if a == b || xs.len() != ys.len() { return None; }
+            let isi: Option<Vec<_>> = xs.iter().zip(ys).map(|(x, y)| if x == y { Some(x.clone()) } else { Self::lebar_bersama(x, y) }).collect();
+            return isi.map(JrgType::Tuple);
+        }
+        match (pecah(a), pecah(b)) {
+            (Some(i), Some(j)) if i != j => Some(if i > j { a.clone() } else { b.clone() }),
+            _ => Self::int_bersama(a, b),
+        }
+    }
+
+    /// Tuple dilebarkan per elemen ke `ke` (tipe dari `lebar_bersama`).
+    fn lebarkan_tuple(&mut self, v: &Val, ke: &JrgType) -> Val {
+        let (JrgType::Tuple(xs), JrgType::Tuple(ys)) = (&v.ty, ke) else { return v.clone() };
+        let mut acc = "undef".to_string();
+        for (i, (x, y)) in xs.clone().iter().zip(ys.clone().iter()).enumerate() {
+            let e = self.fresh("lbt.");
+            self.emit(format!("{} = extractvalue {} {}, {}", e, v.ty.llvm_ty(), v.text, i));
+            let ev = Val { text: e, ty: x.clone() };
+            let k = if x == y { ev } else if matches!(y, JrgType::Tuple(_)) { self.lebarkan_tuple(&ev, y) } else { self.coerce_longgar(&ev, y) };
+            let n = self.fresh("lbt.");
+            self.emit(format!("{} = insertvalue {} {}, {} {}, {}", n, ke.llvm_ty(), acc, y.llvm_ty(), k.text, i));
+            acc = n;
+        }
+        Val { text: acc, ty: ke.clone() }
     }
 
     /// Tipe bulat terkecil yang memuat semua nilai `a` dan `b` yang BERBEDA tipe; `None`
@@ -2555,3 +2584,50 @@ impl Codegen {
 
 /// Tabel "00".."99" untuk penulis bulat di IR (`@jrg_i64_teks`, `@jrg.tulis_bulat`).
 const TABEL_DIGIT: &str = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
+
+/// Aturan L cuma untuk operand LANGSUNG (#1408): literal pecahan di wadah jadi `float`, wadah tak-literal (`[y]`) tanpa
+/// petunjuk supaya isinya tidak disempitkan diam-diam; beda lebar diselesaikan `lebar_bersama` per elemen.
+fn isi_tanpa_lebar_pecahan(t: &JrgType, e: &Expr) -> Option<JrgType> {
+    fn sempit(t: &JrgType) -> bool {
+        match t {
+            JrgType::F32 | JrgType::F128 => true,
+            JrgType::Array(e, _) | JrgType::Slice(e) | JrgType::Dict(e) => sempit(e),
+            JrgType::Tuple(es) => es.iter().any(sempit),
+            _ => false,
+        }
+    }
+    fn literal_saja(e: &Expr) -> bool {
+        match e {
+            Expr::Literal(..) => true,
+            Expr::Unary { op: UnaryOp::Neg, expr, .. } => literal_saja(expr),
+            Expr::Array { elems, .. } | Expr::Tuple { elems, .. } => elems.iter().all(literal_saja),
+            _ => false,
+        }
+    }
+    if !matches!(e, Expr::Array { .. } | Expr::Tuple { .. }) || !sempit(t) { return Some(t.clone()); }
+    if !literal_saja(e) { return None; }
+    fn ada_pecahan(e: &Expr) -> bool {
+        match e {
+            Expr::Literal(LitKind::Float(..), _) => true,
+            Expr::Unary { expr, .. } => ada_pecahan(expr),
+            Expr::Array { elems, .. } | Expr::Tuple { elems, .. } => elems.iter().any(ada_pecahan),
+            _ => false,
+        }
+    }
+    // Literal bulat saja (`[2]`): tidak kena aturan L, jadi lebar lawannya tetap (bulat diterima kalau tepat).
+    if !ada_pecahan(e) { return Some(t.clone()); }
+    // Per posisi: cuma daun yang literalnya pecahan yang dilepas ke `float` (`(x, 0.5) == (2, 0.5)`: `2` tetap ikut `x`).
+    fn dalam(t: &JrgType, e: &Expr) -> JrgType {
+        match (t, e) {
+            (JrgType::F32 | JrgType::F128, _) if ada_pecahan(e) => JrgType::pecahan_bawaan(),
+            (JrgType::Tuple(ts), Expr::Tuple { elems, .. }) if ts.len() == elems.len() =>
+                JrgType::Tuple(ts.iter().zip(elems).map(|(t, e)| dalam(t, e)).collect()),
+            (JrgType::Array(x, n), Expr::Array { elems, .. }) => match elems.iter().find(|e| ada_pecahan(e)) {
+                Some(e) => JrgType::Array(Box::new(dalam(x, e)), *n), None => t.clone() },
+            (JrgType::Slice(x), Expr::Array { elems, .. }) => match elems.iter().find(|e| ada_pecahan(e)) {
+                Some(e) => JrgType::Slice(Box::new(dalam(x, e))), None => t.clone() },
+            _ => t.clone(),
+        }
+    }
+    Some(dalam(t, e))
+}

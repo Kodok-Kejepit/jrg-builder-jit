@@ -371,6 +371,12 @@ impl Compiler {
                         use crate::interpreter::konversi::literal_f32;
                         if let Some((f, kiri)) = literal_f32(rhs).map(|f| (f, 0u32)).or_else(|| literal_f32(lhs).map(|f| (f, 1u32 << 31))) {
                             let k = self.chunk.add_constant(VmValue::F32(f));
+                            if crate::interpreter::konversi::f128_diterima() {
+                                let lit = if kiri == 0 { rhs } else { lhs };
+                                let f128 = crate::f128::literal(lit).expect("literal pecahan");
+                                let k2 = self.chunk.add_constant(VmValue::F128(f128));
+                                debug_assert_eq!(k2, k + 1, "konstanta pecahan tidak dideduplikasi");
+                            }
                             self.chunk.emit_arg(OpCode::LiteralF32, k | kiri);
                         }
                     }
@@ -742,6 +748,14 @@ impl Compiler {
             }
 
             Expr::Cast { expr, ty, .. } => {
+                // `0.1 as f128`: literal dari teksnya (aturan L), sama dengan interpreter dan LLVM.
+                if crate::interpreter::konversi::f128_diterima() && crate::interpreter::konversi::anotasi_f128(ty) {
+                    if let Some(f) = crate::f128::nilai_konstan(expr) {
+                        let ci = self.chunk.add_constant(VmValue::F128(f));
+                        self.chunk.emit_arg(OpCode::Const, ci);
+                        return Ok(());
+                    }
+                }
                 // Parser sudah menolak sasaran yang tidak bermakna, dengan kalimat
                 // yang sama untuk tiga mesin; ini cuma jaring pengaman.
                 let sasaran = sasaran_cast(ty).ok_or_else(|| CompileError::new(
@@ -1631,6 +1645,9 @@ impl Compiler {
             self.kompil_bentuk(e, t, 0, Some(a.span))?;
         } else if let (true, Some(f)) = (k::anotasi_f32(t), k::literal_f32(e)) {
             let ci = self.chunk.add_constant(VmValue::F32(f));
+            self.chunk.emit_arg(OpCode::Const, ci);
+        } else if let (true, Some(f)) = (k::anotasi_f128(t), crate::f128::literal(e)) {
+            let ci = self.chunk.add_constant(VmValue::F128(f));
             self.chunk.emit_arg(OpCode::Const, ci);
         } else {
             self.compile_value_expr(e)?;

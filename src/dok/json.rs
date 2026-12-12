@@ -65,6 +65,7 @@ pub fn decode(s: &str) -> Result<Value, String> {
             Json::Bool(b) => Value::Bool(b),
             Json::Int(n) => Value::Int(n),
             Json::Float(f) => Value::Float(f),
+            Json::Angka(t) => ke_nilai(crate::json_inti::urai(&t).expect("Json::Angka berisi angka JSON sah")),
             Json::Str(t) => Value::Str(std::sync::Arc::new(t)),
             Json::Arr(a) => Value::Array(a.into_iter().map(ke_nilai).collect::<Vec<_>>().into()),
             Json::Obj(o) => {

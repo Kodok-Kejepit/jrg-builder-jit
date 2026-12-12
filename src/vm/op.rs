@@ -134,6 +134,19 @@ impl Vm {
     /// Aritmetika dan banding atas operand yang bukan dua bulat: operator milik pemakai dulu, lalu
     /// aturan bawaan (`+` dengan teks lewat hook tampilan dan menyambung di tempat bila milik tunggal).
     #[inline(always)]
+    /// Operator dengan sedikitnya satu sisi `f128` — padanan `Interpreter::f128_biner`, atas `crate::f128` yang sama.
+    /// `None` = bukan bilangan atau bukan operator pecahan: jatuh ke kalimat operator biasa.
+    #[cold]
+    #[inline(never)]
+    fn f128_biner(&self, _op: OpCode, bop: &crate::parser::BinaryOp, a: &VmValue, b: &VmValue) -> Option<Result<VmValue, String>> {
+        let (x, y) = crate::vm::value::pasangan_f128(a, b)?;
+        Some(match crate::f128::biner(bop, x, y)? {
+            Ok(crate::f128::Hasil::F128(r)) => Ok(VmValue::F128(r)),
+            Ok(crate::f128::Hasil::Bool(r)) => Ok(VmValue::Bool(r)),
+            Err(m) => Err(m),
+        })
+    }
+
     pub(crate) fn op_biner(&mut self, op: OpCode, a: VmValue, b: VmValue, sp: Option<crate::lexer::Span>) -> VmResult<VmValue> {
         use crate::parser::BinaryOp as B;
         let bop = match op {
@@ -154,6 +167,10 @@ impl Vm {
         // Vektor SIMD (P3b): aritmetika per lajur, satu definisi dengan interpreter (`simd::biner`).
         if matches!(a, VmValue::Vektor(_)) || matches!(b, VmValue::Vektor(_)) {
             if let Some(h) = crate::vm::value::simd_biner(op, &a, &b) { return h.map_err(|e| VmError::at(e, sp)); }
+        }
+        // `f128` (P4.4): satu aturan dengan interpreter (`Interpreter::f128_biner`).
+        if matches!(a, VmValue::F128(_)) || matches!(b, VmValue::F128(_)) {
+            if let Some(h) = self.f128_biner(op, &bop, &a, &b) { return h.map_err(|e| VmError::at(e, sp)); }
         }
         // Aturan A pecahan (P1.0), padanan `op_bin_inner`: `f32` berpasangan bilangan dihitung lewat `float` tepat.
         if matches!(a, VmValue::F32(_)) || matches!(b, VmValue::F32(_)) {

@@ -906,6 +906,7 @@ pub(crate) fn ubah_bulat(
         Some(Int(n))   => k::cek_muat(*n, nama, lebar)?,
         Some(Float(f)) => k::float_ke_bulat(*f, nama, lebar)?,
         Some(F32(f))   => k::float_ke_bulat(*f as f64, nama, lebar)?,
+        Some(F128(x))  => crate::f128::ke_bulat(*x, nama, lebar)?,
         Some(Bool(b))  => *b as i128,
         // Rune ke bilangan bulat memberi kode karakternya, sama seperti interpreter.
         Some(Rune(c))  => k::cek_muat_asli(*c as i128, nama, lebar, || c.to_string())?,

@@ -141,6 +141,8 @@ pub enum Value {
     Float(f64),
     /// Pecahan 32 bit (`f32` tertulis, rencana pecahan P2, hanya di bawah `JRG_F32=1`).
     F32(f32),
+    /// Pecahan 128 bit (`f128` tertulis, P4.4, di bawah `JRG_F128=1`): pola bit, tiap operasi lewat `crate::f128`.
+    F128(u128),
     Bool(bool),
     Rune(char),
     Str(std::sync::Arc<String>),
@@ -261,6 +263,7 @@ impl Value {
             Value::Int(_)                 => "int".to_string(),
             Value::Float(_)               => "float".to_string(),
             Value::F32(_)                 => "f32".to_string(),
+            Value::F128(_)                => "f128".to_string(),
             Value::Vektor(v)              => v.jenis.nama().to_string(),
             Value::Bool(_)                => "bool".to_string(),
             Value::Rune(_)                => "rune".to_string(),
@@ -309,6 +312,7 @@ impl fmt::Display for Value {
                 else { write!(f, "{}", n) }
             }
             Value::F32(n)    => f.write_str(&crate::json_inti::tampil_f32(*n)),
+            Value::F128(n)   => f.write_str(&crate::f128::tampil(*n)),
             Value::Vektor(v) => write!(f, "{}", v),
             Value::Bool(b)   => write!(f, "{}", b),
             Value::Nd(a)     => write!(f, "{}", a),

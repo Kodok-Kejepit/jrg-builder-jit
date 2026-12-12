@@ -454,6 +454,10 @@ impl Interpreter {
             }
 
             Expr::Cast { expr, ty, .. } => {
+                // `0.1 as f128`, `(1.0 / 3.0) as f128`: literal dari teksnya (aturan L), seperti LLVM.
+                if crate::interpreter::konversi::anotasi_f128(ty) {
+                    if let Some(f) = crate::f128::nilai_konstan(expr) { return Ok(Value::F128(f)); }
+                }
                 let v = self.eval_expr(expr, env)?;
                 self.eval_cast(v, ty)
             }
@@ -714,6 +718,7 @@ impl Interpreter {
             Value::Int(n)   => *n != 0,
             Value::Float(f) => crate::interpreter::float_truthy(*f),
             Value::F32(f) => crate::interpreter::float_truthy(*f as f64),
+            Value::F128(f) => crate::f128::benar(*f),
             Value::Vektor(_) => true,
             Value::Str(s)   => !s.is_empty(),
             Value::Nil      => false,

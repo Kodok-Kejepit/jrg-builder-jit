@@ -67,6 +67,9 @@ fn bil_wajib(v: Option<&VmValue>, f: &str, bentuk: &str) -> Result<i128, String>
 
 /// Urutan sebuah PASANGAN nilai, atau `None` kalau keduanya tidak terbanding.
 pub fn cmp_vm(a: &VmValue, b: &VmValue) -> Option<std::cmp::Ordering> {
+    if matches!(a, VmValue::F128(_)) || matches!(b, VmValue::F128(_)) {
+        return crate::vm::value::pasangan_f128(a, b).and_then(|(x, y)| crate::f128::urutan(x, y));
+    }
     if matches!(a, VmValue::F32(_)) || matches!(b, VmValue::F32(_)) {
         use crate::vm::value::f32_ke_float as ke;
         return cmp_vm(&ke(a), &ke(b));

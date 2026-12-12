@@ -100,6 +100,7 @@ impl Interpreter {
         }
         // Gabungan: literal kanan berpasangan dengan `f32` (aturan L), hasilnya disempitkan sebelum ditulis.
         let v = match (k::anotasi_f32(t), k::literal_f32(e)) { (true, Some(f)) => Value::F32(f), _ => v };
+        let v = match (k::anotasi_f128(t), crate::f128::literal(e)) { (true, Some(f)) => Value::F128(f), _ => v };
         if let Expr::Ident(name, span) = tgt {
             let cur = env.get_variabel(name).ok_or_else(|| galat_di(env.pesan_sasaran_tugas(name), *span))?;
             let baru = self.apply_assign_op(s.op.clone(), cur, v)?;

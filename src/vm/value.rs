@@ -57,6 +57,8 @@ pub enum VmValue {
     F32(f32),
     /// Vektor SIMD (P3) — `Arc<Lajur>` yang sama dengan `Value::Vektor`.
     Vektor(Arc<Mutex<crate::simd::Lajur>>),
+    /// Pecahan 128 bit (P4.4, `JRG_F128=1`): pola bit, tiap operasi lewat `crate::f128`, sama dengan interpreter.
+    F128(u128),
 }
 
 /// Penyimpanan larik dan tuple: isinya plus penanda jenis isi untuk JIT (`JENIS_*`). Pinjaman tulis lewat `DerefMut`
@@ -660,6 +662,19 @@ pub fn lebarkan_f32(a: &VmValue, b: &VmValue) -> Option<(VmValue, VmValue, bool)
     })
 }
 
+/// Pasangan bilangan yang memuat `f128` sebagai dua pola bit (padanan `konversi::pasangan_f128`, aturan yang sama).
+pub fn pasangan_f128(a: &VmValue, b: &VmValue) -> Option<(u128, u128)> {
+    use crate::f128::{naik, Angka};
+    let angka = |v: &VmValue| Some(match v {
+        VmValue::F128(x) => Angka::F128(*x),
+        VmValue::Float(f) => Angka::Pecahan(*f),
+        VmValue::F32(f) => Angka::F32(*f),
+        VmValue::Int(n) => Angka::Bulat(*n),
+        _ => return None,
+    });
+    Some((naik(angka(a)?), naik(angka(b)?)))
+}
+
 /// Vektor baru sebagai nilai VM.
 pub fn vektor_vm(l: crate::simd::Lajur) -> VmValue { VmValue::Vektor(Arc::new(Mutex::new(l))) }
 
@@ -706,10 +721,24 @@ pub fn sempitkan_vm(v: VmValue, ty: &crate::parser::TypeExpr) -> Result<VmValue,
     use crate::interpreter::konversi as k;
     use crate::parser::TypeExpr;
     if k::anotasi_float(ty) {
-        return Ok(match v { VmValue::F32(f) => VmValue::Float(f as f64), lain => lain });
+        return match v {
+            VmValue::F32(f) => Ok(VmValue::Float(f as f64)),
+            VmValue::F128(_) => Err(k::pesan_f128_menyempit("float")),
+            lain => Ok(lain),
+        };
+    }
+    if k::anotasi_f128(ty) {
+        use crate::f128::{naik, Angka};
+        return Ok(match v {
+            VmValue::Float(f) => VmValue::F128(naik(Angka::Pecahan(f))),
+            VmValue::F32(f) => VmValue::F128(naik(Angka::F32(f))),
+            VmValue::Int(n) => VmValue::F128(crate::f128::bulat_tepat(n)?),
+            lain => lain,
+        });
     }
     if k::anotasi_f32(ty) {
         return Ok(match v {
+            VmValue::F128(_) => return Err(k::pesan_f128_menyempit("f32")),
             VmValue::Float(f) => VmValue::F32(f as f32),
             VmValue::Int(n) => VmValue::F32(k::bulat_tepat_f32(n)?),
             lain => lain,
@@ -761,6 +790,7 @@ impl VmValue {
             // NaN itu FALSY.
             VmValue::Float(f)    => crate::interpreter::float_truthy(*f),
             VmValue::F32(f)      => crate::interpreter::float_truthy(*f as f64),
+            VmValue::F128(f)     => crate::f128::benar(*f),
             VmValue::Vektor(_)   => true,
             VmValue::Str(s)      => !s.is_empty(),
             VmValue::Array(a)    => !a.lock().unwrap().is_empty(),
@@ -825,6 +855,7 @@ impl VmValue {
             VmValue::ExternFn(_) => "extern_fn",
             VmValue::Float(_)    => "float",
             VmValue::F32(_)      => "f32",
+            VmValue::F128(_)     => "f128",
             VmValue::Vektor(v)   => v.lock().unwrap_or_else(|p| p.into_inner()).jenis.nama(),
             VmValue::Str(_)      => "string",
             // Tiga konstanta, bukan `format!`: fungsi ini menjawab `&'static str`.
@@ -985,6 +1016,7 @@ impl VmValue {
                 .ok_or_else(crate::interpreter::pesan_neg_min),
             VmValue::Float(f) => Ok(VmValue::Float(-f)),
             VmValue::F32(f) => Ok(VmValue::F32(-f)),
+            VmValue::F128(f) => Ok(VmValue::F128(crate::f128::neg(*f))),
             VmValue::Vektor(v) => { let x = v.lock().unwrap_or_else(|p| p.into_inner()).clone(); crate::simd::negasi(&x).map(vektor_vm) }
             _ => Err(crate::interpreter::pesan_op_unary("-", &self.type_name_penuh())),
         }
@@ -1044,6 +1076,9 @@ impl VmValue {
         if self.bisa_dipanggil() && rhs.bisa_dipanggil() {
             return Err(crate::interpreter::pesan_banding(
                 &self.type_name_penuh(), &rhs.type_name_penuh()));
+        }
+        if matches!(self, VmValue::F128(_)) || matches!(rhs, VmValue::F128(_)) {
+            return Ok(pasangan_f128(self, rhs).is_some_and(|(x, y)| crate::f128::sama(x, y)));
         }
         if matches!(self, VmValue::F32(_)) || matches!(rhs, VmValue::F32(_)) {
             return f32_ke_float(self).vm_eq(&f32_ke_float(rhs));
@@ -1141,6 +1176,10 @@ impl VmValue {
         let r = match (self, rhs) {
             (VmValue::Int(a),   VmValue::Int(b))   => Some(a.cmp(b)),
             (VmValue::Float(a), VmValue::Float(b)) => a.partial_cmp(b),
+            (VmValue::F128(_), _) | (_, VmValue::F128(_)) if pasangan_f128(self, rhs).is_some() => {
+                let (x, y) = pasangan_f128(self, rhs).expect("diperiksa");
+                crate::f128::urutan(x, y)
+            }
             (VmValue::Int(a),   VmValue::Float(b)) => crate::interpreter::banding_bulat_pecahan(*a, *b),
             (VmValue::Float(a), VmValue::Int(b))   => crate::interpreter::banding_bulat_pecahan(*b, *a).map(|o| o.reverse()),
             (VmValue::Str(a),   VmValue::Str(b))   => Some(a.as_str().cmp(b.as_str())),
@@ -1243,6 +1282,7 @@ impl fmt::Display for VmValue {
                 else { write!(f, "{}", n) }
             }
             VmValue::F32(n)       => f.write_str(&crate::json_inti::tampil_f32(*n)),
+            VmValue::F128(n)      => f.write_str(&crate::f128::tampil(*n)),
             VmValue::Vektor(v)    => write!(f, "{}", v.lock().unwrap_or_else(|p| p.into_inner())),
             VmValue::Str(s)       => write!(f, "{}", s),
             VmValue::Nd(a)        => write!(f, "{}", a),
